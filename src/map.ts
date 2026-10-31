@@ -50,7 +50,8 @@ export function createExampleMap(): Cell[][] {
   map[0][0].groundTypeID = 0
 
   const buildings: [number, number, BuildingID][] = [
-    [4, 4, 1], [6, 13, 1], [13, 6, 1], [14, 15, 2], [9, riverColumn(9), 3],
+    [4, 4, 1], [6, 13, 1], [13, 6, 1], [14, 15, 2],
+    [9, riverColumn(9) - 1, 3], [9, riverColumn(9), 3], [9, riverColumn(9) + 1, 3],
   ]
   for (const [row, column, buildingID] of buildings) {
     map[row][column].buildingID = buildingID

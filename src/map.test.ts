@@ -35,6 +35,14 @@ test('the example is a 20 by 20 map with every requested kind of cell', () => {
   assert(cells.some((cell) => cell.unit === null), 'empty units must be null')
 })
 
+test('the example bridge connects both banks across every river cell', () => {
+  const row = createExampleMap()[9]
+  assert(row[9].groundTypeID === 2 && row[13].groundTypeID === 2, 'bridge must meet land on both banks')
+  for (const column of [10, 11, 12]) {
+    assert(row[column].groundTypeID === 1 && row[column].buildingID === 3, `missing bridge at column ${column + 1}`)
+  }
+})
+
 test('dimensions must be positive whole numbers within the practical limit', () => {
   assert(isValidDimensions(1, 1), '1 by 1 should be valid')
   assert(isValidDimensions(20, 20), '20 by 20 should be valid')
