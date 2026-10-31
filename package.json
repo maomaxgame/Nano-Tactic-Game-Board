@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "tsc --ignoreConfig --target ES2022 --module ES2022 --moduleResolution bundler --skipLibCheck --outDir .test-dist src/map.ts src/map.test.ts && node --test .test-dist/map.test.js",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
