@@ -2,7 +2,8 @@
 
 > **For agentic workers:** Use superpowers:executing-plans and test-driven development. The request explicitly authorizes implementation and the local squash merge.
 
-**Branch:** `maxime_a/2026_10_31/22h57_feature_improve_tactical_feedback`  
+**Branch:** `maxime_a/2026_10_31/22h57_feature_improve_tactical_feedback`
+
 **Base commit:** `6b51601435e53a7ae538c0b37746a3a96aa92dee`
 
 **Goal:** Make tactical choices, unit readiness, enemy actions and combat outcomes immediately legible on a map-focused interface without changing the game rules.
@@ -93,37 +94,37 @@ Animate player unit movement as well, using the same path-based presentation and
 
 **Files:** `src/game.ts`, `src/game.test.ts`.
 
-- [ ] Write focused failing tests for full bounded Manhattan range, spent attack suppression, fresh enemy previews without mutations, all four status labels, and legal-action detection including blocked and partially spent units. Run `pnpm test` and confirm the new failures.
-- [ ] Implement `attackRange(game, from)`, `previewUnit(game, from)`, `unitStatus(unit)`, and `hasAvailableActions(game)` using the existing movement and targeting rules.
-- [ ] Run `pnpm test`; confirm new and existing tests pass.
+- [x] Write focused failing tests for full bounded Manhattan range, spent attack suppression, fresh enemy previews without mutations, all four status labels, and legal-action detection including blocked and partially spent units. Run `pnpm test` and confirm the new failures.
+- [x] Implement `attackRange(game, from)`, `previewUnit(game, from)`, `unitStatus(unit)`, and `hasAvailableActions(game)` using the existing movement and targeting rules.
+- [x] Run `pnpm test`; confirm new and existing tests pass.
 
 ### Task 2: Player interaction and effects
 
 **Files:** `src/interaction.ts`, `src/interaction.test.ts`, `package.json`.
 
-- [ ] Write failing behavior tests for direct legal attacks, inspecting enemies without selection/out of range/after attack, changing friendly selection, moving after attacking, and explicit invalid attacks without state changes or damage. Run `pnpm test` and confirm failure.
-- [ ] Implement one controller for mouse and keyboard intent; return selection, message and optional attack/failure effect. Preserve exact deterministic damage and unit defeat.
-- [ ] Run `pnpm test`; confirm all tests pass.
+- [x] Write failing behavior tests for direct legal attacks, inspecting enemies without selection/out of range/after attack, changing friendly selection, moving after attacking, and explicit invalid attacks without state changes or damage. Run `pnpm test` and confirm failure.
+- [x] Implement one controller for mouse and keyboard intent; return selection, message and optional attack/failure effect. Preserve exact deterministic damage and unit defeat.
+- [x] Run `pnpm test`; confirm all tests pass.
 
 ### Task 3: Sequenced enemy turns
 
 **Files:** `src/game.ts`, `src/game.test.ts`.
 
-- [ ] Write failing tests for ordered move then attack, multiple units, deterministic outcomes, victory termination and resumable steps. Confirm failure with `pnpm test`.
-- [ ] Implement `enemyTurnActions(game)` as an iterator yielding each real move or attack and preserve `runEnemyTurn(game)` as a synchronous wrapper. Advance no later action after a result.
-- [ ] Run `pnpm test`; confirm both stepwise and existing AI regression tests pass.
+- [x] Write failing tests for ordered move then attack, multiple units, deterministic outcomes, victory termination and resumable steps. Confirm failure with `pnpm test`.
+- [x] Implement `enemyTurnActions(game)` as an iterator yielding each real move or attack and preserve `runEnemyTurn(game)` as a synchronous wrapper. Advance no later action after a result.
+- [x] Run `pnpm test`; confirm both stepwise and existing AI regression tests pass.
 
 ### Task 4: Map-focused interface and animation
 
 **Files:** `src/main.ts`, `src/style.css`, `docs/game-rules.md`.
 
-- [ ] Render distinct movement, full attack range, visible target markers, enemy inspection previews and all friendly action states; keep labels and keyboard interactions equivalent.
-- [ ] Replace surrounding panels with a compact HUD and map filling the viewport; keep End turn available and show the centered button only when no legal action remains. Retain map resizing and restart in a small settings menu, and offer New match on results.
-- [ ] Animate player movement along the legal path; advance the enemy iterator one action at a time with the same movement presentation and visible attack effects, readable damage/defeat/failure text, cancellation on restart/result and reduced-motion support.
-- [ ] Document controls and run `pnpm test` and `pnpm build`.
+- [x] Render distinct movement, full attack range, visible target markers, enemy inspection previews and all friendly action states; keep labels and keyboard interactions equivalent.
+- [x] Replace surrounding panels with a compact HUD and map filling the viewport; keep End turn available and show the centered button only when no legal action remains. Retain map resizing and restart in a small settings menu, and offer New match on results.
+- [x] Animate player movement along the legal path; advance the enemy iterator one action at a time with the same movement presentation and visible attack effects, readable damage/defeat/failure text, cancellation on restart/result and reduced-motion support.
+- [x] Document controls and run `pnpm test` and `pnpm build`.
 
 ### Task 5: Manual acceptance and integration
 
-- [ ] In a browser, exercise friendly selection and full range; immediate attacks; inspection without selection, out of range and after attack; all four action states; early and centered End turn; player movement animation and sequential enemy moves and attacks; damage, defeat and explicit invalid-attack feedback; keyboard navigation; small viewport and reduced motion; restart cancellation and new match.
-- [ ] Review against every item in the original request, run `pnpm test` and `pnpm build`, and commit implementation on the plan branch.
-- [ ] Merge latest local `main` into this branch, rerun checks, then squash merge into local `main` with a short conventional commit. Rerun checks on resulting `main`; report SHA and any limitation. Do not delete the plan branch.
+- [x] In a browser, exercise friendly selection and full range; immediate attacks; inspection without selection, out of range and after attack; all four action states; early and centered End turn; player movement animation and sequential enemy moves and attacks; damage, defeat and explicit invalid-attack feedback; keyboard navigation; small viewport and reduced motion; restart cancellation and new match.
+- [x] Review against every item in the original request, run `pnpm test` and `pnpm build`, and commit implementation on the plan branch.
+- [x] Merge latest local `main` into this branch, rerun checks, then squash merge into local `main` with a short conventional commit. Rerun checks on resulting `main`; report SHA and any limitation. Do not delete the plan branch.
