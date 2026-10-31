@@ -1,86 +1,37 @@
 import './style.css'
 import { createExampleMap, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
-import { attack, attackableCells, createGame, endTurn, moveUnit, reachableCells, runEnemyTurn, UNIT_STATS, type GameCell, type Position } from './game'
+import { createGame, endTurn, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type GameCell, type Position } from './game'
+import { chooseCell, describeAttack, liveFeedback, matchStatus, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 app.innerHTML = `
   <div class="app-shell">
-    <header class="topbar">
-      <div class="brand" aria-label="Nano Tactic">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="brand-wordmark">NANO<span>TACTIC</span><small>TACTICAL BOARD GAME</small></span>
+    <header class="hud">
+      <div class="hud-copy">
+        <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
+        <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
+        <p class="friendly-status" id="friendly-status" aria-label="Friendly unit action status"></p>
+        <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
       </div>
-      <div class="topbar-status"><span class="status-dot"></span> MATCH SYSTEM <span class="status-divider">/</span> <strong>READY</strong></div>
+      <div class="hud-actions">
+        <button class="button button--primary" id="end-turn" type="button">End turn <span aria-hidden="true">↗</span></button>
+        <button class="button button--primary" id="new-match" type="button" hidden>New match</button>
+        <details class="settings">
+          <summary aria-label="Map settings" title="Map settings">⚙</summary>
+          <div class="settings-menu">
+            <button id="open-size" type="button">Adjust map size</button>
+            <button id="restart-match" type="button">Restart match</button>
+          </div>
+        </details>
+      </div>
     </header>
-
-    <main class="page">
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow"><span>FIELD OPERATIONS</span><span class="eyebrow-line"></span> MAP / 01</p>
-          <h1>Tactical <span>map</span><span class="heading-period">.</span></h1>
-          <p class="page-description">Lead your squad across the field and outmaneuver the enemy.</p>
-        </div>
-        <button class="button button--primary" id="open-size" type="button">
-          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg>
-          Adjust map size
-        </button>
+    <main class="map-area">
+      <div class="map-scroll" role="region" aria-label="Tactical map. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack. Scroll to see the whole board." tabindex="0">
+        <table class="map" id="map-table"></table>
       </div>
-
-      <div class="workspace">
-        <section class="board-panel" aria-labelledby="board-title">
-          <div class="panel-heading">
-            <div class="panel-heading-title"><span class="panel-index">01</span><div><p>ACTIVE BOARD</p><h2 id="board-title">Field view</h2></div></div>
-            <div class="board-dimensions"><span class="status-dot"></span><span id="board-size">20 × 20</span><span class="dimension-label">GRID</span></div>
-          </div>
-          <div class="match-panel">
-            <div class="match-heading">
-              <div><p class="match-label">MATCH STATUS</p><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
-              <div class="match-actions"><button class="button button--secondary" id="new-match" type="button">New match</button><button class="button button--primary" id="end-turn" type="button">End turn <span aria-hidden="true">↗</span></button></div>
-            </div>
-            <p class="selection-status" id="selection-status">Select a friendly unit to see its actions.</p>
-            <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
-          </div>
-          <div class="board-body">
-            <div class="map-scroll" role="region" aria-label="Tactical map. Use arrow keys to navigate cells and Enter or Space to choose. Scroll to see the whole board." tabindex="0">
-              <table class="map" id="map-table"></table>
-            </div>
-          </div>
-          <div class="board-footer"><span><span class="footer-plus">+</span> SCROLL TO EXPLORE</span><span>SELECT UNIT <span class="footer-divider">/</span> MOVE OR ATTACK</span></div>
-        </section>
-
-        <aside class="sidebar" aria-label="Map legend">
-          <div class="sidebar-heading"><div><p class="eyebrow">FIELD GUIDE <span class="heading-period">/</span> 01</p><h2>Map legend</h2></div><span class="legend-cross" aria-hidden="true">✳</span></div>
-          <p class="sidebar-intro">Select a blue unit, then a highlighted cell to move or attack. Use arrow keys to navigate cells and Enter or Space to choose.</p>
-          <div class="legend-section">
-            <div class="legend-title"><h3>Terrain</h3><span>00 — 04</span></div>
-            <ul class="legend-list">
-              <li><span class="terrain-swatch terrain-swatch--empty"></span><span>Empty</span><span class="legend-id">00</span></li>
-              <li><span class="terrain-swatch terrain-swatch--water"></span><span>Water</span><span class="legend-id">01</span></li>
-              <li><span class="terrain-swatch terrain-swatch--land"></span><span>Land</span><span class="legend-id">02</span></li>
-              <li><span class="terrain-swatch terrain-swatch--forest"></span><span>Forest</span><span class="legend-id">03</span></li>
-              <li><span class="terrain-swatch terrain-swatch--mountain"></span><span>Mountain</span><span class="legend-id">04</span></li>
-            </ul>
-          </div>
-          <div class="legend-section">
-            <div class="legend-title"><h3>Structures</h3><span>01 — 03</span></div>
-            <ul class="legend-list legend-list--pieces">
-              <li><span class="legend-piece piece-building-1"></span><span>House</span><span class="legend-id">01</span></li>
-              <li><span class="legend-piece piece-building-2"></span><span>Fortress</span><span class="legend-id">02</span></li>
-              <li><span class="legend-piece piece-building-3"></span><span>Bridge</span><span class="legend-id">03</span></li>
-            </ul>
-          </div>
-          <div class="legend-section legend-section--units">
-            <div class="legend-title"><h3>Units</h3><span>03 TYPES</span></div>
-            <div class="unit-types"><span>Close <b>12 HP · 4 DMG · 1 RNG</b></span><span>Medium <b>10 HP · 3 DMG · 3 RNG</b></span><span>Long <b>8 HP · 2 DMG · 5 RNG</b></span></div>
-            <div class="team-legend"><span><i class="team-dot team-dot--player"></i>Player</span><span><i class="team-dot team-dot--enemy"></i>Enemy AI</span></div>
-            <p class="rules-hint">Move up to 3 cells and attack once per turn. Distance counts orthogonal steps; attacks ignore terrain. Mountains and unbridged water block movement.</p>
-          </div>
-          <div class="sidebar-footer"><span>FIELD GUIDE</span><strong><span class="status-dot"></span> READY</strong></div>
-        </aside>
-      </div>
-      <footer class="page-footer"><span>NANO TACTIC <span class="footer-divider">/</span> TACTICAL MATCH</span><span>BUILT FOR THE FIELD <span class="footer-plus">✳</span></span></footer>
+      <div class="end-prompt" id="end-prompt" hidden><button class="button button--primary end-prompt-button" id="end-turn-center" type="button">No actions available · End turn ↗</button></div>
     </main>
   </div>
 
@@ -103,13 +54,15 @@ app.innerHTML = `
 
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
-const sizeLabel = document.querySelector<HTMLElement>('#board-size')!
-const openButton = document.querySelector<HTMLButtonElement>('#open-size')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
+const centerEndTurnButton = document.querySelector<HTMLButtonElement>('#end-turn-center')!
+const endPrompt = document.querySelector<HTMLElement>('#end-prompt')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
+const settings = document.querySelector<HTMLDetailsElement>('.settings')!
 const turnStatus = document.querySelector<HTMLElement>('#turn-status')!
 const unitCount = document.querySelector<HTMLElement>('#unit-count')!
 const selectionStatus = document.querySelector<HTMLElement>('#selection-status')!
+const friendlyStatus = document.querySelector<HTMLElement>('#friendly-status')!
 const actionFeedback = document.querySelector<HTMLElement>('#action-feedback')!
 const dialog = document.querySelector<HTMLDialogElement>('#size-dialog')!
 const form = document.querySelector<HTMLFormElement>('#size-form')!
@@ -121,7 +74,9 @@ let game = createGame(setupMap)
 let selected: Position | null = null
 let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
+let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
 let enemyTimer: number | undefined
+let visualTimer: number | undefined
 
 function firstFriendlyCell(map: GameCell[][]): Position {
   for (let row = 0; row < map.length; row++) {
@@ -135,24 +90,35 @@ function positionKey({ row, column }: Position): string {
   return `${row},${column}`
 }
 
-function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, targets: Set<string>): string {
+function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean): string {
   const key = positionKey({ row, column })
   const isSelected = selected !== null && positionKey(selected) === key
-  const stacked = cell.buildingID !== 0 && cell.buildingID !== 3 && cell.unit !== null ? ' tile--stacked' : ''
-  const action = isSelected ? ' tile--selected' : moves.has(key) ? ' tile--move' : targets.has(key) ? ' tile--target' : ''
+  const moving = visual?.kind === 'move' && positionKey(visual.to) === key ? visual : null
+  const effect = visual && visual.kind !== 'move' && positionKey(visual.position) === key ? visual : null
+  const classes = [
+    'tile', `tile--ground-${cell.groundTypeID}`,
+    cell.buildingID !== 0 && cell.buildingID !== 3 && cell.unit !== null ? 'tile--stacked' : '',
+    isSelected ? 'tile--selected' : '',
+    moves.has(key) ? 'tile--move' : '',
+    range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
+    targets.has(key) ? (inspectingEnemy ? 'tile--threatened' : 'tile--target') : '',
+    moving ? 'tile--moving' : '',
+    effect ? 'tile--effect' : '',
+  ].filter(Boolean).join(' ')
   const building = cell.buildingID === 3
     ? '<span class="tile-bridge" aria-hidden="true"></span>'
     : cell.buildingID !== 0
       ? `<span class="tile-building-base" aria-hidden="true"></span><span class="tile-piece tile-building piece-building-${cell.buildingID}" aria-hidden="true"></span>`
       : ''
   const unit = cell.unit !== null
-    ? `<span class="tile-unit-base tile-unit-base--${cell.unit.teamID}" aria-hidden="true"></span><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}" aria-hidden="true"></span><span class="tile-health tile-health--${cell.unit.teamID}" aria-hidden="true">${cell.unit.health}</span>`
+    ? `<span class="unit-group" aria-hidden="true"><span class="tile-unit-base tile-unit-base--${cell.unit.teamID}"></span><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}"></span><span class="tile-health tile-health--${cell.unit.teamID}">${cell.unit.health}</span></span>`
     : ''
-  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health, move ${cell.unit.moved ? 'used' : 'available'}, attack ${cell.unit.attacked ? 'used' : 'available'}`
-  const actionDescription = isSelected ? ', selected' : moves.has(key) ? ', available move' : targets.has(key) ? ', attack target' : ''
-  const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actionDescription}`
-
-  return `<td class="tile tile--ground-${cell.groundTypeID}${stacked}${action}"><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}</button></td>`
+  const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
+  const effectLabel = effect ? `<span class="effect-badge effect-badge--${effect.kind}" aria-hidden="true">${effect.kind === 'failure' ? 'INVALID' : `−${effect.damage}${effect.defeated ? ' KO' : ''}`}</span>` : ''
+  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}`
+  const actions = [isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
+  const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}`
+  return `<td class="${classes}"><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${effectLabel}</button></td>`
 }
 
 function renderMap(focus?: Position) {
@@ -161,36 +127,70 @@ function renderMap(focus?: Position) {
   const focusCell = focus ?? (table.contains(document.activeElement) ? activeCell : undefined)
   const rowCount = game.map.length
   const columnCount = game.map[0].length
-  const moves = new Set(selected ? reachableCells(game, selected).map(positionKey) : [])
-  const targets = new Set(selected ? attackableCells(game, selected).map(positionKey) : [])
+  const selectedUnit = selected ? game.map[selected.row]?.[selected.column]?.unit : null
+  const inspectingEnemy = selectedUnit?.teamID === 1
+  const preview = selected && game.turn === 0 && game.winner === null ? previewUnit(game, selected) : { moves: [], range: [], targets: [] }
+  const moves = new Set(preview.moves.map(positionKey))
+  const range = new Set(preview.range.map(positionKey))
+  const targets = new Set(preview.targets.map(positionKey))
   const headings = Array.from({ length: columnCount }, (_, column) => `<th scope="col">${String(column + 1).padStart(2, '0')}</th>`).join('')
-  const rows = game.map.map((cells, row) => `<tr><th scope="row">${String(row + 1).padStart(2, '0')}</th>${cells.map((cell, column) => renderCell(cell, row, column, moves, targets)).join('')}</tr>`).join('')
+  const rows = game.map.map((cells, row) => `<tr><th scope="row">${String(row + 1).padStart(2, '0')}</th>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy)).join('')}</tr>`).join('')
 
   table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><thead><tr><th class="map-corner" aria-label="Row and column">+</th>${headings}</tr></thead><tbody>${rows}</tbody>`
-  sizeLabel.textContent = `${rowCount} × ${columnCount}`
   mapScroll.scrollTop = scrollTop
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })
 
-  const units = game.map.flatMap((row) => row.flatMap((cell) => cell.unit === null ? [] : [cell.unit]))
-  unitCount.textContent = `Player ${units.filter((unit) => unit.teamID === 0).length} / Enemy ${units.filter((unit) => unit.teamID === 1).length}`
-  turnStatus.textContent = game.winner === 'draw' ? 'Match ended: no units' : game.winner === 0 ? 'Victory — player wins' : game.winner === 1 ? 'Defeat — enemy wins' : game.turn === 0 ? 'Your turn' : 'Enemy turn'
+  const units = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit === null ? [] : [{ unit: cell.unit, row, column }]))
+  unitCount.textContent = `Player ${units.filter(({ unit }) => unit.teamID === 0).length} / Enemy ${units.filter(({ unit }) => unit.teamID === 1).length}`
+  turnStatus.textContent = matchStatus(game)
   endTurnButton.disabled = game.turn !== 0 || game.winner !== null
-  const unit = selected ? game.map[selected.row]?.[selected.column]?.unit : null
-  selectionStatus.textContent = game.winner !== null ? 'Start a new match to play again.' : game.turn === 1 ? 'Enemy is taking its turn.' : unit
-    ? `${UNIT_STATS[unit.unitID].name} · ${unit.health}/${UNIT_STATS[unit.unitID].health} HP · Move ${unit.moved ? 'used' : 'ready'} · Attack ${unit.attacked ? 'used' : 'ready'}`
-    : 'Select a friendly unit to see its actions.'
-  actionFeedback.textContent = game.winner === null ? feedback : `${turnStatus.textContent}. ${feedback}`
+  endTurnButton.hidden = game.winner !== null
+  newMatchButton.hidden = game.winner === null
+  endPrompt.hidden = game.winner !== null || game.turn !== 0 || hasAvailableActions(game)
+  selectionStatus.textContent = game.winner !== null ? 'Start a new match to play again.' : game.turn === 1 ? 'Enemy is taking its turn.' : selectedUnit
+    ? `${inspectingEnemy ? 'Enemy preview' : 'Selected'}: ${UNIT_STATS[selectedUnit.unitID].name} · ${selectedUnit.health}/${UNIT_STATS[selectedUnit.unitID].health} HP${inspectingEnemy ? ' · fresh turn' : ` · ${unitStatus(selectedUnit)}`}`
+    : 'Select a friendly unit or inspect an enemy.'
+  friendlyStatus.textContent = units.filter(({ unit }) => unit.teamID === 0).map(({ unit, row, column }) => `${UNIT_STATS[unit.unitID].name} ${row + 1},${column + 1}: ${unitStatus(unit)}`).join('  •  ')
+  actionFeedback.textContent = liveFeedback(game, feedback)
+}
+
+function clearTimers() {
+  if (enemyTimer !== undefined) window.clearTimeout(enemyTimer)
+  if (visualTimer !== undefined) window.clearTimeout(visualTimer)
+  enemyTimer = undefined
+  visualTimer = undefined
+}
+
+function clearVisualLater() {
+  if (visualTimer !== undefined) window.clearTimeout(visualTimer)
+  const currentGame = game
+  visualTimer = window.setTimeout(() => {
+    visualTimer = undefined
+    if (game !== currentGame) return
+    visual = null
+    renderMap()
+  }, 1200)
+}
+
+function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const destination = table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)
+  const frames = [action.from, ...action.path].map((position) => ({
+    transform: `translate(${(position.column - action.to.column) * 100}%, ${(position.row - action.to.row) * 100}%)`,
+  }))
+  destination?.querySelector('.unit-group')?.animate(frames, { duration: 650, easing: 'linear' })
 }
 
 function startMatch(map: Cell[][], message: string) {
-  if (enemyTimer !== undefined) window.clearTimeout(enemyTimer)
-  enemyTimer = undefined
+  clearTimers()
   setupMap = map
   game = createGame(setupMap)
   selected = null
   activeCell = firstFriendlyCell(game.map)
+  visual = null
   feedback = message
+  settings.open = false
   renderMap()
 }
 
@@ -201,9 +201,10 @@ function clearError() {
   columnsInput.removeAttribute('aria-invalid')
 }
 
-openButton.addEventListener('click', () => {
+document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click', () => {
   rowsInput.value = String(setupMap.length)
   columnsInput.value = String(setupMap[0].length)
+  settings.open = false
   clearError()
   dialog.showModal()
   rowsInput.focus()
@@ -218,7 +219,6 @@ form.addEventListener('submit', (event) => {
   event.preventDefault()
   const rows = rowsInput.valueAsNumber
   const columns = columnsInput.valueAsNumber
-
   if (!isValidDimensions(rows, columns)) {
     const invalidRows = !isValidDimensions(rows, 1)
     rowsInput.setAttribute('aria-invalid', String(invalidRows))
@@ -229,7 +229,6 @@ form.addEventListener('submit', (event) => {
     invalidInput.focus()
     return
   }
-
   startMatch(resizeMap(setupMap, rows, columns), 'Map resized and match restarted. New match restores the full map.')
   dialog.close()
 })
@@ -242,9 +241,28 @@ table.addEventListener('focusin', (event) => {
   activeCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
 })
 
+function choose(position: Position, attackIntent = false) {
+  if (game.turn !== 0 || game.winner !== null) return
+  if (visualTimer !== undefined) window.clearTimeout(visualTimer)
+  visualTimer = undefined
+  activeCell = position
+  const result = chooseCell(game, selected, position, attackIntent)
+  selected = result.selected
+  feedback = result.message
+  visual = result.effect
+  renderMap(position)
+  if (visual?.kind === 'move') animateMovement(visual)
+  if (visual) clearVisualLater()
+}
+
 table.addEventListener('keydown', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
+  if (event.key.toLowerCase() === 'a') {
+    event.preventDefault()
+    choose(activeCell, true)
+    return
+  }
   const position = nextCell(event.key, activeCell, game.map.length, game.map[0].length)
   if (!position) return
   event.preventDefault()
@@ -253,50 +271,57 @@ table.addEventListener('keydown', (event) => {
 
 table.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
-  if (!button || game.turn !== 0 || game.winner !== null) return
-  const position = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
-  activeCell = position
-  const cell = game.map[position.row][position.column]
-
-  if (cell.unit?.teamID === 0) {
-    selected = selected && positionKey(selected) === positionKey(position) ? null : position
-    feedback = selected ? 'Choose a highlighted cell to move or attack.' : 'Unit deselected.'
-  } else if (selected === null) {
-    feedback = 'Select a friendly blue unit first.'
-  } else if (cell.unit?.teamID === 1) {
-    const attacker = game.map[selected.row][selected.column].unit!
-    if (attack(game, selected, position)) {
-      feedback = cell.unit ? `Attack dealt ${UNIT_STATS[attacker.unitID].damage} damage.` : 'Enemy unit defeated.'
-    } else {
-      feedback = attacker.attacked ? 'This unit has already attacked this turn.' : 'Enemy is out of attack range.'
-    }
-  } else {
-    const unit = game.map[selected.row][selected.column].unit!
-    if (moveUnit(game, selected, position)) {
-      selected = position
-      feedback = 'Unit moved. You can still attack if you have not already.'
-    } else {
-      feedback = unit.moved ? 'This unit has already moved this turn.' : 'Cannot move there: check distance, terrain, and occupied cells.'
-    }
-  }
-  renderMap(position)
+  if (!button) return
+  choose({ row: Number(button.dataset.row), column: Number(button.dataset.column) }, event.shiftKey)
 })
 
-endTurnButton.addEventListener('click', () => {
+function beginEnemyTurn() {
   if (!endTurn(game)) return
+  if (visualTimer !== undefined) window.clearTimeout(visualTimer)
+  visualTimer = undefined
   selected = null
+  visual = null
   feedback = 'Enemy is taking its turn.'
   renderMap()
   const currentGame = game
-  enemyTimer = window.setTimeout(() => {
-    if (game !== currentGame) return
+  const actions = enemyTurnActions(currentGame)
+  const advance = () => {
     enemyTimer = undefined
-    runEnemyTurn(game)
-    feedback = game.winner === null ? 'Enemy turn complete. Select a unit.' : 'Enemy turn complete.'
+    if (game !== currentGame || currentGame.turn !== 1 || currentGame.winner !== null) return
+    const next = actions.next()
+    if (next.done) {
+      visual = null
+      feedback = 'Enemy turn complete. Select a unit.'
+      renderMap()
+      return
+    }
+    const action = next.value
+    if (action.kind === 'move') {
+      visual = action
+      feedback = `Enemy moved from ${action.from.row + 1},${action.from.column + 1} to ${action.to.row + 1},${action.to.column + 1}.`
+    } else {
+      visual = { kind: 'attack', position: action.to, damage: action.damage, defeated: action.defeated, attacker: 1 }
+      feedback = describeAttack(1, action.from, action.to, action.damage, action.defeated)
+    }
     renderMap()
-  }, 350)
-})
+    const destination = table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)
+    destination?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (action.kind === 'move') animateMovement(action)
+    if (currentGame.winner !== null) {
+      clearVisualLater()
+    } else {
+      enemyTimer = window.setTimeout(advance, action.kind === 'move' ? 800 : 1100)
+    }
+  }
+  enemyTimer = window.setTimeout(advance, 350)
+}
 
+endTurnButton.addEventListener('click', beginEnemyTurn)
+centerEndTurnButton.addEventListener('click', () => {
+  mapScroll.focus({ preventScroll: true })
+  beginEnemyTurn()
+})
 newMatchButton.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
+document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
 
 renderMap()

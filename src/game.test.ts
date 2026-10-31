@@ -1,4 +1,6 @@
 import { attack, createGame, endTurn, moveUnit, reachableCells, runEnemyTurn } from './game.js'
+import * as gameExports from './game.js'
+import type { Game, GameUnit, Position } from './game.js'
 import { createExampleMap } from './map.js'
 import type { Cell, UnitID } from './map.js'
 
@@ -21,6 +23,130 @@ function field(rows: number, columns: number): Cell[][] {
     Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })),
   )
 }
+
+test('attack range covers every in-bounds cell until the attack is used', () => {
+  const range = (gameExports as unknown as { attackRange?: (game: Game, from: Position) => Position[] }).attackRange
+  assert(typeof range === 'function', 'attackRange must expose attack coverage')
+  const map = field(3, 5)
+  map[1][1].unit = { unitID: 1, teamID: 0 }
+  map[1][4].unit = { unitID: 0, teamID: 1 }
+  map[0][1].groundTypeID = 4
+  const game = createGame(map)
+  const positions = range(game, { row: 1, column: 1 }).map(({ row, column }) => `${row},${column}`)
+  assert(positions.includes('0,1') && positions.includes('2,3') && positions.includes('1,4'), 'range must include terrain, empty cells and enemies')
+  assert(!positions.includes('0,4') && !positions.includes('1,1'), 'range must exclude cells beyond range and the attacker')
+  assert(attack(game, { row: 1, column: 1 }, { row: 1, column: 4 }), 'attack at maximum range should succeed')
+  assert(range(game, { row: 1, column: 1 }).length === 0, 'spent attack must have no available range')
+})
+
+test('enemy inspection previews a fresh turn without changing the game', () => {
+  const preview = (gameExports as unknown as { previewUnit?: (game: Game, from: Position) => { moves: Position[], range: Position[], targets: Position[] } }).previewUnit
+  assert(typeof preview === 'function', 'previewUnit must expose inspection possibilities')
+  const map = field(3, 5)
+  map[1][1].unit = { unitID: 1, teamID: 1 }
+  map[1][4].unit = { unitID: 0, teamID: 0 }
+  map[0][1].groundTypeID = 4
+  const game = createGame(map)
+  game.map[1][1].unit!.moved = true
+  game.map[1][1].unit!.attacked = true
+  const before = JSON.stringify(game)
+  const result = preview(game, { row: 1, column: 1 })
+  assert(result.moves.some(({ row, column }) => row === 2 && column === 1), 'enemy should preview movement even after moving')
+  assert(!result.moves.some(({ row, column }) => row === 0 && column === 1), 'inspection must still respect terrain')
+  assert(result.range.some(({ row, column }) => row === 2 && column === 3), 'enemy should preview attack range')
+  assert(result.targets.some(({ row, column }) => row === 1 && column === 4), 'enemy should preview targetable players')
+  assert(JSON.stringify(game) === before, 'inspection must not mutate game state')
+  const player = preview(game, { row: 1, column: 4 })
+  game.map[1][4].unit!.attacked = true
+  assert(player.range.length > 0 && preview(game, { row: 1, column: 4 }).range.length === 0, 'friendly previews must respect spent attacks')
+})
+
+test('action status distinguishes all four combinations of used actions', () => {
+  const status = (gameExports as unknown as { unitStatus?: (unit: GameUnit) => string }).unitStatus
+  assert(typeof status === 'function', 'unitStatus must describe each action state')
+  const unit: GameUnit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  assert(status(unit) === 'Ready', 'unused actions should be Ready')
+  unit.moved = true
+  assert(status(unit) === 'Walked', 'movement alone should be Walked')
+  unit.moved = false
+  unit.attacked = true
+  assert(status(unit) === 'Attack used', 'attack alone should be Attack used')
+  unit.moved = true
+  assert(status(unit) === 'Used', 'both actions should be Used')
+})
+
+test('remaining actions depend on legal moves or attacks, not only action flags', () => {
+  const available = (gameExports as unknown as { hasAvailableActions?: (game: Game) => boolean }).hasAvailableActions
+  assert(typeof available === 'function', 'hasAvailableActions must check the board')
+  const map = field(1, 4)
+  map[0][0].unit = { unitID: 1, teamID: 0 }
+  map[0][1].groundTypeID = 4
+  map[0][3].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  assert(available(game), 'blocked unit can still attack across terrain')
+  game.map[0][0].unit!.attacked = true
+  assert(!available(game), 'blocked unit with a spent attack has no legal action')
+  game.map[0][1].groundTypeID = 2
+  assert(available(game), 'unit can still move after attacking')
+  game.map[0][0].unit!.moved = true
+  assert(!available(game), 'both actions spent leaves no legal action')
+  assert(endTurn(game) && !available(game), 'enemy turn must not offer player actions')
+})
+
+test('enemy actions advance one move or attack at a time in original unit order', () => {
+  type Step = { kind: 'move' | 'attack', from: Position, to: Position, damage?: number }
+  const actions = (gameExports as unknown as { enemyTurnActions?: (game: Game) => Generator<Step, void> }).enemyTurnActions
+  assert(typeof actions === 'function', 'enemyTurnActions must allow turns to advance one action at a time')
+  const map = field(1, 7)
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][4].unit = { unitID: 0, teamID: 0 }
+  map[0][6].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const steps = actions(game)
+  const move = steps.next().value
+  assert(move?.kind === 'move' && move.from.column === 0 && move.to.column === 3, 'first enemy should move toward target')
+  assert(game.map[0][4].unit?.health === 12 && game.turn === 1, 'move must not also attack or end the turn')
+  const hit = steps.next().value
+  assert(hit?.kind === 'attack' && hit.from.column === 3 && hit.to.column === 4 && hit.damage === 4, 'first enemy should then attack')
+  assert(Number(game.map[0][4].unit?.health) === 8, 'attack damage should be applied in its own step')
+  const secondMove = steps.next().value
+  assert(secondMove?.kind === 'move' && secondMove.from.column === 6 && secondMove.to.column === 5, 'second enemy should then move')
+  const secondHit = steps.next().value
+  assert(secondHit?.kind === 'attack' && secondHit.from.column === 5 && Number(game.map[0][4].unit?.health) === 4, 'second enemy should attack after moving')
+  assert(steps.next().done === true && Number(game.turn) === 0, 'turn must finish only after all actions')
+})
+
+test('enemy action sequence stops after defeating the last player', () => {
+  type Step = { kind: 'move' | 'attack', defeated?: boolean }
+  const actions = (gameExports as unknown as { enemyTurnActions?: (game: Game) => Generator<Step, void> }).enemyTurnActions
+  assert(typeof actions === 'function', 'enemyTurnActions must expose a sequence')
+  const map = field(1, 4)
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][1].unit = { unitID: 0, teamID: 0 }
+  map[0][3].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  game.map[0][1].unit!.health = 4
+  assert(endTurn(game), 'enemy turn must start')
+  const steps = actions(game)
+  const hit = steps.next().value
+  assert(hit?.kind === 'attack' && hit.defeated === true && game.winner === 1, 'lethal attack must report defeat and end match')
+  assert(steps.next().done === true && game.map[0][3].unit?.moved === false, 'remaining enemies must not act after victory')
+})
+
+test('enemy move steps retain the actual route around blocked terrain', () => {
+  type Step = { kind: 'move' | 'attack', path?: Position[] }
+  const actions = (gameExports as unknown as { enemyTurnActions?: (game: Game) => Generator<Step, void> }).enemyTurnActions
+  assert(typeof actions === 'function', 'enemyTurnActions must expose the route')
+  const map = field(3, 5)
+  map[1][0].unit = { unitID: 0, teamID: 1 }
+  map[1][1].groundTypeID = 4
+  map[1][4].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const move = actions(game).next().value
+  assert(move?.kind === 'move' && JSON.stringify(move.path) === JSON.stringify([{ row: 0, column: 0 }, { row: 0, column: 1 }, { row: 0, column: 2 }]), 'animation must follow the legal detour instead of crossing the mountain')
+})
 
 test('a unit moves at most three orthogonal cells once per turn', () => {
   const map = field(1, 8)
