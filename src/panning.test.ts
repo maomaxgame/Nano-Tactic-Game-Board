@@ -1,0 +1,18 @@
+import * as panning from './panning.js'
+
+function assert(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+type Offset = { left: number, top: number }
+const startPan = (panning as { startPan?: (x: number, y: number, left: number, top: number) => (x: number, y: number) => Offset | null }).startPan
+assert(typeof startPan === 'function', 'startPan must track a mouse gesture')
+
+const pan = startPan(100, 100, 200, 150)
+assert(pan(103, 103) === null, 'small pointer jitter must remain a click')
+const offset = pan(97, 96)
+assert(offset?.left === 203 && offset.top === 154, 'dragging left and up must scroll the map right and down')
+const returned = pan(100, 100)
+assert(returned?.left === 200 && returned.top === 150, 'an out-and-back drag must remain a drag')
+assert(startPan(100, 100, 200, 150)(102, 102) === null, 'the next gesture must start as a click')
+console.log('✓ mouse panning distinguishes clicks from persistent drags and computes scroll offsets')

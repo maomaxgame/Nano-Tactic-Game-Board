@@ -3,6 +3,7 @@ import { createExampleMap, describeCell, isValidDimensions, MAX_DIMENSION, resiz
 import { createGame, endTurn, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type GameCell, type Position } from './game'
 import { chooseCell, describeAttack, liveFeedback, matchStatus, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
+import { startPan } from './panning'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -28,7 +29,7 @@ app.innerHTML = `
       </div>
     </header>
     <main class="map-area">
-      <div class="map-scroll" role="region" aria-label="Tactical map. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack. Scroll to see the whole board." tabindex="0">
+      <div class="map-scroll" role="region" aria-label="Tactical map. Drag or scroll to move the view. Right-click to cancel. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack." tabindex="0">
         <table class="map" id="map-table"></table>
       </div>
       <div class="end-prompt" id="end-prompt" hidden><button class="button button--primary end-prompt-button" id="end-turn-center" type="button">No actions available · End turn ↗</button></div>
@@ -97,6 +98,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const effect = visual && visual.kind !== 'move' && positionKey(visual.position) === key ? visual : null
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
+    game.turn === 0 && game.winner === null && (cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
     cell.buildingID !== 0 && cell.buildingID !== 3 && cell.unit !== null ? 'tile--stacked' : '',
     isSelected ? 'tile--selected' : '',
     moves.has(key) ? 'tile--move' : '',
@@ -214,6 +216,74 @@ document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('clic
 document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', () => dialog.close())
 rowsInput.addEventListener('input', clearError)
 columnsInput.addEventListener('input', clearError)
+
+let pan: ReturnType<typeof startPan> | null = null
+let panPointer: number | null = null
+let dragged = false
+
+app.addEventListener('pointerdown', (event) => {
+  if (event.button === 0) dragged = false
+}, true)
+
+mapScroll.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return
+  const bounds = mapScroll.getBoundingClientRect()
+  if (event.clientX >= bounds.left + mapScroll.clientWidth || event.clientY >= bounds.top + mapScroll.clientHeight) return
+  pan = startPan(event.clientX, event.clientY, mapScroll.scrollLeft, mapScroll.scrollTop)
+  panPointer = event.pointerId
+  const target = event.target as Element
+  target.setPointerCapture(event.pointerId)
+})
+
+window.addEventListener('pointermove', (event) => {
+  if (!pan || event.pointerId !== panPointer) return
+  const offset = pan(event.clientX, event.clientY)
+  if (!offset) return
+  if (!dragged) {
+    dragged = true
+    mapScroll.classList.add('map-scroll--dragging')
+  }
+  mapScroll.scrollLeft = offset.left
+  mapScroll.scrollTop = offset.top
+})
+
+function finishPan(event?: PointerEvent) {
+  if (event && event.pointerId !== panPointer) return
+  pan = null
+  panPointer = null
+  mapScroll.classList.remove('map-scroll--dragging')
+}
+
+window.addEventListener('pointerup', finishPan)
+window.addEventListener('pointercancel', finishPan)
+window.addEventListener('lostpointercapture', finishPan)
+window.addEventListener('blur', () => finishPan())
+mapScroll.addEventListener('dragstart', (event) => event.preventDefault())
+app.addEventListener('click', (event) => {
+  if (!dragged || event.detail === 0) return
+  dragged = false
+  event.preventDefault()
+  event.stopPropagation()
+}, true)
+
+app.addEventListener('contextmenu', (event) => {
+  event.preventDefault()
+  if (dialog.open) dialog.close()
+  else if (settings.open) settings.open = false
+  else if (selected) {
+    selected = null
+    feedback = 'Unit deselected.'
+    renderMap()
+  }
+})
+
+app.addEventListener('click', (event) => {
+  if ((event.target as Element).closest('button, summary, input, label, select, textarea, dialog, a')) return
+  if (!selected || game.map[selected.row]?.[selected.column]?.unit?.teamID !== 0) return
+  selected = null
+  feedback = 'Unit deselected.'
+  renderMap()
+})
 
 form.addEventListener('submit', (event) => {
   event.preventDefault()

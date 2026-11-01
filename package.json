@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "tsc --ignoreConfig --target ES2022 --module ES2022 --moduleResolution bundler --skipLibCheck --outDir .test-dist src/map.ts src/map.test.ts src/game.ts src/game.test.ts src/interaction.ts src/interaction.test.ts src/navigation.ts src/navigation.test.ts && node --test .test-dist/*.test.js",
+    "test": "tsc --ignoreConfig --target ES2022 --module ES2022 --moduleResolution bundler --skipLibCheck --outDir .test-dist src/map.ts src/map.test.ts src/game.ts src/game.test.ts src/interaction.ts src/interaction.test.ts src/navigation.ts src/navigation.test.ts src/panning.ts src/panning.test.ts && node --test .test-dist/*.test.js",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

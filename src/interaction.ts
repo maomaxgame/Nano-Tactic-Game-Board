@@ -56,5 +56,5 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   if (!friendly || !selected) return result(selected, 'Select a friendly unit to move, or an enemy to inspect.')
   const path = movementPath(game, selected, position)
   if (moveUnit(game, selected, position)) return result(position, 'Unit moved. Attack remains available if unused.', { kind: 'move', from: selected, to: position, path })
-  return result(selected, friendly.moved ? 'This unit has already moved this turn.' : 'Cannot move there: check distance, terrain, and occupied cells.')
+  return result(cell ? null : selected, cell ? 'Unit deselected.' : 'Choose a cell on the map.')
 }

@@ -64,6 +64,20 @@ test('a friendly unit can move after attacking and select or deselect', () => {
   assert(result.selected === null, 'choosing selected friendly unit must deselect it')
 })
 
+test('ordinary clicks on invalid empty cells deselect a friendly unit without changing the match', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle player interaction')
+  for (const scenario of ['out of range', 'blocked', 'already moved']) {
+    const game = match(5)
+    if (scenario === 'blocked') game.map[0][1].groundTypeID = 4
+    if (scenario === 'already moved') game.map[0][0].unit!.moved = true
+    const to = { row: 0, column: scenario === 'out of range' ? 4 : 1 }
+    const before = JSON.stringify(game)
+    const result = choose(game, { row: 0, column: 0 }, to)
+    assert(result.selected === null, `${scenario} must deselect the friendly unit`)
+    assert(result.effect === null && JSON.stringify(game) === before, `${scenario} must not change the match`)
+  }
+})
+
 test('a player move exposes its legal route for movement animation', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const map: Cell[][] = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))

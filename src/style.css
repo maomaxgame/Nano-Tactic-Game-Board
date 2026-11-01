@@ -31,9 +31,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .hud-actions { display: flex; align-items: flex-start; gap: 8px; flex: 0 0 auto; }
 .button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 15px; border: 1px solid transparent; border-radius: 2px; font-size: 13px; font-weight: 750; white-space: nowrap; }
 .button--primary { color: #172319; background: #d1eaa0; border-color: #d1eaa0; }
-.button--primary:hover { background: #e3f5bc; }
+.button--primary:hover:not(:disabled) { background: #e3f5bc; }
 .button--secondary { color: #e3ede1; background: transparent; border-color: #52685a; }
-.button--secondary:hover { background: #2b3d33; }
+.button--secondary:hover:not(:disabled) { background: #2b3d33; }
 .button:disabled { cursor: not-allowed; opacity: .5; }
 .settings { position: relative; }
 .settings summary { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #52685a; color: #dce9d7; font-size: 19px; list-style: none; }
@@ -41,10 +41,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .settings summary:hover { background: #2b3d33; }
 .settings-menu { position: absolute; top: 46px; right: 0; min-width: 160px; padding: 5px; border: 1px solid #52685a; background: #1c2c24; box-shadow: 0 8px 18px #0008; }
 .settings-menu button { display: block; width: 100%; padding: 10px; border: 0; color: #edf3e8; background: transparent; font-size: 12px; text-align: left; }
-.settings-menu button:hover { background: #304437; }
+.settings-menu button:hover:not(:disabled) { background: #304437; }
 
 .map-area { position: relative; flex: 1; min-height: 0; }
-.map-scroll { width: 100%; height: 100%; overflow: auto; background: #1b2a23; scrollbar-color: #73866a #1b2a23; scrollbar-width: thin; overscroll-behavior: contain; }
+.map-scroll { width: 100%; height: 100%; overflow: auto; background: #1b2a23; scrollbar-color: #73866a #1b2a23; scrollbar-width: thin; overscroll-behavior: contain; user-select: none; }
+.map-scroll--dragging, .map-scroll--dragging * { cursor: grabbing !important; }
 .map { width: max-content; margin: 0 auto; border-collapse: collapse; table-layout: fixed; }
 .map th { padding: 0; color: #b9c9bb; background: #203029; font: 700 10px 'Courier New', monospace; text-align: center; }
 .map thead th { position: sticky; top: 0; z-index: 20; height: 28px; min-width: var(--tile-size); }
@@ -52,7 +53,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .map thead .map-corner { left: 0; z-index: 21; width: 28px; min-width: 28px; color: #bfdc9e; }
 .tile { position: relative; z-index: 0; width: var(--tile-size); min-width: var(--tile-size); max-width: var(--tile-size); height: var(--tile-size); padding: 0; border: 1px solid rgba(11, 23, 18, .3); background-color: #2b3c32; image-rendering: pixelated; }
 .tile--moving, .tile--effect { z-index: 10; }
-.tile-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; }
+.tile-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: default; }
+.tile--interactive .tile-button { cursor: pointer; }
+.tile--interactive .tile-button:hover { background: #ffffff55; }
 .tile-button:focus-visible { z-index: 12; outline: 3px solid #fff; outline-offset: -3px; }
 .tile--range .tile-button::before, .tile--enemy-range .tile-button::before { content: ''; position: absolute; z-index: 2; inset: 0; pointer-events: none; }
 .tile--range .tile-button::before { border: 1px solid #58c7e5b0; background: #258ec855; }
@@ -103,13 +106,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 19px; }
 .dialog-index { color: #bfdc9e; font: 700 10px 'Courier New', monospace; letter-spacing: .1em; }
 .dialog-close { width: 32px; height: 32px; border: 1px solid #556b5a; background: transparent; color: #dce9d7; font-size: 23px; line-height: 1; }
-.dialog-close:hover { background: #304437; }
+.dialog-close:hover:not(:disabled) { background: #304437; }
 .size-dialog h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: -.04em; }
 .heading-period { color: #c8eb8c; }
 .size-dialog #dialog-description { margin: 0 0 24px; color: #b4c3b6; font-size: 13px; line-height: 1.5; }
 .size-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .size-fields label { display: grid; gap: 8px; color: #e0eadd; font-size: 12px; font-weight: 700; }
 .size-fields input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid #64796a; border-radius: 0; background: #14221b; color: #f0f5ea; font-size: 16px; }
+.size-fields input:hover:not(:disabled) { border-color: #bfdc9e; }
 .size-fields input[aria-invalid='true'] { border-color: #f49688; }
 .size-hint { margin: 10px 0 0; color: #b0c1b0; font: 700 10px 'Courier New', monospace; }
 .size-error { margin: 10px 0 0; color: #ffa99c; font-size: 12px; line-height: 1.4; }
