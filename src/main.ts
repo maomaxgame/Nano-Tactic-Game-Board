@@ -277,9 +277,15 @@ app.addEventListener('contextmenu', (event) => {
   }
 })
 
+function isSimpleLeftClick(event: MouseEvent): boolean {
+  return event.button === 0 && event.detail > 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+}
+
 app.addEventListener('click', (event) => {
-  if ((event.target as Element).closest('button, summary, input, label, select, textarea, dialog, a')) return
-  if (!selected || game.map[selected.row]?.[selected.column]?.unit?.teamID !== 0) return
+  const target = event.target as Element
+  if (target.closest('button, summary, input, label, select, textarea, dialog, a') || !selected) return
+  const team = game.map[selected.row]?.[selected.column]?.unit?.teamID
+  if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null
   feedback = 'Unit deselected.'
   renderMap()
@@ -311,12 +317,12 @@ table.addEventListener('focusin', (event) => {
   activeCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
 })
 
-function choose(position: Position, attackIntent = false) {
+function choose(position: Position, attackIntent = false, deselectEnemy = false) {
   if (game.turn !== 0 || game.winner !== null) return
   if (visualTimer !== undefined) window.clearTimeout(visualTimer)
   visualTimer = undefined
   activeCell = position
-  const result = chooseCell(game, selected, position, attackIntent)
+  const result = chooseCell(game, selected, position, attackIntent, deselectEnemy)
   selected = result.selected
   feedback = result.message
   visual = result.effect
@@ -342,7 +348,7 @@ table.addEventListener('keydown', (event) => {
 table.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
-  choose({ row: Number(button.dataset.row), column: Number(button.dataset.column) }, event.shiftKey)
+  choose({ row: Number(button.dataset.row), column: Number(button.dataset.column) }, event.shiftKey, isSimpleLeftClick(event))
 })
 
 function beginEnemyTurn() {

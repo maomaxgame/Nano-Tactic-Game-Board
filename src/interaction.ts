@@ -22,7 +22,7 @@ export function describeAttack(team: TeamID, from: Position, to: Position, damag
   return `${attacker} at ${from.row + 1},${from.column + 1} dealt ${damage} damage to ${defender} at ${to.row + 1},${to.column + 1}.${defeated ? ` ${team === 0 ? 'Enemy' : 'Player'} unit defeated.` : ''}`
 }
 
-export function chooseCell(game: Game, selected: Position | null, position: Position, attackIntent = false): Interaction {
+export function chooseCell(game: Game, selected: Position | null, position: Position, attackIntent = false, deselectEnemy = false): Interaction {
   const result = (next: Position | null, message: string, effect: Interaction['effect'] = null): Interaction => ({ selected: next, message, effect })
   if (game.turn !== 0 || game.winner !== null) return result(selected, 'Wait for your turn.')
 
@@ -53,6 +53,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
     return result(same ? null : position, same ? 'Unit deselected.' : 'Dashed: move · blue: attack range · cross: target. Shift-click or press A to attempt an attack.')
   }
   if (cell?.unit?.teamID === 1) return result(position, 'Enemy preview: dashed moves · red attack range · cross: threatened unit.')
+  if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unit deselected.')
   if (!friendly || !selected) return result(selected, 'Select a friendly unit to move, or an enemy to inspect.')
   const path = movementPath(game, selected, position)
   if (moveUnit(game, selected, position)) return result(position, 'Unit moved. Attack remains available if unused.', { kind: 'move', from: selected, to: position, path })

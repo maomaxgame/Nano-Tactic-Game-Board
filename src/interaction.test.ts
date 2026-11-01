@@ -19,7 +19,7 @@ function test(name: string, run: () => void) {
 
 type Effect = { kind: 'attack', damage: number, defeated: boolean } | { kind: 'failure', reason: string } | { kind: 'move', from: Position, to: Position, path: Position[] }
 type Result = { selected: Position | null, message: string, effect: Effect | null }
-const choose = (interactionExports as unknown as { chooseCell?: (game: Game, selected: Position | null, to: Position, attackIntent?: boolean) => Result }).chooseCell
+const choose = (interactionExports as unknown as { chooseCell?: (game: Game, selected: Position | null, to: Position, attackIntent?: boolean, deselectEnemy?: boolean) => Result }).chooseCell
 
 function match(distance: number): Game {
   const map: Cell[][] = [Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null }))]
@@ -50,6 +50,48 @@ test('a normal enemy choice inspects when no legal friendly attack exists', () =
     assert(result.selected?.column === to.column && result.effect === null, `${scenario} should inspect without a failure effect`)
     assert(JSON.stringify(game) === before, `${scenario} inspection must not mutate state`)
   }
+})
+
+test('an ordinary click on an empty cell clears enemy inspection without changing the match', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle player interaction')
+  const game = match(5)
+  const before = JSON.stringify(game)
+  for (const column of [1, 4, 6]) {
+    const result = choose(game, { row: 0, column: 5 }, { row: 0, column }, false, true)
+    assert(result.selected === null, `empty cell ${column} must clear enemy inspection`)
+    assert(result.effect === null && JSON.stringify(game) === before, 'deselection must not change the match')
+  }
+})
+
+test('enemy inspection keeps keyboard and explicit attack behavior', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle player interaction')
+  const game = match(5)
+  const enemy = { row: 0, column: 5 }
+  const empty = { row: 0, column: 1 }
+  const before = JSON.stringify(game)
+  const keyboard = choose(game, enemy, empty)
+  assert(keyboard.selected?.column === 5, 'keyboard activation must keep enemy inspection')
+  const attack = choose(game, enemy, empty, true, true)
+  assert(attack.selected?.column === 5 && attack.effect?.kind === 'failure', 'explicit attack must retain its prior failure behavior')
+  const outside = choose(game, enemy, { row: -1, column: 1 }, false, true)
+  assert(outside.selected?.column === 5, 'an out-of-bounds position must retain inspection')
+  assert(JSON.stringify(game) === before, 'these interactions must not change the match')
+})
+
+test('ordinary clicks still select other units and perform valid friendly actions', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle player interaction')
+  const game = match(3)
+  let result = choose(game, { row: 0, column: 3 }, { row: 0, column: 0 }, false, true)
+  assert(result.selected?.column === 0, 'a friendly unit must replace enemy inspection')
+  result = choose(game, result.selected, { row: 0, column: 3 }, false, true)
+  assert(result.effect?.kind === 'attack' && game.map[0][0].unit?.attacked === true, 'a legal attack must still take precedence')
+  result = choose(game, result.selected, { row: 0, column: 1 }, false, true)
+  assert(result.effect?.kind === 'move' && result.selected?.column === 1, 'a legal friendly move must still work')
+
+  const other = match(5)
+  other.map[0][4].unit = { ...other.map[0][5].unit! }
+  const replacement = choose(other, { row: 0, column: 5 }, { row: 0, column: 4 }, false, true)
+  assert(replacement.selected?.column === 4 && replacement.effect === null, 'another enemy must replace the inspected unit')
 })
 
 test('a friendly unit can move after attacking and select or deselect', () => {
