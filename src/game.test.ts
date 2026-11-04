@@ -24,6 +24,152 @@ function field(rows: number, columns: number): Cell[][] {
   )
 }
 
+type Forecast = { damage: number, remainingHealth: number, defeated: boolean }
+const forecast = (gameExports as unknown as { attackForecast?: (game: Game, from: Position, to: Position) => Forecast | null }).attackForecast
+
+test('attack forecasts show real damage and clamped HP without mutating either team', () => {
+  assert(typeof forecast === 'function', 'attackForecast must expose legal combat consequences')
+  for (const [unitID, range, damage, remaining] of [[0, 1, 4, 8], [1, 3, 3, 9], [2, 5, 2, 10]] as const) {
+    const map = field(2, 8)
+    map[0][0].unit = { unitID, teamID: 0 }
+    map[0][range].unit = { unitID: 0, teamID: 1 }
+    const game = createGame(map)
+    const before = JSON.stringify(game)
+    const result = forecast(game, { row: 0, column: 0 }, { row: 0, column: range })
+    assert(result?.damage === damage && result.remainingHealth === remaining && !result.defeated, 'forecast must match hand-calculated damage at maximum range')
+    assert(JSON.stringify(game) === before, 'valid forecast must not mutate state')
+    game.map[0][range].unit!.health = damage - 1
+    const lethal = forecast(game, { row: 0, column: 0 }, { row: 0, column: range })
+    assert(lethal?.damage === damage - 1 && lethal.remainingHealth === 0 && lethal.defeated, 'overkill must clamp resulting health and reported damage')
+    assert(attack(game, { row: 0, column: 0 }, { row: 0, column: range }) && game.map[0][range].unit === null, 'committed damage must agree with lethal forecast')
+  }
+  const map = field(1, 4)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][3].unit = { unitID: 1, teamID: 1 }
+  const game = createGame(map)
+  game.map[0][0].unit!.health = 2
+  assert(endTurn(game), 'enemy turn must start')
+  assert(forecast(game, { row: 0, column: 3 }, { row: 0, column: 0 })?.damage === 2, 'enemy forecast must clamp to player health')
+  const action = enemyTurnActions(game).next().value
+  assert(action?.kind === 'attack' && action.damage === 2 && action.defeated, 'enemy action feedback must agree with its forecast')
+})
+
+test('invalid and unavailable forecasts never promise an attack or change state', () => {
+  assert(typeof forecast === 'function', 'attackForecast must expose legal combat consequences')
+  const map = field(2, 7)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][1].unit = { unitID: 0, teamID: 1 }
+  map[0][6].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  const from = { row: 0, column: 0 }
+  const before = JSON.stringify(game)
+  for (const to of [from, { row: 1, column: 0 }, { row: 0, column: 6 }, { row: -1, column: 0 }, { row: 0, column: 7 }]) {
+    assert(forecast(game, from, to) === null, 'friendly, empty, distant and out-of-bounds targets must have no forecast')
+  }
+  assert(forecast(game, { row: 1, column: 0 }, from) === null && JSON.stringify(game) === before, 'empty attacker or invalid targets must not change the game')
+  game.map[0][0].unit!.attacked = true
+  assert(forecast(game, from, { row: 0, column: 1 }) === null, 'used attacks must clear their forecast')
+  game.map[0][0].unit!.attacked = false
+  game.turn = 1
+  assert(forecast(game, from, { row: 0, column: 1 }) === null, 'out-of-turn unit must have no forecast')
+  game.turn = 0
+  game.winner = 0
+  assert(forecast(game, from, { row: 0, column: 1 }) === null, 'completed mission must have no forecast')
+})
+
+test('player turns start at one and advance once after a blocked enemy completes', () => {
+  const map = field(1, 5)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][2].groundTypeID = 4
+  map[0][4].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  assert(game.playerTurn === 1 && game.resultReason === null, 'new mission must start on player turn one without a result')
+  assert(endTurn(game) && game.playerTurn === 1, 'starting enemy turn must not increment the player counter')
+  const actions = enemyTurnActions(game)
+  assert(actions.next().done === true && Number(game.playerTurn) === 2 && game.turn === 0, 'blocked enemy must finish and advance exactly one player turn')
+  actions.next()
+  assert(Number(game.playerTurn) === 2, 'resuming a finished iterator must not advance again')
+})
+
+test('a legal player destination captures the fortress and freezes further actions', () => {
+  const map = field(2, 5)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][2].buildingID = 2
+  map[1][4].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  assert(moveUnit(game, { row: 0, column: 0 }, { row: 0, column: 2 }), 'legal capture move must succeed')
+  assert(game.winner === 0 && game.resultReason === 'capture' && game.map[1][4].unit !== null, 'capture must win without eliminating the opponent')
+  const before = JSON.stringify(game)
+  assert(!moveUnit(game, { row: 0, column: 2 }, { row: 0, column: 3 }) && !endTurn(game), 'captured mission must reject further commands')
+  assert(!attack(game, { row: 0, column: 2 }, { row: 1, column: 4 }) && Array.from(enemyTurnActions(game)).length === 0, 'terminal mission must not run combat or enemy actions')
+  assert(JSON.stringify(game) === before, 'terminal actions must leave the result unchanged')
+})
+
+test('crossing the fortress in transit or occupying it as an enemy does not capture', () => {
+  const map = field(1, 6)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][1].buildingID = 2
+  map[0][5].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  assert(moveUnit(game, { row: 0, column: 0 }, { row: 0, column: 2 }) && game.winner === null, 'passing through a fortress must not capture it')
+  const enemy = createGame(map)
+  enemy.map[0][1].buildingID = 0
+  enemy.map[0][4].buildingID = 2
+  assert(endTurn(enemy) && moveUnit(enemy, { row: 0, column: 5 }, { row: 0, column: 4 }), 'enemy may move onto the fortress')
+  assert(enemy.winner === null && enemy.resultReason === null, 'enemy occupation must not finish the mission')
+  const tooFar = createGame(map)
+  tooFar.map[0][4].buildingID = 2
+  assert(!moveUnit(tooFar, { row: 0, column: 0 }, { row: 0, column: 4 }) && tooFar.winner === null, 'invalid fortress destination must not grant victory')
+})
+
+test('ending player turn eight loses before any enemy action is scheduled', () => {
+  const map = field(1, 3)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][1].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  game.playerTurn = 8
+  const before = JSON.stringify(game.map)
+  assert(endTurn(game), 'End turn must accept the final player command')
+  assert(game.winner === 1 && game.resultReason === 'deadline' && game.turn === 0 && game.playerTurn === 8, 'deadline must resolve immediately before switching teams')
+  assert(Array.from(enemyTurnActions(game)).length === 0 && JSON.stringify(game.map) === before, 'deadline must prevent enemy damage or movement')
+})
+
+test('capture and elimination still win during the eighth player turn', () => {
+  const map = field(1, 5)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][2].buildingID = 2
+  map[0][4].unit = { unitID: 0, teamID: 1 }
+  const capture = createGame(map)
+  capture.playerTurn = 8
+  assert(moveUnit(capture, { row: 0, column: 0 }, { row: 0, column: 2 }), 'capture must remain available on turn eight')
+  assert(capture.winner === 0 && capture.resultReason === 'capture' && !endTurn(capture), 'deadline must not override capture')
+  const fight = field(1, 2)
+  fight[0][0].unit = { unitID: 0, teamID: 0 }
+  fight[0][1].unit = { unitID: 0, teamID: 1 }
+  const eliminate = createGame(fight)
+  eliminate.playerTurn = 8
+  eliminate.map[0][1].unit!.health = 4
+  assert(attack(eliminate, { row: 0, column: 0 }, { row: 0, column: 1 }), 'final-turn lethal attack must succeed')
+  assert(eliminate.winner === 0 && eliminate.resultReason === 'elimination' && !endTurn(eliminate), 'deadline must not override elimination')
+})
+
+test('elimination reasons and turn counters survive enemy defeats and empty setups', () => {
+  const map = field(1, 2)
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[0][1].unit = { unitID: 0, teamID: 1 }
+  const game = createGame(map)
+  game.map[0][0].unit!.health = 4
+  assert(endTurn(game), 'enemy turn must start')
+  runEnemyTurn(game)
+  assert(game.winner === 1 && game.resultReason === 'elimination' && game.playerTurn === 1, 'enemy victory must not refresh a new player turn')
+  for (const teamID of [0, 1] as const) {
+    const alone = field(1, 1)
+    alone[0][0].unit = { unitID: 0, teamID }
+    const result = createGame(alone)
+    assert(result.winner === teamID && result.resultReason === 'elimination', 'initial elimination must retain an explicit reason')
+  }
+})
+
 test('attack range covers every in-bounds cell until the attack is used', () => {
   const range = (gameExports as unknown as { attackRange?: (game: Game, from: Position) => Position[] }).attackRange
   assert(typeof range === 'function', 'attackRange must expose attack coverage')
@@ -330,27 +476,16 @@ test('defeating the last enemy ends the match and prevents further actions', () 
   assert(!moveUnit(game, { row: 0, column: 0 }, { row: 0, column: 1 }), 'movement after victory must fail')
 })
 
-test('both teams can cross the example bridge from either bank', () => {
-  const playerMap = createExampleMap()
-  for (const cell of playerMap.flat()) cell.unit = null
-  playerMap[9][9].unit = { unitID: 0, teamID: 0 }
-  playerMap[playerMap.length - 1][0].unit = { unitID: 0, teamID: 1 }
-  const playerGame = createGame(playerMap)
-  assert(moveUnit(playerGame, { row: 9, column: 9 }, { row: 9, column: 12 }), 'player cannot enter and cross the bridge')
-  assert(endTurn(playerGame), 'player could not end turn')
-  runEnemyTurn(playerGame)
-  assert(moveUnit(playerGame, { row: 9, column: 12 }, { row: 9, column: 13 }), 'player cannot leave bridge on opposite bank')
-
-  const enemyMap = createExampleMap()
-  for (const cell of enemyMap.flat()) cell.unit = null
-  enemyMap[0][19].unit = { unitID: 0, teamID: 0 }
-  enemyMap[9][13].unit = { unitID: 0, teamID: 1 }
-  const enemyGame = createGame(enemyMap)
-  assert(endTurn(enemyGame), 'player could not end turn')
-  assert(moveUnit(enemyGame, { row: 9, column: 13 }, { row: 9, column: 10 }), 'enemy cannot enter and cross the bridge')
-  runEnemyTurn(enemyGame)
-  assert(endTurn(enemyGame), 'next enemy turn did not start')
-  assert(moveUnit(enemyGame, { row: 9, column: 10 }, { row: 9, column: 9 }), 'enemy cannot leave bridge on opposite bank')
+test('both teams can cross either mission bridge in both directions', () => {
+  for (const row of [2, 7]) for (const teamID of [0, 1] as const) for (const [from, to] of [[4, 7], [7, 4]]) {
+    const map = createExampleMap()
+    for (const cell of map.flat()) cell.unit = null
+    map[row][from].unit = { unitID: 0, teamID }
+    map[9][11].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    const game = createGame(map)
+    if (teamID === 1) assert(endTurn(game), 'enemy turn must start')
+    assert(moveUnit(game, { row, column: from }, { row, column: to }), 'team must cross both water cells to the opposite bank')
+  }
 })
 
 test('ending the player turn lets the enemy attack, then refreshes player actions', () => {

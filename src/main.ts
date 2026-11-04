@@ -1,7 +1,7 @@
 import './style.css'
 import { createExampleMap, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
-import { createGame, endTurn, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type GameCell, type Position } from './game'
-import { chooseCell, describeAttack, liveFeedback, matchStatus, type CombatEffect } from './interaction'
+import { createGame, endTurn, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, PLAYER_TURN_LIMIT, UNIT_STATS, type EnemyAction, type GameCell, type Position } from './game'
+import { attackPreviewText, chooseCell, describeAttack, liveFeedback, matchStatus, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan } from './panning'
 import { selectionPreview } from './selection'
@@ -18,9 +18,11 @@ app.innerHTML = `
       </div>
       <div class="hud-copy">
         <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
+        <p class="mission-status" id="mission-status" role="status" aria-live="polite"></p>
         <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
         <p class="friendly-status" id="friendly-status" aria-label="Friendly unit action status"></p>
         <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
+        <p class="attack-preview" id="attack-preview" role="status" aria-live="polite" hidden></p>
       </div>
       <div class="hud-actions">
         <button class="button button--primary" id="end-turn" type="button">End turn <span aria-hidden="true">↗</span></button>
@@ -48,12 +50,12 @@ app.innerHTML = `
       <h2 id="dialog-title">Adjust map size<span class="heading-period">.</span></h2>
       <p id="dialog-description">Choose the number of rows and columns for your board.</p>
       <div class="size-fields">
-        <label for="rows">Rows <input id="rows" name="rows" type="number" min="1" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
-        <label for="columns">Columns <input id="columns" name="columns" type="number" min="1" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
+        <label for="rows">Rows <input id="rows" name="rows" type="number" min="${EXAMPLE_MAP_SIZE.rows}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
+        <label for="columns">Columns <input id="columns" name="columns" type="number" min="${EXAMPLE_MAP_SIZE.columns}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
       </div>
-      <p class="size-hint" id="size-hint">Enter whole numbers from 1 to ${MAX_DIMENSION}.</p>
+      <p class="size-hint" id="size-hint">Whole numbers only: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Resizing restarts the match. Reducing the map removes cells outside the new dimensions. New match restores the full ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} map.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Resizing restarts the mission. The ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} layout cannot be cropped. New match and Restart match restore its original size.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Cancel</button><button class="button button--primary" type="submit">Apply changes <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -69,6 +71,8 @@ const endPrompt = document.querySelector<HTMLElement>('#end-prompt')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
 const settings = document.querySelector<HTMLDetailsElement>('.settings')!
 const turnStatus = document.querySelector<HTMLElement>('#turn-status')!
+const missionStatus = document.querySelector<HTMLElement>('#mission-status')!
+const attackPreview = document.querySelector<HTMLElement>('#attack-preview')!
 const unitCount = document.querySelector<HTMLElement>('#unit-count')!
 const selectionStatus = document.querySelector<HTMLElement>('#selection-status')!
 const friendlyStatus = document.querySelector<HTMLElement>('#friendly-status')!
@@ -81,6 +85,7 @@ const errorMessage = document.querySelector<HTMLElement>('#size-error')!
 let setupMap = createExampleMap()
 let game = createGame(setupMap)
 let selected: Position | null = null
+let hoveredCell: Position | null = null
 let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
@@ -124,14 +129,24 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     ? `<span class="unit-group" aria-hidden="true"><span class="tile-unit-base tile-unit-base--${cell.unit.teamID}"></span><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}"></span><span class="tile-health tile-health--${cell.unit.teamID}">${cell.unit.health}</span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
+  const objective = cell.buildingID === 2 ? '<span class="objective-marker" aria-hidden="true">FORT</span>' : ''
   const effectLabel = effect ? `<span class="effect-badge effect-badge--${effect.kind}" aria-hidden="true">${effect.kind === 'failure' ? 'INVALID' : `−${effect.damage}${effect.defeated ? ' KO' : ''}`}</span>` : ''
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}`
-  const actions = [isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
+  const actions = [cell.buildingID === 2 ? 'capture objective' : '', isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
   const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}`
-  return `<td class="${classes}"><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${effectLabel}</button></td>`
+  return `<td class="${classes}"><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${objective}${effectLabel}</button></td>`
+}
+
+function renderAttackPreview() {
+  const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
+  const target = hoveredCell ?? (focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null)
+  const text = mapScroll.classList.contains('map-scroll--dragging') ? '' : attackPreviewText(game, selected, target)
+  attackPreview.textContent = text
+  attackPreview.hidden = text === ''
 }
 
 function renderMap(focus?: Position) {
+  hoveredCell = null
   fitMap()
   const scrollTop = mapScroll.scrollTop
   const scrollLeft = mapScroll.scrollLeft
@@ -154,6 +169,7 @@ function renderMap(focus?: Position) {
   const units = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit === null ? [] : [{ unit: cell.unit, row, column }]))
   unitCount.textContent = `Player ${units.filter(({ unit }) => unit.teamID === 0).length} / Enemy ${units.filter(({ unit }) => unit.teamID === 1).length}`
   turnStatus.textContent = matchStatus(game)
+  missionStatus.textContent = `Capture the fortress or eliminate enemies · Turn ${game.playerTurn}/${PLAYER_TURN_LIMIT}`
   endTurnButton.disabled = game.turn !== 0 || game.winner !== null
   endTurnButton.hidden = game.winner !== null
   newMatchButton.hidden = game.winner === null
@@ -169,6 +185,7 @@ function renderMap(focus?: Position) {
   portrait.dataset.team = previewImage.team
   portrait.setAttribute('aria-label', previewImage.label)
   portrait.querySelector<HTMLElement>('.portrait-placeholder')!.hidden = previewImage.classes !== ''
+  renderAttackPreview()
 }
 
 function clearTimers() {
@@ -176,6 +193,7 @@ function clearTimers() {
   if (visualTimer !== undefined) window.clearTimeout(visualTimer)
   enemyTimer = undefined
   visualTimer = undefined
+  for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
 }
 
 function clearVisualLater() {
@@ -257,6 +275,8 @@ window.addEventListener('pointermove', (event) => {
   if (!dragged) {
     dragged = true
     mapScroll.classList.add('map-scroll--dragging')
+    hoveredCell = null
+    renderAttackPreview()
   }
   mapScroll.scrollLeft = offset.left
   mapScroll.scrollTop = offset.top
@@ -311,25 +331,44 @@ form.addEventListener('submit', (event) => {
   const rows = rowsInput.valueAsNumber
   const columns = columnsInput.valueAsNumber
   if (!isValidDimensions(rows, columns)) {
-    const invalidRows = !isValidDimensions(rows, 1)
+    const invalidRows = !isValidDimensions(rows, EXAMPLE_MAP_SIZE.columns)
     rowsInput.setAttribute('aria-invalid', String(invalidRows))
-    columnsInput.setAttribute('aria-invalid', String(!isValidDimensions(1, columns)))
-    errorMessage.textContent = `Enter whole numbers from 1 to ${MAX_DIMENSION} for both dimensions.`
+    columnsInput.setAttribute('aria-invalid', String(!isValidDimensions(EXAMPLE_MAP_SIZE.rows, columns)))
+    errorMessage.textContent = `Enter whole numbers: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}. The mission layout cannot be cropped.`
     errorMessage.hidden = false
     const invalidInput = invalidRows ? rowsInput : columnsInput
     invalidInput.focus()
     return
   }
-  startMatch(resizeMap(setupMap, rows, columns), 'Map resized and match restarted. New match restores the full map.')
+  startMatch(resizeMap(setupMap, rows, columns), 'Map resized and mission restarted. Restart restores the original mission size.')
   dialog.close()
 })
 
 table.addEventListener('focusin', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
+  hoveredCell = null
   table.querySelector<HTMLButtonElement>('.tile-button[tabindex="0"]')?.setAttribute('tabindex', '-1')
   button.tabIndex = 0
   activeCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
+  renderAttackPreview()
+})
+
+table.addEventListener('focusout', () => {
+  hoveredCell = null
+  renderAttackPreview()
+})
+table.addEventListener('pointerover', (event) => {
+  const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
+  if (!button) return
+  hoveredCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
+  renderAttackPreview()
+})
+table.addEventListener('pointerout', (event) => {
+  const button = (event.target as Element).closest('.tile-button')
+  if (event.relatedTarget instanceof Node && button?.contains(event.relatedTarget)) return
+  hoveredCell = null
+  renderAttackPreview()
 })
 
 function choose(position: Position, attackIntent = false, deselectEnemy = false) {
@@ -341,6 +380,10 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   selected = result.selected
   feedback = result.message
   visual = result.effect
+  if (game.winner !== null) {
+    clearTimers()
+    if (visual?.kind === 'move') visual = null
+  }
   renderMap(position)
   if (visual?.kind === 'move') animateMovement(visual)
   if (visual) clearVisualLater()
@@ -368,12 +411,12 @@ table.addEventListener('click', (event) => {
 
 function beginEnemyTurn() {
   if (!endTurn(game)) return
-  if (visualTimer !== undefined) window.clearTimeout(visualTimer)
-  visualTimer = undefined
+  clearTimers()
   selected = null
   visual = null
-  feedback = 'Enemy is taking its turn.'
+  feedback = game.winner === null ? 'Enemy is taking its turn.' : 'Mission ended.'
   renderMap()
+  if (game.winner !== null) return
   const currentGame = game
   const actions = enemyTurnActions(currentGame)
   const advance = () => {
@@ -399,6 +442,7 @@ function beginEnemyTurn() {
     destination?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (action.kind === 'move') animateMovement(action)
     if (currentGame.winner !== null) {
+      clearTimers()
       clearVisualLater()
     } else {
       enemyTimer = window.setTimeout(advance, action.kind === 'move' ? 800 : 1100)
@@ -412,8 +456,8 @@ centerEndTurnButton.addEventListener('click', () => {
   mapScroll.focus({ preventScroll: true })
   beginEnemyTurn()
 })
-newMatchButton.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
-document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
+newMatchButton.addEventListener('click', () => startMatch(createExampleMap(), 'New mission started. Capture the fortress within eight player turns.'))
+document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => startMatch(createExampleMap(), 'New mission started. Capture the fortress within eight player turns.'))
 
 function fitMap() {
   const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, game.map.length, game.map[0].length)

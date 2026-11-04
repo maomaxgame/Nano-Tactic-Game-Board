@@ -24,7 +24,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .brand span { color: #bfdc8d; }
 #turn-status { color: #ecf5df; font-size: 16px; }
 #unit-count { color: #adbfaf; font-size: 12px; }
-.selection-status, .friendly-status, .action-feedback { margin: 4px 0 0; font-size: 12px; line-height: 1.35; }
+.selection-status, .friendly-status, .action-feedback, .mission-status, .attack-preview { margin: 4px 0 0; font-size: 12px; line-height: 1.35; }
+.mission-status { color: #f0d99f; }
+.attack-preview { width: fit-content; padding: 4px 8px; border: 1px solid #79e2eb; color: #dcfbff; background: #153c43; font-weight: 700; }
 .selection-status { color: #e2eadb; }
 .friendly-status { color: #a9e6e8; }
 .action-feedback { color: #d3edb1; }
@@ -91,6 +93,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile-health { position: absolute; z-index: 5; top: 1px; right: 1px; min-width: 13px; padding: 1px 2px; color: #10211d; font: 800 10px/1 'Courier New', monospace; text-align: center; }
 .tile-health--0 { background: #79e2eb; }
 .tile-health--1 { background: #ff9e8d; }
+.objective-marker { position: absolute; z-index: 8; bottom: 1px; left: 1px; padding: 1px 3px; border: 1px solid #fff0c5; color: #251f10; background: #f0d99f; font: 800 9px/1.2 'Courier New', monospace; pointer-events: none; }
 .effect-badge { position: absolute; z-index: 11; top: 48%; left: 50%; min-width: max-content; padding: 3px 5px; border: 2px solid #fff0df; border-radius: 3px; color: #fff; background: #9e2e24; box-shadow: 0 2px 7px #000b; font: 900 13px/1 'Courier New', monospace; transform: translate(-50%, -50%); pointer-events: none; animation: effect-pop 300ms ease-out; }
 .effect-badge--failure { border-color: #ffe6a0; color: #fff4ca; background: #453017; font-size: 10px; }
 .end-prompt { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; pointer-events: none; }
@@ -139,7 +142,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   .match-heading { gap: 3px 8px; }
   .brand { font-size: 11px; }
   #turn-status { font-size: 14px; }
-  .selection-status, .friendly-status, .action-feedback { font-size: 11px; }
+  .selection-status, .friendly-status, .action-feedback, .mission-status, .attack-preview { font-size: 11px; }
   .hud-actions { gap: 4px; }
   .hud-actions .button { padding-inline: 9px; }
   .settings summary { width: 36px; }

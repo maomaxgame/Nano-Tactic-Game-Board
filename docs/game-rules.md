@@ -1,12 +1,22 @@
 # Tactical match rules
 
+## Fortress mission
+
+The default mission is 12 columns by 10 rows, with three units per team and two river crossings on rows 3 and 8. The fortress on row 5, column 11 is marked **FORT**. Win immediately by completing a legal player move onto it, or by eliminating every enemy. Passing over the fortress does not capture it, and enemy occupation does not end the mission.
+
+The HUD shows the objective and current player turn out of eight. The first player turn is 1; the counter advances after the enemy finishes its turn. Capture or eliminate the enemy during player turn 8 to win. Ending player turn 8 without winning causes immediate defeat, before another enemy turn. Losing every player unit also causes immediate defeat. The result explains capture, elimination, or the deadline, and prevents further actions.
+
+## Selection and combat previews
+
 Select a blue unit to see dashed movement cells and its blue attack range. A cross marks an enemy it can attack immediately: select that enemy once to attack. Selecting any other red enemy inspects its movement, red attack range, and the player units it could target at the start of a fresh turn; inspection never changes the match. Select a friendly unit again to deselect it.
+
+With a friendly unit selected, hover over or keyboard-focus a legal enemy target to see the damage, current and resulting HP, and **Defeat** for a lethal attack. The preview spends no actions and uses the same damage calculation as combat. Overkill shows zero remaining HP and only the health actually removed. Invalid targets show no forecast. Changing selection, committing an action, ending a turn, or restarting clears or recalculates it; keyboard focus can retain a valid forecast after the pointer leaves.
 
 Drag the map with the left mouse button or use the scrollbars or mouse wheel to change the view. A drag never selects or commands a unit. Click an empty unreachable cell or an empty part of the interface to deselect a friendly unit. Right-click closes the open map settings dialog or menu first; otherwise it deselects the selected unit. Right-clicking does not undo a move, attack, or turn already committed.
 
 To play with a keyboard, tab to the board, use the arrow keys to navigate cells, and press Enter or Space to choose a cell. Shift-click a cell, or focus it and press A, to explicitly attempt an attack. Invalid attempts explain why they failed without dealing damage or using the attack. Each unit can move once, attack once, or do both in either order each turn. The HUD shows **Ready** when neither action is used, **Walked** when only movement is used, **Attack used** when only the attack is used, and **Used** when both are used.
 
-End turn is available throughout the player's turn. When no friendly unit has a legal move or attack, a second End turn button appears in the center; the turn never ends automatically. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. The match ends when either team has no units left.
+End turn is available throughout the player's turn. When no friendly unit has a legal move or attack, a second End turn button appears in the center; the turn never ends automatically. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. Restarting or reaching a result cancels pending enemy actions and old animations.
 
 Movement follows the shortest available path of up to three orthogonal steps: up, down, left or right. Both teams can cross allied units, counting each crossed cell as one step, but must finish on an empty cell. Crossed allies stay in place and keep their health and action status. Enemy units block passage and destinations. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge remain impassable even when occupied by an ally. Buildings do not block movement.
 
@@ -20,12 +30,12 @@ Attack range uses Manhattan distance: count horizontal and vertical steps, so di
 
 The computer attacks if an enemy is in range; otherwise it follows a shortest legal path toward an attack position, moves up to three cells, and attacks if possible. It ends its turn even if blocked.
 
-The map settings menu offers resizing and restarting. Resizing restarts the match from the resized starting setup. Shrinking removes cells outside the new dimensions, and expanding again adds empty cells. If either team has no units after resizing, the result appears immediately; if neither has units, the match ends without a winner. **New match** restores the default 20-column × 15-row example and resets every unit.
+The map settings menu offers resizing and restarting. Dimensions must be whole numbers: 10–100 rows and 12–100 columns. Invalid dimensions are rejected without changing the current match. Valid resizing restarts the mission from its starting setup; expanding adds empty cells. Expanded margins can shrink back to the authored 12-column × 10-row layout, but the fortress, armies, and crossings cannot be cropped. **New match** and **Restart match** restore the original 12-column × 10-row mission, full health, unused actions, player turn 1, and an unresolved objective. Restart is also available during the enemy turn.
 
 
 ## Board view and selection preview
 
-The default board is 20 columns by 15 rows. `EXAMPLE_MAP_SIZE` in `src/map.ts` defines both dimensions; changing its column count to 30 expands the generated board without changing rendering or camera code. Existing map settings still resize the current setup, adding empty cells when expanded.
+`EXAMPLE_MAP_SIZE` in `src/map.ts` defines the authored mission dimensions and resize minima. The layout is built specifically for this mission, rather than cropped from the old example. Forest remains ordinary traversable terrain with no cover bonus. The danger toggle, forest cover, AI improvements, and on-unit action indicators are deferred follow-up work.
 
 Drag or scroll to pan through a bounded background area around the board. The scroll stage reserves at least two tile widths per edge, with additional centered space when the board is smaller than the viewport. Camera travel remains bounded; background margins contain no playable cells. Tiles fit the available viewport between 28 and 72 CSS pixels, with scrolling for boards that cannot fit at the minimum. Resizing the viewport or restarting centers the view. Browser zoom remains available; there are no separate game zoom controls.
 

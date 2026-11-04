@@ -6,10 +6,18 @@ export const UNIT_STATS = [
   { name: 'Long range', health: 8, damage: 2, range: 5 },
 ] as const
 
+export const PLAYER_TURN_LIMIT = 8
+
 export type Position = { row: number, column: number }
 export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: boolean, attacked: boolean }
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null }
-export type Game = { map: GameCell[][], turn: TeamID, winner: TeamID | 'draw' | null }
+export type Game = {
+  map: GameCell[][]
+  turn: TeamID
+  winner: TeamID | 'draw' | null
+  playerTurn: number
+  resultReason: 'capture' | 'elimination' | 'deadline' | null
+}
 
 function matchResult(map: GameCell[][]): Game['winner'] {
   const units = map.flatMap((row) => row.flatMap((cell) => cell.unit === null ? [] : [cell.unit]))
@@ -28,7 +36,8 @@ export function createGame(map: Cell[][]): Game {
       attacked: false,
     },
   })))
-  return { map: gameMap, turn: 0, winner: matchResult(gameMap) }
+  const winner = matchResult(gameMap)
+  return { map: gameMap, turn: 0, winner, playerTurn: 1, resultReason: winner === null ? null : 'elimination' }
 }
 
 function neighbors({ row, column }: Position): Position[] {
@@ -80,6 +89,10 @@ export function moveUnit(game: Game, from: Position, to: Position): boolean {
   game.map[from.row][from.column].unit = null
   game.map[to.row][to.column].unit = unit
   unit.moved = true
+  if (unit.teamID === 0 && game.map[to.row][to.column].buildingID === 2) {
+    game.winner = 0
+    game.resultReason = 'capture'
+  }
   return true
 }
 
@@ -107,6 +120,15 @@ export function attackableCells(game: Game, from: Position): Position[] {
     const target = game.map[row][column].unit
     return target !== null && target.teamID !== unit!.teamID
   })
+}
+
+export function attackForecast(game: Game, from: Position, to: Position): { damage: number, remainingHealth: number, defeated: boolean } | null {
+  if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return null
+  const attacker = game.map[from.row][from.column].unit!
+  const defender = game.map[to.row][to.column].unit!
+  const damage = Math.min(defender.health, UNIT_STATS[attacker.unitID].damage)
+  const remainingHealth = defender.health - damage
+  return { damage, remainingHealth, defeated: remainingHealth === 0 }
 }
 
 export function previewUnit(game: Game, from: Position): { moves: Position[], range: Position[], targets: Position[] } {
@@ -140,14 +162,16 @@ export function hasAvailableActions(game: Game): boolean {
 }
 
 export function attack(game: Game, from: Position, to: Position): boolean {
-  if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return false
+  const forecast = attackForecast(game, from, to)
+  if (!forecast) return false
   const attacker = game.map[from.row][from.column].unit!
   const defender = game.map[to.row][to.column].unit!
   attacker.attacked = true
-  defender.health -= UNIT_STATS[attacker.unitID].damage
-  if (defender.health <= 0) {
+  defender.health = forecast.remainingHealth
+  if (forecast.defeated) {
     game.map[to.row][to.column].unit = null
     game.winner = matchResult(game.map)
+    if (game.winner !== null) game.resultReason = 'elimination'
   }
   return true
 }
@@ -165,6 +189,11 @@ function refreshTeam(game: Game, team: TeamID) {
 
 export function endTurn(game: Game): boolean {
   if (game.turn !== 0 || game.winner !== null) return false
+  if (game.playerTurn >= PLAYER_TURN_LIMIT) {
+    game.winner = 1
+    game.resultReason = 'deadline'
+    return true
+  }
   game.turn = 1
   refreshTeam(game, 1)
   return true
@@ -227,15 +256,16 @@ export function* enemyTurnActions(game: Game): Generator<EnemyAction, void> {
     }
     if (targets.length > 0) {
       const to = targets[0]
-      const damage = Math.min(game.map[to.row][to.column].unit!.health, UNIT_STATS[unit.unitID].damage)
-      if (attack(game, position, to)) {
-        yield { kind: 'attack', from: position, to, damage, defeated: game.map[to.row][to.column].unit === null }
+      const forecast = attackForecast(game, position, to)
+      if (forecast && attack(game, position, to)) {
+        yield { kind: 'attack', from: position, to, damage: forecast.damage, defeated: forecast.defeated }
         if (game.turn !== 1 || game.winner !== null) return
       }
     }
   }
   if (game.winner === null) {
     game.turn = 0
+    game.playerTurn++
     refreshTeam(game, 0)
   }
 }

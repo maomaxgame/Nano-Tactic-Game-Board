@@ -1,4 +1,4 @@
-import { createGame } from './game.js'
+import { createGame, endTurn } from './game.js'
 import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
@@ -27,6 +27,59 @@ function match(distance: number): Game {
   map[0][distance].unit = { unitID: 0, teamID: 1 }
   return createGame(map)
 }
+
+test('forecast text explains damage, remaining HP and defeat without changing selection or actions', () => {
+  const preview = (interactionExports as unknown as { attackPreviewText?: (game: Game, selected: Position | null, target: Position | null) => string }).attackPreviewText
+  assert(typeof preview === 'function', 'attackPreviewText must describe legal attack consequences')
+  const game = match(3)
+  const selected = { row: 0, column: 0 }
+  const target = { row: 0, column: 3 }
+  const before = JSON.stringify(game)
+  const text = preview(game, selected, target)
+  assert(text.includes('3 damage') && text.includes('12 → 9'), 'forecast must report damage and current/resulting health')
+  assert(JSON.stringify(game) === before && selected.column === 0, 'preview must not spend actions or alter selection')
+  game.map[0][3].unit!.health = 2
+  const lethal = preview(game, selected, target)
+  assert(lethal.includes('2 damage') && lethal.includes('2 → 0') && lethal.includes('Defeat'), 'lethal preview must clamp health and identify defeat')
+  assert(typeof choose === 'function', 'chooseCell must handle the forecasted attack')
+  const hit = choose(game, selected, target)
+  assert(hit.effect?.kind === 'attack' && hit.effect.damage === 2 && hit.effect.defeated, 'committed feedback must match forecasted damage and defeat')
+  assert(preview(game, selected, target) === '', 'finished attacks must clear forecasts')
+})
+
+test('forecast text clears for invalid targets, deselection, used attacks and turn changes', () => {
+  const preview = (interactionExports as unknown as { attackPreviewText?: (game: Game, selected: Position | null, target: Position | null) => string }).attackPreviewText
+  assert(typeof preview === 'function', 'attackPreviewText must describe legal attack consequences')
+  const game = match(3)
+  const selected = { row: 0, column: 0 }
+  const target = { row: 0, column: 3 }
+  assert(preview(game, null, target) === '' && preview(game, selected, null) === '', 'missing selection or target must clear the text')
+  assert(preview(game, target, selected) === '' && preview(game, selected, selected) === '' && preview(game, selected, { row: 0, column: 6 }) === '', 'enemy selection, friendly or empty targets must clear the text')
+  game.map[0][0].unit!.attacked = true
+  assert(preview(game, selected, target) === '', 'spent attack must clear the text')
+  game.map[0][0].unit!.attacked = false
+  assert(endTurn(game) && preview(game, selected, target) === '', 'enemy turn must clear the forecast')
+  game.turn = 0
+  game.winner = 1
+  assert(preview(game, selected, target) === '', 'terminal result must clear the forecast')
+})
+
+test('mission feedback identifies capture, deadline and elimination outcomes', () => {
+  const feedback = interactionExports.liveFeedback
+  assert(typeof choose === 'function', 'chooseCell must handle mission commands')
+  const capture = match(3)
+  capture.map[0][2].buildingID = 2
+  const moved = choose(capture, { row: 0, column: 0 }, { row: 0, column: 2 })
+  assert(capture.winner === 0 && moved.message.includes('Fortress captured'), 'capture command must describe victory instead of promising another action')
+  assert(feedback(capture, moved.message).includes('fortress') && feedback(capture, moved.message).includes('new match'), 'capture feedback must explain victory and restart')
+  const deadline = match(3)
+  deadline.playerTurn = 8
+  assert(endTurn(deadline) && feedback(deadline, '').includes('turn limit'), 'deadline feedback must explain the time limit')
+  const elimination = match(3)
+  elimination.map[0][3].unit!.health = 3
+  choose(elimination, { row: 0, column: 0 }, { row: 0, column: 3 })
+  assert(feedback(elimination, '').includes('enemies eliminated'), 'elimination feedback must explain why the player won')
+})
 
 test('player movement animation crosses an ally without moving or selecting it', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')

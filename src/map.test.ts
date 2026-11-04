@@ -1,4 +1,4 @@
-import { createExampleMap, describeCell, isValidDimensions, resizeMap } from './map.js'
+import { createExampleMap, describeCell, isValidDimensions, resizeMap, type Cell } from './map.js'
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -14,13 +14,18 @@ function test(name: string, run: () => void) {
   }
 }
 
-test('the example is a 20 by 15 map with every requested kind of cell', () => {
+test('the mission is a 12 by 10 map with legal armies and one fortress', () => {
   const map = createExampleMap()
-  assert(map.length === 15 && map.every((row) => row.length === 20), 'expected 15 rows of 20 cells')
+  assert(map.length === 10 && map.every((row) => row.length === 12), 'expected 10 rows of 12 cells')
 
   const cells = map.flat()
   for (const team of [0, 1]) {
     assert(cells.filter((cell) => cell.unit?.teamID === team).length === 3, 'expected three units per team')
+    for (const unitID of [0, 1, 2]) assert(cells.filter((cell) => cell.unit?.teamID === team && cell.unit.unitID === unitID).length === 1, 'each team needs one of each unit')
+  }
+  assert(cells.filter((cell) => cell.buildingID === 2).length === 1, 'mission needs one fortress')
+  for (const cell of cells.filter((cell) => cell.unit !== null)) {
+    assert(cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3), 'starting unit is on impassable terrain')
   }
   for (const id of [0, 1, 2, 3, 4]) {
     assert(cells.some((cell) => cell.groundTypeID === id), `missing ground ${id}`)
@@ -38,18 +43,21 @@ test('the example is a 20 by 15 map with every requested kind of cell', () => {
   assert(cells.some((cell) => cell.unit === null), 'empty units must be null')
 })
 
-test('the example bridge connects both banks across every river cell', () => {
-  const row = createExampleMap()[9]
-  assert(row[9].groundTypeID === 2 && row[13].groundTypeID === 2, 'bridge must meet land on both banks')
-  for (const column of [10, 11, 12]) {
-    assert(row[column].groundTypeID === 1 && row[column].buildingID === 3, `missing bridge at column ${column + 1}`)
+test('two separate bridges connect both river banks', () => {
+  const map = createExampleMap()
+  assert(map.flat().filter((cell) => cell.buildingID === 3).length === 4, 'expected two two-cell crossings')
+  for (const rowIndex of [2, 7]) {
+    const row = map[rowIndex]
+    assert(row[4].groundTypeID === 2 && row[7].groundTypeID === 2, 'bridge must meet land on both banks')
+    for (const column of [5, 6]) assert(row[column].groundTypeID === 1 && row[column].buildingID === 3, 'bridge must span all river cells')
   }
 })
 
-test('dimensions must be positive whole numbers within the practical limit', () => {
-  assert(isValidDimensions(1, 1), '1 by 1 should be valid')
+test('mission dimensions preserve the authored layout and maximum limit', () => {
+  assert(isValidDimensions(10, 12), 'authored dimensions must be valid')
   assert(isValidDimensions(20, 20), '20 by 20 should be valid')
   assert(isValidDimensions(100, 100), '100 by 100 should be valid')
+  assert(!isValidDimensions(9, 12) && !isValidDimensions(10, 11), 'must not crop either authored dimension')
   for (const value of [0, -1, 1.5, NaN, Infinity, 101]) {
     assert(!isValidDimensions(value, 20), `invalid rows accepted: ${value}`)
     assert(!isValidDimensions(20, value), `invalid columns accepted: ${value}`)
@@ -71,12 +79,45 @@ test('growing preserves existing cells and creates independent empty cells', () 
   assert(grown[20][20] !== grown[20][21], 'new cells must not share the same object')
 })
 
-test('shrinking removes out-of-bounds cells instead of restoring them later', () => {
+test('expanded margins can shrink back without cropping the authored mission', () => {
   const original = createExampleMap()
-  original[14][19] = { groundTypeID: 2, buildingID: 2, unit: { unitID: 0, teamID: 0 } }
-  const reduced = resizeMap(original, 10, 10)
-  assert(reduced.length === 10 && reduced.every((row) => row.length === 10), 'incorrect reduced dimensions')
-  assert(JSON.stringify(reduced[0][0]) === JSON.stringify(original[0][0]), 'overlapping cell changed')
+  const grown = resizeMap(original, 12, 14)
+  const reduced = resizeMap(grown, 10, 12)
+  assert(JSON.stringify(reduced) === JSON.stringify(original), 'shrinking margins must preserve the full authored mission')
   const expanded = resizeMap(reduced, 20, 20)
-  assert(JSON.stringify(expanded[14][19]) === JSON.stringify({ groundTypeID: 0, buildingID: 0, unit: null }), 'removed cell was restored')
+  assert(expanded[11][13].groundTypeID === 0 && expanded[11][13].unit === null, 'expanded margins should remain empty')
+})
+
+test('invalid resizing rejects without changing the current setup', () => {
+  const map = createExampleMap()
+  const before = JSON.stringify(map)
+  for (const [rows, columns] of [[9, 12], [10, 11], [10.5, 12], [10, NaN], [Infinity, 12], [101, 12], [10, 101]]) {
+    let rejected = false
+    try { resizeMap(map, rows, columns) } catch (error) { rejected = error instanceof RangeError }
+    assert(rejected && JSON.stringify(map) === before, 'invalid size must throw before modifying the setup')
+  }
+})
+
+test('each crossing independently provides a terrain route to the fortress', () => {
+  function canReach(map: Cell[][], from: [number, number], to: [number, number]): boolean {
+    const queue = [from]
+    const seen = new Set<string>()
+    for (let index = 0; index < queue.length; index++) {
+      const [row, column] = queue[index]
+      if (row === to[0] && column === to[1]) return true
+      for (const [r, c] of [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]]) {
+        const cell = map[r]?.[c]
+        const key = `${r},${c}`
+        if (!cell || seen.has(key) || cell.groundTypeID === 4 || (cell.groundTypeID === 1 && cell.buildingID !== 3)) continue
+        seen.add(key)
+        queue.push([r, c])
+      }
+    }
+    return false
+  }
+  for (const blocked of [2, 7]) {
+    const map = createExampleMap()
+    for (const column of [5, 6]) map[blocked][column].buildingID = 0
+    assert(canReach(map, [3, 2], [4, 10]) && canReach(map, [6, 3], [4, 10]), 'other crossing must provide a route from either player approach')
+  }
 })
