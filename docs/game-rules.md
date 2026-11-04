@@ -20,4 +20,13 @@ Attack range uses Manhattan distance: count horizontal and vertical steps, so di
 
 The computer attacks if an enemy is in range; otherwise it follows a shortest legal path toward an attack position, moves up to three cells, and attacks if possible. It ends its turn even if blocked.
 
-The map settings menu offers resizing and restarting. Resizing restarts the match from the resized starting setup. Shrinking removes cells outside the new dimensions, and expanding again adds empty cells. If either team has no units after resizing, the result appears immediately; if neither has units, the match ends without a winner. **New match** restores the original 20 × 20 example and resets every unit.
+The map settings menu offers resizing and restarting. Resizing restarts the match from the resized starting setup. Shrinking removes cells outside the new dimensions, and expanding again adds empty cells. If either team has no units after resizing, the result appears immediately; if neither has units, the match ends without a winner. **New match** restores the default 20-column × 15-row example and resets every unit.
+
+
+## Board view and selection preview
+
+The default board is 20 columns by 15 rows. `EXAMPLE_MAP_SIZE` in `src/map.ts` defines both dimensions; changing its column count to 30 expands the generated board without changing rendering or camera code. Existing map settings still resize the current setup, adding empty cells when expanded.
+
+Drag or scroll to pan through a bounded background area around the board. The scroll stage reserves at least two tile widths per edge, with additional centered space when the board is smaller than the viewport. Camera travel remains bounded; background margins contain no playable cells. Tiles fit the available viewport between 28 and 72 CSS pixels, with scrolling for boards that cannot fit at the minimum. Resizing the viewport or restarting centers the view. Browser zoom remains available; there are no separate game zoom controls.
+
+The top bar retains turn, selection, action status and controls. Its framed preview follows the selected unit and team, and returns to a neutral marker on deselection, restart or the enemy turn. Existing sprites provide selection images; dedicated face portraits are not included in the current assets. Red sprites use a preview-only vertical adjustment because they sit higher in the source atlas.

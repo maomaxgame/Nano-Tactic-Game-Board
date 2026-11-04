@@ -262,7 +262,7 @@ test('both teams can cross the example bridge from either bank', () => {
   const playerMap = createExampleMap()
   for (const cell of playerMap.flat()) cell.unit = null
   playerMap[9][9].unit = { unitID: 0, teamID: 0 }
-  playerMap[19][0].unit = { unitID: 0, teamID: 1 }
+  playerMap[playerMap.length - 1][0].unit = { unitID: 0, teamID: 1 }
   const playerGame = createGame(playerMap)
   assert(moveUnit(playerGame, { row: 9, column: 9 }, { row: 9, column: 12 }), 'player cannot enter and cross the bridge')
   assert(endTurn(playerGame), 'player could not end turn')

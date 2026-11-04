@@ -1,15 +1,21 @@
 import './style.css'
-import { createExampleMap, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
+import { createExampleMap, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
 import { createGame, endTurn, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type GameCell, type Position } from './game'
 import { chooseCell, describeAttack, liveFeedback, matchStatus, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
-import { startPan } from './panning'
+import { fitTileSize, startPan } from './panning'
+import { selectionPreview } from './selection'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 app.innerHTML = `
   <div class="app-shell">
     <header class="hud">
+      <div class="selection-portrait" id="selection-portrait" role="img" aria-label="No selection" data-team="neutral">
+        <span class="portrait-placeholder" aria-hidden="true">✛</span>
+        <span id="selection-image" aria-hidden="true"></span>
+        <span class="portrait-caption" aria-hidden="true">SELECTION</span>
+      </div>
       <div class="hud-copy">
         <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
         <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
@@ -30,7 +36,7 @@ app.innerHTML = `
     </header>
     <main class="map-area">
       <div class="map-scroll" role="region" aria-label="Tactical map. Drag or scroll to move the view. Right-click to cancel. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack." tabindex="0">
-        <table class="map" id="map-table"></table>
+        <div class="map-stage"><table class="map" id="map-table"></table></div>
       </div>
       <div class="end-prompt" id="end-prompt" hidden><button class="button button--primary end-prompt-button" id="end-turn-center" type="button">No actions available · End turn ↗</button></div>
     </main>
@@ -47,12 +53,14 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Enter whole numbers from 1 to ${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Resizing restarts the match. Reducing the map removes cells outside the new dimensions. New match restores the full 20 × 20 map.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Resizing restarts the match. Reducing the map removes cells outside the new dimensions. New match restores the full ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} map.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Cancel</button><button class="button button--primary" type="submit">Apply changes <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
 `
 
+const portrait = document.querySelector<HTMLElement>('#selection-portrait')!
+const selectionImage = document.querySelector<HTMLElement>('#selection-image')!
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
@@ -124,6 +132,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
 }
 
 function renderMap(focus?: Position) {
+  fitMap()
   const scrollTop = mapScroll.scrollTop
   const scrollLeft = mapScroll.scrollLeft
   const focusCell = focus ?? (table.contains(document.activeElement) ? activeCell : undefined)
@@ -155,6 +164,12 @@ function renderMap(focus?: Position) {
     : 'Select a friendly unit or inspect an enemy.'
   friendlyStatus.textContent = units.filter(({ unit }) => unit.teamID === 0).map(({ unit, row, column }) => `${UNIT_STATS[unit.unitID].name} ${row + 1},${column + 1}: ${unitStatus(unit)}`).join('  •  ')
   actionFeedback.textContent = liveFeedback(game, feedback)
+  const previewImage = selectionPreview(selected ? game.map[selected.row]?.[selected.column] ?? null : null)
+  selectionImage.className = previewImage.classes
+  selectionImage.hidden = previewImage.classes === ''
+  portrait.dataset.team = previewImage.team
+  portrait.setAttribute('aria-label', previewImage.label)
+  portrait.querySelector<HTMLElement>('.portrait-placeholder')!.hidden = previewImage.classes !== ''
 }
 
 function clearTimers() {
@@ -194,6 +209,7 @@ function startMatch(map: Cell[][], message: string) {
   feedback = message
   settings.open = false
   renderMap()
+  centerMap()
 }
 
 function clearError() {
@@ -400,4 +416,20 @@ centerEndTurnButton.addEventListener('click', () => {
 newMatchButton.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => startMatch(createExampleMap(), 'New match started on the full example map.'))
 
+function fitMap() {
+  const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, game.map.length, game.map[0].length)
+  mapScroll.style.setProperty('--tile-size', `${size}px`)
+}
+
+function centerMap() {
+  mapScroll.scrollLeft = (mapScroll.scrollWidth - mapScroll.clientWidth) / 2
+  mapScroll.scrollTop = (mapScroll.scrollHeight - mapScroll.clientHeight) / 2
+}
+
+new ResizeObserver(() => fitMap()).observe(mapScroll)
+window.addEventListener('resize', () => {
+  fitMap()
+  centerMap()
+})
 renderMap()
+centerMap()

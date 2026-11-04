@@ -14,11 +14,14 @@ function test(name: string, run: () => void) {
   }
 }
 
-test('the example is a 20 by 20 map with every requested kind of cell', () => {
+test('the example is a 20 by 15 map with every requested kind of cell', () => {
   const map = createExampleMap()
-  assert(map.length === 20 && map.every((row) => row.length === 20), 'expected 20 rows of 20 cells')
+  assert(map.length === 15 && map.every((row) => row.length === 20), 'expected 15 rows of 20 cells')
 
   const cells = map.flat()
+  for (const team of [0, 1]) {
+    assert(cells.filter((cell) => cell.unit?.teamID === team).length === 3, 'expected three units per team')
+  }
   for (const id of [0, 1, 2, 3, 4]) {
     assert(cells.some((cell) => cell.groundTypeID === id), `missing ground ${id}`)
   }
@@ -70,10 +73,10 @@ test('growing preserves existing cells and creates independent empty cells', () 
 
 test('shrinking removes out-of-bounds cells instead of restoring them later', () => {
   const original = createExampleMap()
-  original[19][19] = { groundTypeID: 2, buildingID: 2, unit: { unitID: 0, teamID: 0 } }
+  original[14][19] = { groundTypeID: 2, buildingID: 2, unit: { unitID: 0, teamID: 0 } }
   const reduced = resizeMap(original, 10, 10)
   assert(reduced.length === 10 && reduced.every((row) => row.length === 10), 'incorrect reduced dimensions')
   assert(JSON.stringify(reduced[0][0]) === JSON.stringify(original[0][0]), 'overlapping cell changed')
   const expanded = resizeMap(reduced, 20, 20)
-  assert(JSON.stringify(expanded[19][19]) === JSON.stringify({ groundTypeID: 0, buildingID: 0, unit: null }), 'removed cell was restored')
+  assert(JSON.stringify(expanded[14][19]) === JSON.stringify({ groundTypeID: 0, buildingID: 0, unit: null }), 'removed cell was restored')
 })

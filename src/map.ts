@@ -10,6 +10,7 @@ export type Cell = {
 }
 
 export const MAX_DIMENSION = 100
+export const EXAMPLE_MAP_SIZE = { rows: 15, columns: 20 }
 
 export function describeCell(cell: Cell): string {
   const grounds = ['Empty ground', 'Water', 'Land', 'Forest', 'Mountain']
@@ -31,8 +32,8 @@ function riverColumn(row: number): number {
 }
 
 export function createExampleMap(): Cell[][] {
-  const map: Cell[][] = Array.from({ length: 20 }, (_, row) =>
-    Array.from({ length: 20 }, (_, column) => {
+  const map: Cell[][] = Array.from({ length: EXAMPLE_MAP_SIZE.rows }, (_, row) =>
+    Array.from({ length: EXAMPLE_MAP_SIZE.columns }, (_, column) => {
       let groundTypeID: GroundTypeID = 2
 
       if (Math.abs(column - riverColumn(row)) <= 1) {
@@ -59,7 +60,7 @@ export function createExampleMap(): Cell[][] {
 
   const units: [number, number, UnitID, TeamID][] = [
     [4, 4, 0, 0], [8, 5, 1, 0], [12, 7, 2, 0],
-    [5, 15, 0, 1], [10, 14, 1, 1], [15, 15, 2, 1],
+    [5, 15, 0, 1], [10, 14, 1, 1], [13, 15, 2, 1],
   ]
   for (const [row, column, unitID, teamID] of units) {
     map[row][column].unit = { unitID, teamID }
