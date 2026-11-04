@@ -1,8 +1,8 @@
-import { attack, attackForecast, BUILDING_HEALTH, DEFENSE_ROUNDS, movementPath, moveUnit, protectedBuildings, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, BUILDING_HEALTH, DEFENSE_ROUNDS, movementPath, moveUnit, protectedBuildings, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
-  | { kind: 'attack', position: Position, damage: number, defeated: boolean, attacker: TeamID }
+  | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
   | { kind: 'failure', position: Position, reason: string }
 
 type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
@@ -79,10 +79,9 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
             : !forecast ? 'Enemy is out of attack range.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 
-    const { damage, defeated } = forecast!
-    attack(game, selected!, position)
-    const message = describeStrike(0, selected!, position, forecast!)
-    return result(selected, message, { kind: 'attack', position, damage, defeated, attacker: 0 })
+    const outcome = attackOutcome(game, selected!, position)!
+    const message = describeStrike(0, selected!, position, outcome)
+    return result(selected, message, { kind: 'attack', from: selected!, position, damage: outcome.damage, defeated: outcome.defeated, attacker: 0, outcome })
   }
 
   if (cell?.unit?.teamID === 0) {

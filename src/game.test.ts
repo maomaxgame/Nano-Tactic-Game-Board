@@ -28,6 +28,19 @@ function field(rows = 5, columns = 8): Cell[][] {
 const p = (row: number, column: number): Position => ({ row, column })
 const hp = (game: Game, row: number, column: number) => (game.map[row][column] as GameCell & { buildingHealth: number }).buildingHealth
 
+test('resolved effects retain immutable victims after lethal water and collision damage', () => {
+  const game = createGame(field())
+  game.map[2][3].groundTypeID = 1
+  const resolve = (engine as unknown as { attackOutcome?: (game: Game, from: Position, to: Position) => import('./game.js').AttackForecast | null }).attackOutcome
+  assert(typeof resolve === 'function', 'committed attacks must expose their resolved outcome')
+  const outcome = resolve(game, p(2, 1), p(2, 2))!
+  const effects = outcome.effects as (typeof outcome.effects[number] & { unit?: import('./game.js').GameUnit | null })[]
+  assert(effects.map(({ cause }) => cause).join(',') === 'hit,water', 'events must preserve causal resolution order')
+  assert(effects[0].unit?.health === 12 && effects[1].unit?.health === 8, 'each victim snapshot must retain health before its own event')
+  assert(effects[1].unit?.unitID === 0 && game.map[2][3].unit === null, 'drowned sprite must survive removal from game state')
+  assert(resolve(game, p(2, 1), p(2, 2)) === null, 'animation data must not allow a second attack')
+})
+
 type IntentPreview = { order: number, from: Position, to: Position | null, status: string, outcome: { damage: number, defeated: boolean } | null }
 function intentions(game: Game): IntentPreview[] {
   const preview = (engine as unknown as { enemyAttackPreviews?: (game: Game) => IntentPreview[] }).enemyAttackPreviews

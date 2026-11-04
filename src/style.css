@@ -51,7 +51,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .map-stage { display: grid; place-items: center; width: max-content; min-width: calc(100% + 4 * var(--tile-size)); min-height: calc(100% + 4 * var(--tile-size)); padding: calc(2 * var(--tile-size)); }
 .map-scroll--dragging, .map-scroll--dragging * { cursor: grabbing !important; }
 .map { width: max-content; margin: 0; box-shadow: 0 0 0 1px #8da17b55, 0 12px 32px #07100d66; border-collapse: collapse; table-layout: fixed; }
-.tile { position: relative; z-index: 0; width: var(--tile-size); min-width: var(--tile-size); max-width: var(--tile-size); height: var(--tile-size); padding: 0; border: 1px solid rgba(11, 23, 18, .3); background-color: #2b3c32; image-rendering: pixelated; }
+.tile { position: relative; z-index: auto; width: var(--tile-size); min-width: var(--tile-size); max-width: var(--tile-size); height: var(--tile-size); padding: 0; border: 1px solid rgba(11, 23, 18, .3); background-color: #2b3c32; image-rendering: pixelated; }
 .tile--moving, .tile--effect { z-index: 10; }
 .tile-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: default; }
 .tile--interactive .tile-button { cursor: pointer; }
@@ -166,3 +166,43 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .intent-origin { bottom: 1px; right: 1px; color: #ffe3b7; background: #5d281a; border: 1px solid #ffb76b; }
 .tile--ruin .tile-building, .tile--ruin .tile-building-base { opacity: .25; filter: grayscale(1); }
 .tile--ruin .objective-marker { color: #d5d0be; background: #424439; border-color: #8a8b78; }
+
+.board { position: relative; width: max-content; isolation: isolate; }
+.intent-paths { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.intent-paths path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.intent-paths marker path { fill: #ffcc86; vector-effect: none; }
+.intent-paths #action-arrow path { fill: #efffff; }
+.path-backing { stroke: #17201a; stroke-width: 7px; }
+.warning-line { stroke: #ffcc86; stroke-width: 3px; stroke-dasharray: 7 9; animation: intent-flow 2400ms linear infinite; }
+.action-line { stroke: #efffff; stroke-width: 4px; }
+.path-order circle { fill: #33271a; stroke: #ffcc86; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.path-order text { fill: #fff0ce; font: 900 30px 'Courier New', monospace; text-anchor: middle; }
+@keyframes intent-flow { to { stroke-dashoffset: -32; } }
+.tile--attacker { z-index: 10; }
+.tile--attacker .unit-group { animation: attack-reaction 400ms ease-out; }
+.tile--attacker .tile-unit-base { border-color: #fff9df; box-shadow: 0 0 0 2px #18201b; }
+.tile--impact .unit-group { animation: hit-reaction 400ms ease-out; }
+.tile--impact .tile-button, .tile--collision .tile-button { box-shadow: inset 0 0 0 2px #17201c, inset 0 0 0 5px #fff1cb; }
+.tile--collision .unit-group { animation: collision-reaction 420ms ease-out; }
+.tile--collision .tile-button::before { content: '⊣'; position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; color: #fff4cf; text-shadow: 1px 1px 2px #111; font-size: calc(var(--tile-size) * .75); }
+.tile--dying .unit-group, .tile--dying .tile-building { animation: unit-death 650ms ease-in forwards; }
+.tile--sinking .unit-group { animation: unit-sink 650ms ease-in forwards; }
+.tile--sinking .tile-button::before { content: ''; position: absolute; z-index: 6; inset: 12%; border: 3px double #e1fbff; border-radius: 50%; box-shadow: 0 0 0 2px #163b48; animation: water-ring 650ms ease-out forwards; }
+.effect-badge { top: 62%; padding: 3px; font-size: 11px; animation-duration: 180ms; }
+.effect-badge--push, .effect-badge--move { color: #e0ffff; background: #194955; border-color: #ceffff; font-size: 9px; }
+.effect-badge--collision { color: #fff7de; background: #65441c; font-size: 10px; }
+.effect-badge--death { color: #fff; background: #242b2b; border-color: #fff0d1; }
+
+@keyframes attack-reaction { 35% { transform: translate(var(--attack-x), var(--attack-y)); } }
+@keyframes hit-reaction { 35% { filter: brightness(1.5); transform: scale(.92); } }
+@keyframes collision-reaction { 30% { transform: scale(.9); } 65% { transform: scale(1.04); } }
+@keyframes unit-death { 20% { opacity: 1; } to { opacity: 0; filter: grayscale(1); transform: scale(.78); } }
+@keyframes unit-sink { 15% { opacity: 1; } to { opacity: 0; transform: translateY(24%) scale(.6); clip-path: inset(0 0 100%); } }
+@keyframes water-ring { from { transform: scale(.65); } to { transform: scale(1.15); opacity: .3; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .warning-line { animation: none; }
+  .effect-badge, .tile--attacker .unit-group, .tile--impact .unit-group, .tile--collision .unit-group,
+  .tile--dying .unit-group, .tile--dying .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before { animation: none; }
+  .tile--dying .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }
+}

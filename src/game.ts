@@ -15,6 +15,7 @@ export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: bool
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null }
 export type StrikeEffect = {
   position: Position
+  unit: GameUnit | null
   target: 'unit' | 'building'
   team: TeamID | null
   cause: 'hit' | 'collision' | 'water'
@@ -174,7 +175,7 @@ function damageAt(game: Game, position: Position, amount: number, cause: StrikeE
   if (health === 0) return
   const damage = Math.min(amount, health)
   const remainingHealth = health - damage
-  effects.push({ position: { ...position }, target: unit ? 'unit' : 'building', team: unit?.teamID ?? null, cause, damage, remainingHealth, defeated: remainingHealth === 0 })
+  effects.push({ position: { ...position }, unit: unit ? { ...unit } : null, target: unit ? 'unit' : 'building', team: unit?.teamID ?? null, cause, damage, remainingHealth, defeated: remainingHealth === 0 })
   if (unit) {
     unit.health = remainingHealth
     if (remainingHealth === 0) cell.unit = null
@@ -216,12 +217,16 @@ export function attackForecast(game: Game, from: Position, to: Position): Attack
   return resolveStrike(structuredClone(game), from, to)
 }
 
-export function attack(game: Game, from: Position, to: Position): boolean {
-  if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return false
+export function attackOutcome(game: Game, from: Position, to: Position): AttackForecast | null {
+  if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return null
   game.map[from.row][from.column].unit!.attacked = true
-  resolveStrike(game, from, to)
+  const outcome = resolveStrike(game, from, to)
   updateResult(game)
-  return true
+  return outcome
+}
+
+export function attack(game: Game, from: Position, to: Position): boolean {
+  return attackOutcome(game, from, to) !== null
 }
 
 export function previewUnit(game: Game, from: Position): { moves: Position[], range: Position[], targets: Position[] } {

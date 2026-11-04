@@ -223,6 +223,9 @@ test('attack preview and committed feedback explain a water push', () => {
   assert(typeof choose === 'function', 'chooseCell must handle attack')
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
   assert(result.message.includes('water') && result.message.includes('1,5') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
+  const effect = result.effect as unknown as { from?: Position, outcome?: import('./game.js').AttackForecast }
+  assert(effect.from?.column === 0 && effect.outcome?.effects.map(({ cause }) => cause).join(',') === 'hit,water', 'view must receive the attack origin and committed causal events')
+  assert(effect.outcome?.push?.to.column === 4 && game.map[0][4].unit === null, 'visual destination must match actual resolved water push')
 })
 
 test('collateral previews identify building or friendly-unit collision damage', () => {
@@ -243,7 +246,7 @@ test('enemy intent and mission text explain exact targets, order and survival ob
   const game = match(3)
   const text = helpers.enemyIntentText({ order: 2, from: { row: 0, column: 3 }, to: { row: 0, column: 4 }, status: 'attack', outcome: {
     damage: 4, remainingHealth: 2, defeated: false, push: null,
-    effects: [{ position: { row: 0, column: 4 }, target: 'building', team: null, cause: 'hit', damage: 4, remainingHealth: 2, defeated: false }],
+    effects: [{ position: { row: 0, column: 4 }, unit: null, target: 'building', team: null, cause: 'hit', damage: 4, remainingHealth: 2, defeated: false }],
   } })
   assert(text.includes('#2') && text.includes('1,4') && text.includes('1,5') && text.includes('building') && text.includes('4 damage'), 'intent must identify order, origin, destination and building damage')
   const mission = helpers.missionText(game)

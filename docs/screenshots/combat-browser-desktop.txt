@@ -1,0 +1,20 @@
+Chrome browser integration — desktop
+PASS 0 push hit@7 > push@418 > planning@783
+PASS 0 water hit@6 > push@411 > death@778 > planning@1434
+PASS 0 blocked hit@5 > collision@407 > planning@830
+PASS 0 lethal hit@5 > death@410 > planning@1065
+PASS 0 collateral-unit hit@7 > collision@410 > death@834 > planning@1494
+PASS 0 collateral-building hit@5 > collision@414 > death@842 > planning@1499
+PASS 0 terminal hit@5 > death@412 > planning@1071
+PASS 1 push planning@5 > hit@362 > push@771 > planning@1136
+PASS 1 water planning@4 > hit@364 > push@774 > death@1143 > planning@1802
+PASS 1 blocked planning@4 > hit@361 > collision@770 > planning@1197
+PASS 1 lethal planning@3 > hit@361 > death@770 > planning@1427
+PASS 1 collateral-unit planning@4 > hit@365 > collision@774 > death@1201 > planning@1860
+PASS 1 collateral-building planning@4 > hit@362 > collision@769 > death@1198 > planning@1856
+PASS 1 terminal planning@4 > hit@365 > death@772 > planning@1429
+PASS restart during push
+PASS mission resize during hit
+PASS overlapping threats
+PASS ordinary movement; reduced=false
+ALL CHECKS PASS
