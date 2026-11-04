@@ -17,11 +17,13 @@ app.innerHTML = `
         <span class="portrait-caption" aria-hidden="true">SELECTION</span>
       </div>
       <div class="hud-copy">
-        <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
-        <p class="mission-status" id="mission-status" role="status" aria-live="polite"></p>
-        <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
-        <p class="friendly-status" id="friendly-status" aria-label="Friendly unit action status"></p>
-        <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
+        <div class="hud-status" role="region" aria-label="Match information" tabindex="0">
+          <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
+          <p class="mission-status" id="mission-status" role="status" aria-live="polite"></p>
+          <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
+          <p class="friendly-status" id="friendly-status" aria-label="Friendly unit action status"></p>
+          <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
+        </div>
         <p class="attack-preview" id="attack-preview" role="status" aria-live="polite" hidden></p>
       </div>
       <div class="hud-actions">
