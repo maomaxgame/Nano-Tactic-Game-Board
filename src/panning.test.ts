@@ -21,8 +21,9 @@ const fitTileSize = (panning as { fitTileSize?: (width: number, height: number, 
 assert(typeof fitTileSize === 'function', 'fitTileSize must fit rectangular boards and margins')
 for (const columns of [20, 30]) {
   const size = fitTileSize(1366, 650, 15, columns)
-  assert(size * (columns + 4) + 28 <= 1366, 'board and horizontal breathing room must fit')
-  assert(size * 19 + 28 <= 650, 'board and vertical breathing room must fit')
+  assert(size * (columns + 4) <= 1366, 'board and horizontal breathing room must fit')
+  assert(size * 19 <= 650, 'board and vertical breathing room must fit')
+  assert((size + 1) * (columns + 4) > 1366 || (size + 1) * 19 > 650, 'tiles must use available space without reserving coordinate headers')
 }
 assert(fitTileSize(320, 200, 15, 20) === 28, 'small viewports must scroll instead of making unreadable tiles')
 assert(fitTileSize(10000, 10000, 15, 20) === 72, 'large viewports must cap tile size')

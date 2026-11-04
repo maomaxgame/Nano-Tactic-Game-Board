@@ -144,10 +144,9 @@ function renderMap(focus?: Position) {
   const moves = new Set(preview.moves.map(positionKey))
   const range = new Set(preview.range.map(positionKey))
   const targets = new Set(preview.targets.map(positionKey))
-  const headings = Array.from({ length: columnCount }, (_, column) => `<th scope="col">${String(column + 1).padStart(2, '0')}</th>`).join('')
-  const rows = game.map.map((cells, row) => `<tr><th scope="row">${String(row + 1).padStart(2, '0')}</th>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy)).join('')}</tr>`).join('')
+  const rows = game.map.map((cells, row) => `<tr>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy)).join('')}</tr>`).join('')
 
-  table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><thead><tr><th class="map-corner" aria-label="Row and column">+</th>${headings}</tr></thead><tbody>${rows}</tbody>`
+  table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${rows}</tbody>`
   mapScroll.scrollTop = scrollTop
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })

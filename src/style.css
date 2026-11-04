@@ -48,10 +48,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .map-stage { display: grid; place-items: center; width: max-content; min-width: calc(100% + 4 * var(--tile-size)); min-height: calc(100% + 4 * var(--tile-size)); padding: calc(2 * var(--tile-size)); }
 .map-scroll--dragging, .map-scroll--dragging * { cursor: grabbing !important; }
 .map { width: max-content; margin: 0; box-shadow: 0 0 0 1px #8da17b55, 0 12px 32px #07100d66; border-collapse: collapse; table-layout: fixed; }
-.map th { padding: 0; color: #b9c9bb; background: #203029; font: 700 10px 'Courier New', monospace; text-align: center; }
-.map thead th { position: sticky; top: 0; z-index: 20; height: 28px; min-width: var(--tile-size); }
-.map tbody th { position: sticky; left: 0; z-index: 19; width: 28px; min-width: 28px; height: var(--tile-size); }
-.map thead .map-corner { left: 0; z-index: 21; width: 28px; min-width: 28px; color: #bfdc9e; }
 .tile { position: relative; z-index: 0; width: var(--tile-size); min-width: var(--tile-size); max-width: var(--tile-size); height: var(--tile-size); padding: 0; border: 1px solid rgba(11, 23, 18, .3); background-color: #2b3c32; image-rendering: pixelated; }
 .tile--moving, .tile--effect { z-index: 10; }
 .tile-button { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: default; }

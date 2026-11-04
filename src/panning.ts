@@ -10,6 +10,6 @@ export function startPan(x: number, y: number, left: number, top: number) {
 }
 
 export function fitTileSize(width: number, height: number, rows: number, columns: number): number {
-  // Reserve coordinate headers and two tile widths of breathing room per edge.
-  return Math.max(28, Math.min(72, Math.floor(Math.min((width - 28) / (columns + 4), (height - 28) / (rows + 4)))))
+  // Reserve two tile widths of breathing room per edge.
+  return Math.max(28, Math.min(72, Math.floor(Math.min(width / (columns + 4), height / (rows + 4)))))
 }
