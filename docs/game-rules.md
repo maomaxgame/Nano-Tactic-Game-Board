@@ -8,7 +8,7 @@ To play with a keyboard, tab to the board, use the arrow keys to navigate cells,
 
 End turn is available throughout the player's turn. When no friendly unit has a legal move or attack, a second End turn button appears in the center; the turn never ends automatically. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. The match ends when either team has no units left.
 
-Movement follows the shortest available path of up to three orthogonal steps: up, down, left or right. Occupied cells cannot be entered or crossed. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge are impassable. Buildings do not block movement.
+Movement follows the shortest available path of up to three orthogonal steps: up, down, left or right. Both teams can cross allied units, counting each crossed cell as one step, but must finish on an empty cell. Crossed allies stay in place and keep their health and action status. Enemy units block passage and destinations. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge remain impassable even when occupied by an ally. Buildings do not block movement.
 
 Attack range uses Manhattan distance: count horizontal and vertical steps, so diagonal cells are two steps apart. Attacks can cross terrain and other units; there is no line-of-sight rule.
 

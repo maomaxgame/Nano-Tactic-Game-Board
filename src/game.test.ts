@@ -1,4 +1,4 @@
-import { attack, createGame, endTurn, moveUnit, reachableCells, runEnemyTurn } from './game.js'
+import { attack, createGame, endTurn, enemyTurnActions, moveUnit, movementPath, previewUnit, reachableCells, runEnemyTurn } from './game.js'
 import * as gameExports from './game.js'
 import type { Game, GameUnit, Position } from './game.js'
 import { createExampleMap } from './map.js'
@@ -160,7 +160,79 @@ test('a unit moves at most three orthogonal cells once per turn', () => {
   assert(!moveUnit(game, { row: 0, column: 3 }, { row: 0, column: 4 }), 'second move should fail')
 })
 
-test('forest and bridges are traversable; mountains, water and occupied cells block paths', () => {
+test('both teams cross allies within three steps without using occupied destinations', () => {
+  for (const teamID of [0, 1] as const) {
+    for (const allies of [[1], [1, 2]]) {
+      const map = field(1, 7)
+      map[0][0].unit = { unitID: 0, teamID }
+      for (const column of allies) map[0][column].unit = { unitID: 1, teamID }
+      map[0][6].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+      const game = createGame(map)
+      if (teamID === 1) assert(endTurn(game), 'enemy turn must start')
+      const from = { row: 0, column: 0 }
+      const crossed = allies.map((column) => game.map[0][column].unit!)
+      crossed[0].health = 5
+      crossed[0].moved = true
+      crossed[0].attacked = true
+      const before = JSON.stringify(game)
+      const destinations = reachableCells(game, from).map(({ column }) => column)
+      assert(JSON.stringify(destinations) === JSON.stringify(allies.length === 1 ? [2, 3] : [3]), 'only empty cells within three steps should be destinations')
+      for (const column of [...allies, 4]) {
+        const to = { row: 0, column }
+        assert(movementPath(game, from, to).length === 0, 'occupied or distant destination must have no legal path')
+        assert(!moveUnit(game, from, to), 'occupied or distant move must fail')
+      }
+      assert(JSON.stringify(game) === before, 'queries and rejected moves must not mutate the game')
+      const destination = allies.length + 1
+      assert(JSON.stringify(movementPath(game, from, { row: 0, column: destination })) === JSON.stringify(
+        destination === 2 ? [{ row: 0, column: 1 }, { row: 0, column: 2 }]
+          : [{ row: 0, column: 1 }, { row: 0, column: 2 }, { row: 0, column: 3 }],
+      ), 'path must include each crossed ally and count every step')
+      assert(moveUnit(game, from, { row: 0, column: destination }), 'move beyond allies should succeed')
+      assert(game.map[0][0].unit === null && game.map[0][destination].unit?.moved === true, 'only moving unit should change location and spend movement')
+      assert(allies.every((column, index) => game.map[0][column].unit === crossed[index]), 'crossed units must keep their identity and position')
+      assert(crossed[0].health === 5 && crossed[0].moved && crossed[0].attacked, 'crossing must preserve ally health and spent actions')
+    }
+    const map = field(1, 3)
+    map[0][0].unit = { unitID: 0, teamID }
+    map[0][1].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    const game = createGame(map)
+    if (teamID === 1) assert(endTurn(game), 'enemy turn must start')
+    assert(reachableCells(game, { row: 0, column: 0 }).length === 0, 'enemy must block passage and destinations')
+    assert(!moveUnit(game, { row: 0, column: 0 }, { row: 0, column: 2 }), 'unit must not cross an enemy')
+  }
+})
+
+test('allied passage preserves terrain restrictions and shortest routes', () => {
+  for (const [groundTypeID, buildingID, traversable] of [[4, 0, false], [1, 0, false], [1, 3, true], [3, 0, true]] as const) {
+    const map = field(1, 5)
+    map[0][0].unit = { unitID: 0, teamID: 0 }
+    map[0][1] = { groundTypeID, buildingID, unit: { unitID: 0, teamID: 0 } }
+    map[0][4].unit = { unitID: 0, teamID: 1 }
+    assert(moveUnit(createGame(map), { row: 0, column: 0 }, { row: 0, column: 2 }) === traversable, 'an ally must not override terrain restrictions')
+  }
+  const map = field(3, 5)
+  map[1][0].unit = { unitID: 0, teamID: 0 }
+  map[1][1].unit = { unitID: 0, teamID: 0 }
+  map[1][4].unit = { unitID: 0, teamID: 1 }
+  assert(JSON.stringify(movementPath(createGame(map), { row: 1, column: 0 }, { row: 1, column: 2 })) === JSON.stringify([{ row: 1, column: 1 }, { row: 1, column: 2 }]), 'shortest route should cross an ally instead of taking a longer detour')
+})
+
+test('both teams preview empty destinations beyond allies without mutating state', () => {
+  for (const teamID of [0, 1] as const) {
+    const map = field(1, 7)
+    map[0][0].unit = { unitID: 0, teamID }
+    map[0][1].unit = { unitID: 0, teamID }
+    map[0][6].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    const game = createGame(map)
+    game.map[0][0].unit!.moved = teamID === 1
+    const before = JSON.stringify(game)
+    assert(JSON.stringify(previewUnit(game, { row: 0, column: 0 }).moves) === JSON.stringify([{ row: 0, column: 2 }, { row: 0, column: 3 }]), 'preview should show empty destinations beyond same-team units')
+    assert(JSON.stringify(game) === before, 'preview must preserve live turn and action flags')
+  }
+})
+
+test('forest and bridges are traversable; mountains and water block paths; occupied destinations are excluded', () => {
   const map = field(3, 5)
   map[1][1].unit = { unitID: 0, teamID: 0 }
   map[0][1].unit = { unitID: 0, teamID: 0 }
@@ -177,7 +249,7 @@ test('forest and bridges are traversable; mountains, water and occupied cells bl
   assert(includes(2, 2), 'bridge over water should be reachable')
   assert(!includes(0, 2), 'unbridged water must block movement')
   assert(!includes(2, 1), 'mountains must block movement')
-  assert(!includes(0, 1) && !includes(1, 4), 'units must block movement')
+  assert(!includes(0, 1) && !includes(1, 4), 'occupied cells must not be destinations')
 
   const detour = field(3, 5)
   detour[1][0].unit = { unitID: 0, teamID: 0 }
@@ -294,6 +366,71 @@ test('ending the player turn lets the enemy attack, then refreshes player action
   assert(game.map[0][0].unit?.health === 7, 'enemy did not attack in range')
   assert(game.map[0][2].unit?.health === 7, 'enemy moved instead of attacking in range')
   assert(attack(game, { row: 0, column: 0 }, { row: 0, column: 2 }), 'player attack did not refresh')
+})
+
+test('computer crosses allies and attacks without changing crossed units', () => {
+  const map = field(1, 5)
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][1].unit = { unitID: 0, teamID: 1 }
+  map[0][4].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const ally = game.map[0][1].unit!
+  ally.moved = true
+  ally.attacked = true
+  const before = JSON.stringify(ally)
+  const actions = enemyTurnActions(game)
+  const move = actions.next().value
+  assert(move?.kind === 'move' && move.to.column === 3, 'computer should cross its ally to reach an empty attack position')
+  assert(JSON.stringify(move.path) === JSON.stringify([{ row: 0, column: 1 }, { row: 0, column: 2 }, { row: 0, column: 3 }]), 'computer animation must include crossed allies')
+  const hit = actions.next().value
+  assert(hit?.kind === 'attack' && game.map[0][4].unit?.health === 8, 'computer must attack after crossing ally')
+  assert(game.map[0][1].unit === ally && JSON.stringify(ally) === before, 'crossed ally must remain unchanged')
+  assert(actions.next().done === true && game.turn === 0, 'computer should finish its turn')
+})
+
+test('computer stops before an occupied third step and animates only its actual move', () => {
+  const map = field(1, 7)
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][3].unit = { unitID: 0, teamID: 1 }
+  map[0][6].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const ally = game.map[0][3].unit
+  const move = enemyTurnActions(game).next().value
+  assert(move?.kind === 'move' && move.from.column === 0 && move.to.column === 2, 'computer must use a shorter legal move when its third step is occupied')
+  assert(JSON.stringify(move.path) === JSON.stringify([{ row: 0, column: 1 }, { row: 0, column: 2 }]), 'animation must end at actual empty destination')
+  assert(game.map[0][3].unit === ally && game.map[0][2].unit?.moved === true, 'computer must preserve ally instead of overwriting it')
+})
+
+test('computer routes to an empty attack position instead of stopping its search at an ally', () => {
+  const map = field(2, 3)
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][1].unit = { unitID: 0, teamID: 1 }
+  map[0][2].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const actions = enemyTurnActions(game)
+  const move = actions.next().value
+  assert(move?.kind === 'move' && move.from.row === 0 && move.from.column === 0 && move.to.row === 1 && move.to.column === 2, 'occupied attack position must not hide an empty reachable attack position')
+  assert(move.path.length === 3, 'computer must preserve the three-step movement budget')
+  assert(actions.next().value?.kind === 'attack' && game.map[0][2].unit?.health === 8, 'computer should attack from the empty position')
+})
+
+test('computer waits without overwriting allies when all first three steps are occupied', () => {
+  const map = field(1, 6)
+  for (const column of [0, 1, 2, 3]) map[0][column].unit = { unitID: 0, teamID: 1 }
+  map[0][5].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(endTurn(game), 'enemy turn must start')
+  const units = game.map[0].slice(0, 4).map((cell) => cell.unit!)
+  for (const unit of units.slice(1)) {
+    unit.moved = true
+    unit.attacked = true
+  }
+  const before = JSON.stringify(game.map)
+  assert(Array.from(enemyTurnActions(game)).length === 0, 'blocked units must not generate invalid actions')
+  assert(JSON.stringify(game.map) === before && game.turn === 0, 'computer must wait without changing units')
 })
 
 test('enemy moves up to three cells and attacks after moving into range', () => {

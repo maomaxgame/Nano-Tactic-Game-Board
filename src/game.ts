@@ -38,9 +38,9 @@ function neighbors({ row, column }: Position): Position[] {
   ]
 }
 
-function openCell(game: Game, { row, column }: Position): boolean {
+function canTraverse(game: Game, { row, column }: Position, teamID: TeamID): boolean {
   const cell = game.map[row]?.[column]
-  return cell !== undefined && cell.unit === null && cell.groundTypeID !== 4
+  return cell !== undefined && (cell.unit === null || cell.unit.teamID === teamID) && cell.groundTypeID !== 4
     && (cell.groundTypeID !== 1 || cell.buildingID === 3)
 }
 
@@ -56,10 +56,10 @@ function movementOptions(game: Game, from: Position): { position: Position, path
     if (path.length === 3) continue
     for (const next of neighbors(position)) {
       const key = `${next.row},${next.column}`
-      if (visited.has(key) || !openCell(game, next)) continue
+      if (visited.has(key) || !canTraverse(game, next, unit.teamID)) continue
       visited.add(key)
       const step = { position: next, path: [...path, next] }
-      reachable.push(step)
+      if (game.map[next.row][next.column].unit === null) reachable.push(step)
       queue.push(step)
     }
   }
@@ -171,6 +171,7 @@ export function endTurn(game: Game): boolean {
 }
 
 function pathToEnemy(game: Game, from: Position, range: number): Position[] {
+  const teamID = game.map[from.row][from.column].unit!.teamID
   const enemies: Position[] = []
   game.map.forEach((row, rowIndex) => row.forEach((cell, column) => {
     if (cell.unit?.teamID === 0) enemies.push({ row: rowIndex, column })
@@ -180,14 +181,15 @@ function pathToEnemy(game: Game, from: Position, range: number): Position[] {
   const visited = new Set([`${from.row},${from.column}`])
   for (let index = 0; index < queue.length; index++) {
     const { position } = queue[index]
-    if (enemies.some((enemy) => distance(position, enemy) <= range)) {
+    if ((index === 0 || game.map[position.row][position.column].unit === null)
+      && enemies.some((enemy) => distance(position, enemy) <= range)) {
       const path: Position[] = []
       for (let step = index; queue[step].parent !== -1; step = queue[step].parent) path.push(queue[step].position)
       return path.reverse()
     }
     for (const next of neighbors(position)) {
       const key = `${next.row},${next.column}`
-      if (visited.has(key) || !openCell(game, next)) continue
+      if (visited.has(key) || !canTraverse(game, next, teamID)) continue
       visited.add(key)
       queue.push({ position: next, parent: index })
     }
@@ -213,11 +215,11 @@ export function* enemyTurnActions(game: Game): Generator<EnemyAction, void> {
     if (targets.length === 0 && !unit.moved && !unit.attacked) {
       const path = pathToEnemy(game, position, UNIT_STATS[unit.unitID].range)
       if (path.length > 0) {
-        const destination = path[Math.min(path.length, 3) - 1]
-        if (moveUnit(game, position, destination)) {
+        const destination = path.slice(0, 3).reverse().find(({ row, column }) => game.map[row][column].unit === null)
+        if (destination && moveUnit(game, position, destination)) {
           const from = position
           position = destination
-          yield { kind: 'move', from, to: destination, path: path.slice(0, 3) }
+          yield { kind: 'move', from, to: destination, path: path.slice(0, path.indexOf(destination) + 1) }
           if (game.turn !== 1 || game.winner !== null) return
         }
       }

@@ -28,6 +28,18 @@ function match(distance: number): Game {
   return createGame(map)
 }
 
+test('player movement animation crosses an ally without moving or selecting it', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle player interaction')
+  const game = match(6)
+  game.map[0][1].unit = { unitID: 0, teamID: 0, health: 12, moved: true, attacked: true }
+  const ally = game.map[0][1].unit
+  const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 2 })
+  assert(result.effect?.kind === 'move', 'move beyond an ally must produce animation')
+  assert(JSON.stringify(result.effect.path) === JSON.stringify([{ row: 0, column: 1 }, { row: 0, column: 2 }]), 'animation must include crossed ally cell')
+  assert(result.selected?.column === 2 && game.map[0][2].unit?.moved === true, 'selection must follow moving unit')
+  assert(game.map[0][1].unit === ally && ally.moved && ally.attacked, 'animation must preserve crossed ally')
+})
+
 test('selecting a legal enemy attacks once and reports actual damage and defeat', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(3)
