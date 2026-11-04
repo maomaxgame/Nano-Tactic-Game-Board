@@ -1,3 +1,4 @@
+import { createGame, endTurn, runEnemyTurn } from './game.js'
 import { createExampleMap, describeCell, isValidDimensions, resizeMap, type Cell } from './map.js'
 
 function assert(condition: boolean, message: string): asserts condition {
@@ -120,4 +121,19 @@ test('each crossing independently provides a terrain route to the fortress', () 
     for (const column of [5, 6]) map[blocked][column].buildingID = 0
     assert(canReach(map, [3, 2], [4, 10]) && canReach(map, [6, 3], [4, 10]), 'other crossing must provide a route from either player approach')
   }
+})
+
+test('the opening places a threat near the squad and a pushable enemy beside water', () => {
+  const map = createExampleMap()
+  assert(map[3][3].unit?.teamID === 1 && map[3][3].unit?.unitID === 0, 'opening melee threat must be reachable by player')
+  assert(map[5][4].unit?.teamID === 1 && map[5][4].unit?.unitID === 1 && map[5][5].groundTypeID === 1 && map[5][5].buildingID === 0, 'opening must offer tactical water displacement')
+})
+
+test('the authored defense requires intervention instead of winning by skipping every turn', () => {
+  const game = createGame(createExampleMap())
+  for (let round = 0; round < 5 && game.winner === null; round++) {
+    endTurn(game)
+    runEnemyTurn(game)
+  }
+  assert(game.winner === 1 && game.resultReason === 'buildings', 'ignoring all announced building threats must lose the authored mission')
 })

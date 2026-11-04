@@ -1,4 +1,4 @@
-import { attack, attackForecast, movementPath, moveUnit, type EnemyAction, type Game, type Position } from './game.js'
+import { attack, attackForecast, BUILDING_HEALTH, DEFENSE_ROUNDS, movementPath, moveUnit, protectedBuildings, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -9,10 +9,40 @@ type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
 
 export function matchStatus(game: Game): string {
-  if (game.winner === 'draw') return 'Match ended: no units'
-  if (game.winner === 0) return game.resultReason === 'capture' ? 'Victory — fortress captured' : 'Victory — all enemies eliminated'
-  if (game.winner === 1) return game.resultReason === 'deadline' ? 'Defeat — turn limit reached' : 'Defeat — all friendly units lost'
+  if (game.winner === 0) return 'Victory — buildings defended'
+  if (game.winner === 1) return game.resultReason === 'buildings' ? 'Defeat — all buildings destroyed' : 'Defeat — all friendly units lost'
   return game.turn === 0 ? 'Your turn' : 'Enemy turn'
+}
+
+function coordinates(position: Position): string {
+  return `${position.row + 1},${position.column + 1}`
+}
+
+function strikeText(outcome: AttackForecast): string {
+  const push = outcome.push ? `Push ${outcome.push.blocked ? 'blocked at' : 'to'} ${coordinates(outcome.push.to)}. ` : ''
+  const effects = outcome.effects.map((effect) => {
+    const target = effect.target === 'building' ? 'building' : `${effect.team === 0 ? 'Player' : 'Enemy'} unit`
+    return `${effect.cause}: ${target} at ${coordinates(effect.position)} · ${effect.damage} damage · HP ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Defeat' : ''}`
+  }).join('; ')
+  return `${push}${effects || 'Miss · no damage'}`
+}
+
+export function describeStrike(team: TeamID, from: Position, to: Position, outcome: AttackForecast): string {
+  return `${team === 0 ? 'Player' : 'Enemy'} at ${coordinates(from)} attacks ${coordinates(to)}. ${strikeText(outcome)}`
+}
+
+export function enemyIntentText(preview: EnemyAttackPreview): string {
+  const origin = `#${preview.order} Enemy ${coordinates(preview.from)}`
+  if (preview.status === 'wait') return `${origin}: no attack this round; repositions afterward.`
+  if (preview.status === 'off-map') return `${origin}: attack cancelled — target outside map.`
+  return `${origin} targets ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
+}
+
+export function missionText(game: Game): string {
+  const buildings = protectedBuildings(game)
+  const health = buildings.map(({ position, health }) => `${coordinates(position)}: ${health}/${BUILDING_HEALTH} HP`).join(' · ')
+  const remaining = Math.max(0, DEFENSE_ROUNDS - game.completedRounds)
+  return `Defend at least 1 building · Round ${game.playerTurn}/${DEFENSE_ROUNDS} · ${remaining} round${remaining === 1 ? '' : 's'} remaining · ${buildings.length} building${buildings.length === 1 ? '' : 's'} standing${health ? ` (${health})` : ''}`
 }
 
 export function attackPreviewText(game: Game, selected: Position | null, target: Position | null): string {
@@ -20,17 +50,15 @@ export function attackPreviewText(game: Game, selected: Position | null, target:
   const forecast = attackForecast(game, selected, target)
   if (!forecast) return ''
   const health = game.map[target.row][target.column].unit!.health
-  return `${forecast.damage} damage · HP ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Defeat' : ''}`
+  return `${forecast.damage} damage total · HP ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Defeat' : ''}. ${strikeText(forecast)}`
+}
+
+export function attackPreviewTarget(hovered: Position | null, focused: Position | null, previous: Position | null, reading: boolean): Position | null {
+  return reading ? previous : hovered ?? focused
 }
 
 export function liveFeedback(game: Game, message: string): string {
   return game.winner === null ? message : `${matchStatus(game)}. ${message} Start a new match to play again.`
-}
-
-export function describeAttack(team: TeamID, from: Position, to: Position, damage: number, defeated: boolean): string {
-  const attacker = team === 0 ? 'Player' : 'Enemy'
-  const defender = team === 0 ? 'enemy' : 'player'
-  return `${attacker} at ${from.row + 1},${from.column + 1} dealt ${damage} damage to ${defender} at ${to.row + 1},${to.column + 1}.${defeated ? ` ${team === 0 ? 'Enemy' : 'Player'} unit defeated.` : ''}`
 }
 
 export function chooseCell(game: Game, selected: Position | null, position: Position, attackIntent = false, deselectEnemy = false): Interaction {
@@ -53,7 +81,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
     const { damage, defeated } = forecast!
     attack(game, selected!, position)
-    const message = describeAttack(0, selected!, position, damage, defeated)
+    const message = describeStrike(0, selected!, position, forecast!)
     return result(selected, message, { kind: 'attack', position, damage, defeated, attacker: 0 })
   }
 
@@ -61,10 +89,10 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
     const same = selected?.row === position.row && selected.column === position.column
     return result(same ? null : position, same ? 'Unit deselected.' : 'Dashed: move · blue: attack range · cross: target. Shift-click or press A to attempt an attack.')
   }
-  if (cell?.unit?.teamID === 1) return result(position, 'Enemy preview: dashed moves · red attack range · cross: threatened unit.')
+  if (cell?.unit?.teamID === 1) return result(position, 'Enemy inspection: dashed moves · red possible range. Numbered intentions show the exact locked attacks.')
   if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unit deselected.')
   if (!friendly || !selected) return result(selected, 'Select a friendly unit to move, or an enemy to inspect.')
   const path = movementPath(game, selected, position)
-  if (moveUnit(game, selected, position)) return result(position, game.resultReason === 'capture' ? 'Fortress captured.' : 'Unit moved. Attack remains available if unused.', { kind: 'move', from: selected, to: position, path })
+  if (moveUnit(game, selected, position)) return result(position, 'Unit moved. Attack remains available if unused.', { kind: 'move', from: selected, to: position, path })
   return result(cell ? null : selected, cell ? 'Unit deselected.' : 'Choose a cell on the map.')
 }

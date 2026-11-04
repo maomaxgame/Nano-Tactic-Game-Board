@@ -22,7 +22,8 @@ type Result = { selected: Position | null, message: string, effect: Effect | nul
 const choose = (interactionExports as unknown as { chooseCell?: (game: Game, selected: Position | null, to: Position, attackIntent?: boolean, deselectEnemy?: boolean) => Result }).chooseCell
 
 function match(distance: number): Game {
-  const map: Cell[][] = [Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null }))]
+  const map: Cell[][] = Array.from({ length: 2 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[1][6].buildingID = 1
   map[0][0].unit = { unitID: 1, teamID: 0 }
   map[0][distance].unit = { unitID: 0, teamID: 1 }
   return createGame(map)
@@ -64,21 +65,14 @@ test('forecast text clears for invalid targets, deselection, used attacks and tu
   assert(preview(game, selected, target) === '', 'terminal result must clear the forecast')
 })
 
-test('mission feedback identifies capture, deadline and elimination outcomes', () => {
-  const feedback = interactionExports.liveFeedback
-  assert(typeof choose === 'function', 'chooseCell must handle mission commands')
-  const capture = match(3)
-  capture.map[0][2].buildingID = 2
-  const moved = choose(capture, { row: 0, column: 0 }, { row: 0, column: 2 })
-  assert(capture.winner === 0 && moved.message.includes('Fortress captured'), 'capture command must describe victory instead of promising another action')
-  assert(feedback(capture, moved.message).includes('fortress') && feedback(capture, moved.message).includes('new match'), 'capture feedback must explain victory and restart')
-  const deadline = match(3)
-  deadline.playerTurn = 8
-  assert(endTurn(deadline) && feedback(deadline, '').includes('turn limit'), 'deadline feedback must explain the time limit')
-  const elimination = match(3)
-  elimination.map[0][3].unit!.health = 3
-  choose(elimination, { row: 0, column: 0 }, { row: 0, column: 3 })
-  assert(feedback(elimination, '').includes('enemies eliminated'), 'elimination feedback must explain why the player won')
+test('mission feedback identifies defense victory, building loss and squad loss', () => {
+  for (const [winner, reason, text] of [[0, 'defense', 'buildings defended'], [1, 'buildings', 'buildings destroyed'], [1, 'elimination', 'friendly units lost']] as const) {
+    const game = match(3)
+    game.winner = winner
+    game.resultReason = reason
+    const feedback = interactionExports.liveFeedback(game, '')
+    assert(feedback.includes(text) && feedback.includes('new match'), 'result must explain defense outcome and restart')
+  }
 })
 
 test('player movement animation crosses an ally without moving or selecting it', () => {
@@ -99,7 +93,7 @@ test('selecting a legal enemy attacks once and reports actual damage and defeat'
   game.map[0][3].unit!.health = 2
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
   assert(result.effect?.kind === 'attack' && result.effect.damage === 2 && result.effect.defeated, 'attack effect must report damage and defeat')
-  assert(game.map[0][3].unit === null && game.winner === 0, 'attack should immediately defeat the target')
+  assert(game.map[0][3].unit === null && game.winner === null, 'attack should immediately defeat the target')
   assert(result.selected?.column === 0 && game.map[0][0].unit?.attacked === true, 'attacker stays selected and spends its attack')
 })
 
@@ -190,6 +184,7 @@ test('a player move exposes its legal route for movement animation', () => {
   const map: Cell[][] = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
   map[1][0].unit = { unitID: 0, teamID: 0 }
   map[1][1].groundTypeID = 4
+  map[2][4].buildingID = 1
   map[1][4].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
   const result = choose(game, { row: 1, column: 0 }, { row: 0, column: 2 })
@@ -213,18 +208,54 @@ test('live feedback includes match results and a way to restart', () => {
   assert(typeof liveFeedback === 'function', 'liveFeedback must announce match results')
   const game = match(3)
   assert(liveFeedback(game, 'Action complete.') === 'Action complete.', 'ongoing turns should retain the action message')
-  for (const [winner, result] of [[0, 'Victory'], [1, 'Defeat'], ['draw', 'no units']] as const) {
+  for (const [winner, result] of [[0, 'Victory'], [1, 'Defeat']] as const) {
     game.winner = winner
     const message = liveFeedback(game, 'Action complete.')
     assert(message.includes(result) && message.includes('new match'), `${winner} result and restart must be announced`)
   }
 })
 
-test('enemy attack announcements identify attacker and target even for equal damage', () => {
-  const describeAttack = (interactionExports as unknown as { describeAttack?: (team: 0 | 1, from: Position, to: Position, damage: number, defeated: boolean) => string }).describeAttack
-  assert(typeof describeAttack === 'function', 'describeAttack must identify each attack')
-  const first = describeAttack(1, { row: 1, column: 2 }, { row: 3, column: 4 }, 3, false)
-  const second = describeAttack(1, { row: 1, column: 3 }, { row: 3, column: 4 }, 3, true)
-  assert(first.includes('2,3') && first.includes('4,5') && first.includes('3 damage'), 'message must identify both cells and damage')
-  assert(second.includes('2,4') && second.includes('defeated') && first !== second, 'different attacks and a defeat must be distinguishable')
+test('attack preview and committed feedback explain a water push', () => {
+  const game = match(3)
+  game.map[0][4].groundTypeID = 1
+  const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 3 })
+  assert(text.includes('water') && text.includes('1,5') && text.includes('12 → 0'), 'preview must explain destination, drowning and resulting HP')
+  assert(typeof choose === 'function', 'chooseCell must handle attack')
+  const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
+  assert(result.message.includes('water') && result.message.includes('1,5') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
+})
+
+test('collateral previews identify building or friendly-unit collision damage', () => {
+  for (const building of [false, true]) {
+    const game = match(3)
+    if (building) {
+      game.map[0][4].buildingID = 1
+      game.map[0][4].buildingHealth = 2
+    } else game.map[0][4].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+    const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 3 })
+    assert(text.includes('collision') && text.includes(building ? 'building' : 'Player unit') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
+  }
+})
+
+test('enemy intent and mission text explain exact targets, order and survival objective', () => {
+  const helpers = interactionExports as unknown as { enemyIntentText?: (preview: import('./game.js').EnemyAttackPreview) => string, missionText?: (game: Game) => string }
+  assert(typeof helpers.enemyIntentText === 'function' && typeof helpers.missionText === 'function', 'HUD text helpers must expose intent and defense rules')
+  const game = match(3)
+  const text = helpers.enemyIntentText({ order: 2, from: { row: 0, column: 3 }, to: { row: 0, column: 4 }, status: 'attack', outcome: {
+    damage: 4, remainingHealth: 2, defeated: false, push: null,
+    effects: [{ position: { row: 0, column: 4 }, target: 'building', team: null, cause: 'hit', damage: 4, remainingHealth: 2, defeated: false }],
+  } })
+  assert(text.includes('#2') && text.includes('1,4') && text.includes('1,5') && text.includes('building') && text.includes('4 damage'), 'intent must identify order, origin, destination and building damage')
+  const mission = helpers.missionText(game)
+  assert(mission.includes('5') && mission.includes('1 building') && mission.includes('4/4'), 'mission must show defense duration, live buildings and HP')
+})
+
+test('keyboard preview reading retains its target until focus leaves the preview', () => {
+  const target = (interactionExports as unknown as { attackPreviewTarget?: (hovered: Position | null, focused: Position | null, previous: Position | null, reading: boolean) => Position | null }).attackPreviewTarget
+  assert(typeof target === 'function', 'preview target selection must support keyboard reading')
+  const previous = { row: 0, column: 3 }
+  assert(target(null, null, previous, true) === previous, 'moving focus from tile into consequences must preserve readable forecast')
+  assert(target(null, null, previous, false) === null, 'leaving both tile and preview must clear stale forecast')
+  const next = { row: 1, column: 4 }
+  assert(target(null, next, previous, false) === next && target(next, previous, null, false) === next, 'normal focus and pointer navigation must still update target')
 })
