@@ -21,9 +21,12 @@ test('the mission is a 12 by 10 map with legal armies and one fortress', () => {
 
   const cells = map.flat()
   for (const team of [0, 1]) {
-    assert(cells.filter((cell) => cell.unit?.teamID === team).length === 3, 'expected three units per team')
+    assert(cells.filter((cell) => cell.unit?.teamID === team).length === (team === 0 ? 4 : 3), 'player gains a Pusher without removing the original armies')
     for (const unitID of [0, 1, 2]) assert(cells.filter((cell) => cell.unit?.teamID === team && cell.unit.unitID === unitID).length === 1, 'each team needs one of each unit')
   }
+  const pusher = cells.find((cell) => Number(cell.unit?.unitID) === 3)
+  assert(pusher?.unit?.teamID === 0 && pusher.groundTypeID === 2 && pusher.buildingID === 0, 'friendly Pusher starts on free land')
+  assert(describeCell(pusher).includes('Pusher'), 'new unit needs an accessible name')
   assert(cells.filter((cell) => cell.buildingID === 2).length === 1, 'mission needs one fortress')
   for (const cell of cells.filter((cell) => cell.unit !== null)) {
     assert(cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3), 'starting unit is on impassable terrain')

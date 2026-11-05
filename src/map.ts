@@ -1,6 +1,6 @@
 export type GroundTypeID = 0 | 1 | 2 | 3 | 4
 export type BuildingID = 0 | 1 | 2 | 3
-export type UnitID = 0 | 1 | 2
+export type UnitID = 0 | 1 | 2 | 3
 export type TeamID = 0 | 1
 
 export type Cell = {
@@ -15,7 +15,7 @@ export const EXAMPLE_MAP_SIZE = { rows: 10, columns: 12 }
 export function describeCell(cell: Cell): string {
   const grounds = ['Empty ground', 'Water', 'Land', 'Forest', 'Mountain']
   const buildings = ['', 'house', 'fortress', 'bridge']
-  const units = ['close-combat soldier', 'medium-range soldier', 'long-range soldier']
+  const units = ['close-combat soldier', 'medium-range soldier', 'long-range soldier', 'Pusher']
   const teams = ['player', 'enemy AI']
   const description = [grounds[cell.groundTypeID]]
 
@@ -55,7 +55,7 @@ export function createExampleMap(): Cell[][] {
   }
 
   const units: [number, number, UnitID, TeamID][] = [
-    [3, 2, 0, 0], [5, 2, 1, 0], [6, 3, 2, 0],
+    [3, 2, 0, 0], [5, 2, 1, 0], [6, 3, 2, 0], [6, 4, 3, 0],
     [3, 3, 0, 1], [5, 4, 1, 1], [4, 9, 2, 1],
   ]
   for (const [row, column, unitID, teamID] of units) {

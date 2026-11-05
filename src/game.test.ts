@@ -59,14 +59,86 @@ test('forecast and commit include a direct hit and one-cell push without preview
   assert(game.map[2][1].unit?.attacked === true, 'attack budget must be spent once')
 })
 
-test('diagonal attacks push along the dominant axis, with horizontal ties', () => {
+test('diagonal ranged attacks deal damage without moving the target', () => {
   const map = field()
   map[2][1].unit!.unitID = 1
   map[2][2].unit = null
   map[3][2].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
   assert(attack(game, p(2, 1), p(3, 2)), 'diagonal ranged attack must remain legal')
-  assert(game.map[3][3].unit?.health === 9 && game.map[3][2].unit === null, 'equal-axis diagonal must push horizontally')
+  assert(game.map[3][2].unit?.health === 9 && game.map[3][3].unit === null, 'ranged shot must leave the survivor on its original cell')
+})
+
+test('both ranged types never push at any range or trigger collateral effects on either team', () => {
+  for (const team of [0, 1] as const) for (const unitID of [1, 2] as const) {
+    for (const distance of [1, unitID === 1 ? 3 : 5]) for (const behind of ['water', 'mountain', 'unit', 'building', 'edge']) {
+      const map = field(5, behind === 'edge' ? distance + 2 : 9)
+      map[2][2].unit = null
+      map[2][1].unit = { unitID, teamID: team }
+      const target = p(2, 1 + distance), next = map[2][target.column + 1]
+      map[2][target.column].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+      if (next && behind === 'water') next.groundTypeID = 1
+      if (next && behind === 'mountain') next.groundTypeID = 4
+      if (next && behind === 'unit') next.unit = { unitID: 0, teamID: team }
+      if (next && behind === 'building') next.buildingID = 1
+      const game = createGame(map)
+      game.turn = team
+      const before = JSON.stringify(game)
+      const outcome = attackForecast(game, p(2, 1), target)!
+      assert(outcome?.push === null && outcome.effects.length === 1 && outcome.effects[0].cause === 'hit', `${team}/${unitID}/${distance}/${behind}: shot must produce only direct damage`)
+      assert(outcome.remainingHealth === (unitID === 1 ? 9 : 10), 'ranged damage must keep existing stats')
+      assert(JSON.stringify(game) === before, 'ranged forecast must not mutate any state')
+      assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), target)) === JSON.stringify(outcome), 'forecast must equal committed outcome')
+      assert(game.map[2][target.column].unit?.health === outcome.remainingHealth, 'ranged victim must stay on its cell')
+      if (next?.unit) assert(game.map[2][target.column + 1].unit?.health === 12, 'neighbor must not suffer collision damage')
+      if (next?.buildingID === 1) assert(hp(game, 2, target.column + 1) === 4, 'neighbor building must not suffer collision damage')
+    }
+  }
+})
+
+function pusherField(): Cell[][] {
+  assert(engine.UNIT_STATS.length > 3, 'Pusher must be available before it can act')
+  const map = field()
+  map[2][1].unit!.unitID = 3
+  return map
+}
+
+test('Pusher moves and pushes once with zero direct damage and an immutable exact forecast', () => {
+  const game = createGame(pusherField())
+  assert(game.map[2][1].unit?.health === 12, 'Pusher must start with 12 HP')
+  assert(attackRange(game, p(2, 1)).length === 4, 'Pusher range must be one orthogonal cell')
+  assert(reachableCells(game, p(2, 1)).some(({ row, column }) => row === 4 && column === 2), 'Pusher keeps three-step movement')
+  const before = JSON.stringify(game)
+  const outcome = attackForecast(game, p(2, 1), p(2, 2))!
+  assert(outcome?.damage === 0 && outcome.remainingHealth === 12 && outcome.effects.length === 0, 'pure push must not create a damaging or zero-value hit event')
+  assert(JSON.stringify(game) === before, 'push forecast must not change health, flags, intents or position')
+  assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(outcome), 'push forecast must match actual result')
+  assert(game.map[2][2].unit === null && game.map[2][3].unit?.health === 12, 'push must move the unharmed enemy one cell')
+  assert(game.map[2][1].unit?.attacked === true && !attack(game, p(2, 1), p(2, 3)), 'one push consumes the normal attack action')
+  assert(moveUnit(game, p(2, 1), p(3, 1)) && !hasAvailableActions(game), 'movement remains independent of the used push')
+})
+
+test('Pusher preserves blocked collisions, terrain deaths and safe bridges', () => {
+  for (const scenario of ['water', 'bridge', 'mountain', 'unit', 'building', 'edge']) {
+    const map = pusherField()
+    if (scenario === 'water' || scenario === 'bridge') map[2][3].groundTypeID = 1
+    if (scenario === 'bridge') map[2][3].buildingID = 3
+    if (scenario === 'mountain') map[2][3].groundTypeID = 4
+    if (scenario === 'unit') map[2][3].unit = { unitID: 1, teamID: 0 }
+    if (scenario === 'building') map[2][3].buildingID = 1
+    if (scenario === 'edge') map[2] = map[2].slice(0, 3)
+    const game = createGame(map)
+    const outcome = attackForecast(game, p(2, 1), p(2, 2))!
+    assert(!outcome.effects.some(({ cause }) => cause === 'hit'), 'Pusher never causes a direct hit')
+    assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(outcome), `${scenario}: forecast and action must agree`)
+    if (scenario === 'water') assert(outcome.defeated && game.map[2][3].unit === null && outcome.effects[0].cause === 'water', 'open water must destroy the pushed enemy')
+    else if (scenario === 'bridge') assert(!outcome.push?.blocked && game.map[2][3].unit?.health === 12, 'bridge must support an unharmed pushed enemy')
+    else {
+      assert(outcome.push?.blocked === true && game.map[2][2].unit?.health === 11, 'blocked victim loses only one collision HP and stays put')
+      if (scenario === 'unit') assert(game.map[2][3].unit?.health === 9, 'blocking ally suffers existing collision damage')
+      if (scenario === 'building') assert(hp(game, 2, 3) === 3, 'blocking building suffers existing collision damage')
+    }
+  }
 })
 
 test('collision damages both units without chain pushing or overwriting either', () => {
@@ -181,7 +253,7 @@ test('mountains, open water and live buildings block paths; forest and bridges d
 })
 
 test('unit ranges and one attack plus one movement in either order are preserved', () => {
-  for (const [unitID, range] of [[0, 1], [1, 3], [2, 5]] as const) {
+  for (const [unitID, range] of [[0, 1], [1, 3], [2, 5], [3, 1]] as const) {
     for (const moveFirst of [false, true]) {
       const map = field(5, 10)
       map[2][1].unit!.unitID = unitID
@@ -363,11 +435,11 @@ test('a translated off-map intention cancels rather than retargeting', () => {
 
 test('the authored battle can be won by water displacement and protecting the western house', () => {
   const game = createGame(createExampleMap())
-  assert(attack(game, p(5, 2), p(5, 4)), 'opening ranged push must remove the river-side enemy')
+  assert(moveUnit(game, p(6, 4), p(5, 3)) && attack(game, p(5, 3), p(5, 4)), 'Pusher must flank and push the river-side enemy into water')
   assert(attack(game, p(3, 2), p(3, 3)) && attack(game, p(6, 3), p(3, 4)), 'coordinated pushes must disrupt the melee threat')
   endTurn(game)
   runEnemyTurn(game)
-  assert(moveUnit(game, p(3, 2), p(3, 3)), 'player must reach the building attacker')
+  assert(moveUnit(game, p(5, 3), p(5, 4)) && moveUnit(game, p(3, 2), p(3, 3)), 'Pusher must clear the landing cell before melee reaches the building attacker')
   assert(attack(game, p(3, 3), p(4, 3)) && attack(game, p(5, 2), p(5, 3)), 'second-round combination must protect the western house')
   for (let round = 2; round <= 5 && game.winner === null; round++) {
     assert(endTurn(game), 'ongoing defense must accept end turn')

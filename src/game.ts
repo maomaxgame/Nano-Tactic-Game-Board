@@ -1,9 +1,10 @@
 import type { Cell, TeamID } from './map.js'
 
 export const UNIT_STATS = [
-  { name: 'Close combat', health: 12, damage: 4, range: 1 },
-  { name: 'Medium range', health: 10, damage: 3, range: 3 },
-  { name: 'Long range', health: 8, damage: 2, range: 5 },
+  { name: 'Close combat', health: 12, damage: 4, range: 1, pushes: true },
+  { name: 'Medium range', health: 10, damage: 3, range: 3, pushes: false },
+  { name: 'Long range', health: 8, damage: 2, range: 5, pushes: false },
+  { name: 'Pusher', health: 12, damage: 0, range: 1, pushes: true },
 ] as const
 
 export const DEFENSE_ROUNDS = 5
@@ -169,7 +170,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
 
 function damageAt(game: Game, position: Position, amount: number, cause: StrikeEffect['cause'], effects: StrikeEffect[]) {
   const cell = game.map[position.row]?.[position.column]
-  if (!cell) return
+  if (!cell || amount === 0) return
   const unit = cell.unit
   const health = unit?.health ?? (liveBuilding(cell) ? cell.buildingHealth! : 0)
   if (health === 0) return
@@ -191,7 +192,7 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
   const effects: StrikeEffect[] = []
   let push: AttackForecast['push'] = null
   damageAt(game, to, UNIT_STATS[attacker.unitID].damage, 'hit', effects)
-  if (defender && defender.health > 0) {
+  if (defender && defender.health > 0 && UNIT_STATS[attacker.unitID].pushes) {
     const dr = to.row - from.row, dc = to.column - from.column
     const destination = Math.abs(dr) > Math.abs(dc)
       ? { row: to.row + Math.sign(dr), column: to.column }
@@ -296,7 +297,7 @@ function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | nu
   const to = { row: from.row + intent.offset.row, column: from.column + intent.offset.column }
   if (!game.map[to.row]?.[to.column]) return { order: intent.order, from, to, status: 'off-map', outcome: null }
   const outcome = resolveStrike(game, from, to)
-  return { order: intent.order, from, to, status: outcome.effects.length ? 'attack' : 'miss', outcome }
+  return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome }
 }
 
 export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {

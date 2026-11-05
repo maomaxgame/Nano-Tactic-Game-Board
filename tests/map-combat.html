@@ -64,7 +64,7 @@ try {
     return { x: bounds.left + bounds.width * .45, y: bounds.top + bounds.height * .45 }
   }
 
-  check(doc.querySelectorAll('.tile-health').length === 9, 'all six units and three buildings need health bars')
+  check(doc.querySelectorAll('.tile-health').length === 10, 'all seven units and three buildings need health bars')
   check(!board.querySelector('.intent-token, .intent-origin, .path-order, svg text'), 'map identification badges must be absent')
   check(doc.querySelectorAll('.warning-connection').length === 3, 'all three locked attacks must be visible')
   check(doc.querySelectorAll('.intent-target').length === 3, 'all three target cells need distinct brackets')

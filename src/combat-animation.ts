@@ -32,8 +32,9 @@ export function displayedIntents(current: EnemyAttackPreview[], before: EnemyAtt
 }
 
 export function strikeSequence(outcome: AttackForecast): StrikeStage[] {
-  const stages: StrikeStage[] = [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] },
-    { kind: 'hit', effects: outcome.effects.filter(({ cause }) => cause === 'hit') }]
+  const stages: StrikeStage[] = [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] }]
+  const hits = outcome.effects.filter(({ cause }) => cause === 'hit')
+  if (hits.length || !outcome.push) stages.push({ kind: 'hit', effects: hits })
   if (outcome.push) stages.push({ kind: outcome.push.blocked ? 'collision' : 'push', effects: outcome.effects.filter(({ cause }) => cause === 'collision') })
   const deaths = outcome.effects.filter(({ defeated }) => defeated)
   if (deaths.length) stages.push({ kind: 'death', effects: deaths })

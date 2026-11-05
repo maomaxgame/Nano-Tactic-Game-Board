@@ -6,7 +6,7 @@ function assert(condition: boolean, message: string): asserts condition {
 }
 const cell: Cell = { groundTypeID: 2, buildingID: 1, unit: { unitID: 0, teamID: 0 } }
 for (const teamID of [0, 1] as const) {
-  for (const unitID of [0, 1, 2] as const) {
+  for (const unitID of [0, 1, 2, 3] as const) {
     cell.unit = { unitID, teamID }
     const preview = selectionPreview(cell)
     assert(preview.classes.includes(`piece-unit-${unitID}`), 'unit art must match type')

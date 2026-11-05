@@ -29,6 +29,69 @@ function match(distance: number): Game {
   return createGame(map)
 }
 
+type Preview = { label: string, text: string, outcome: import('./game.js').AttackForecast, marks: { position: Position, kind: string, text: string }[] }
+function boardPreview(game: Game, selected: Position | null, target: Position | null): Preview | null {
+  const preview = (interactionExports as unknown as { attackPreview?: (game: Game, selected: Position | null, target: Position | null) => Preview | null }).attackPreview
+  assert(typeof preview === 'function', 'board preview must expose a shared forecast-derived model')
+  return preview(game, selected, target)
+}
+
+test('board preview distinguishes damage, damage-and-push and push-only without mutation', () => {
+  for (const [unitID, label, damage] of [[0, 'Damage + push', 4], [1, 'Damage only', 3], [2, 'Damage only', 2], [3, 'Push only', 0]] as const) {
+    const game = match(1)
+    game.map[0][0].unit!.unitID = unitID
+    const before = JSON.stringify(game)
+    const preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+    assert(preview.label === label && preview.text.includes(`${damage} direct damage`), 'unit capability must determine understandable outcome and direct damage')
+    assert(preview.marks[0].position.column === 1, 'target mark must stay on the hovered enemy')
+    const destination = preview.marks.find(({ kind }) => kind === 'destination')
+    assert((unitID === 0 || unitID === 3) ? destination?.position.column === 2 : !destination && !preview.outcome.push, 'only displacing actions can promise a landing cell')
+    assert(JSON.stringify(game) === before, 'render model must not change any game state')
+  }
+})
+
+test('board preview marks blocked collisions and lethal outcomes without a false landing cell', () => {
+  const game = match(1)
+  game.map[0][0].unit!.unitID = 3
+  game.map[0][2].buildingID = 1
+  game.map[0][2].buildingHealth = 1
+  let preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+  assert(preview.marks[0].kind === 'blocked' && preview.marks[0].position.column === 1, 'blocked enemy stays on its original cell')
+  assert(!preview.marks.some(({ kind }) => kind === 'destination'), 'blocked destination must not be presented as a landing cell')
+  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('RUIN')), 'collateral building destruction must be marked')
+  game.map[0][2].buildingID = 0
+  game.map[0][2].buildingHealth = null
+  game.map[0][2].groundTypeID = 1
+  preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('SINK')), 'water destination must show destruction')
+  assert(!preview.marks.some(({ kind }) => kind === 'destination'), 'water death must never promise a surviving unit')
+  game.map[0][0].unit!.unitID = 0
+  game.map[0][1].unit!.health = 1
+  preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+  assert(preview.outcome.push === null && preview.marks.length === 1 && preview.marks[0].kind === 'death', 'direct lethal hit must not mark a push or destination')
+})
+
+test('board preview clears for absent selection, invalid targets, spent actions and finished matches', () => {
+  const game = match(1), from = { row: 0, column: 0 }, to = { row: 0, column: 1 }
+  assert(boardPreview(game, null, to) === null && boardPreview(game, from, null) === null, 'missing selection or target clears marks')
+  assert(boardPreview(game, from, from) === null && boardPreview(game, to, from) === null, 'allied targets and enemy inspection have no attack preview')
+  game.map[0][0].unit!.attacked = true
+  assert(boardPreview(game, from, to) === null, 'spent action clears marks')
+  game.map[0][0].unit!.attacked = false
+  game.turn = 1
+  assert(boardPreview(game, from, to) === null, 'enemy turn clears marks')
+  game.turn = 0
+  game.winner = 0
+  assert(boardPreview(game, from, to) === null, 'finished match clears marks')
+})
+
+test('Pusher feedback names the push without a fake hit or miss', () => {
+  const game = match(1)
+  game.map[0][0].unit!.unitID = 3
+  const result = choose!(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(result.message.includes('pushes') && !result.message.includes('Miss') && !result.message.includes('hit:'), 'zero-damage push must be described as an effective push')
+})
+
 test('forecast text explains damage, remaining HP and defeat without changing selection or actions', () => {
   const preview = (interactionExports as unknown as { attackPreviewText?: (game: Game, selected: Position | null, target: Position | null) => string }).attackPreviewText
   assert(typeof preview === 'function', 'attackPreviewText must describe legal attack consequences')
@@ -216,26 +279,28 @@ test('live feedback includes match results and a way to restart', () => {
 })
 
 test('attack preview and committed feedback explain a water push', () => {
-  const game = match(3)
-  game.map[0][4].groundTypeID = 1
-  const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 3 })
-  assert(text.includes('water') && text.includes('1,5') && text.includes('12 → 0'), 'preview must explain destination, drowning and resulting HP')
+  const game = match(1)
+  game.map[0][0].unit!.unitID = 0
+  game.map[0][2].groundTypeID = 1
+  const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(text.includes('water') && text.includes('1,3') && text.includes('12 → 0'), 'preview must explain destination, drowning and resulting HP')
   assert(typeof choose === 'function', 'chooseCell must handle attack')
-  const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
-  assert(result.message.includes('water') && result.message.includes('1,5') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
+  const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(result.message.includes('water') && result.message.includes('1,3') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
   const effect = result.effect as unknown as { from?: Position, outcome?: import('./game.js').AttackForecast }
   assert(effect.from?.column === 0 && effect.outcome?.effects.map(({ cause }) => cause).join(',') === 'hit,water', 'view must receive the attack origin and committed causal events')
-  assert(effect.outcome?.push?.to.column === 4 && game.map[0][4].unit === null, 'visual destination must match actual resolved water push')
+  assert(effect.outcome?.push?.to.column === 2 && game.map[0][2].unit === null, 'visual destination must match actual resolved water push')
 })
 
 test('collateral previews identify building or friendly-unit collision damage', () => {
   for (const building of [false, true]) {
-    const game = match(3)
+    const game = match(1)
+    game.map[0][0].unit!.unitID = 0
     if (building) {
-      game.map[0][4].buildingID = 1
-      game.map[0][4].buildingHealth = 2
-    } else game.map[0][4].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
-    const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 3 })
+      game.map[0][2].buildingID = 1
+      game.map[0][2].buildingHealth = 2
+    } else game.map[0][2].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+    const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
     assert(text.includes('collision') && text.includes(building ? 'building' : 'Player unit') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
   }
 })

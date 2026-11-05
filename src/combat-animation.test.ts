@@ -58,6 +58,17 @@ for (const team of [0, 1] as const) {
 assert(api.strikeSequence({ damage: 0, defeated: false, remainingHealth: 0, push: null, effects: [] }).map(({ kind }) => kind).join(',') === 'aim,travel,hit', 'empty locked attack still needs source and miss feedback')
 console.log('✓ both teams present hit, push, collision, collateral and terminal deaths in causal order')
 
+for (const team of [0, 1] as const) for (const scenario of ['push', 'water', 'blocked']) {
+  const game = field(team)
+  game.map[1][1].unit!.unitID = 3
+  if (scenario === 'water') game.map[1][3].groundTypeID = 1
+  if (scenario === 'blocked') game.map[1][3].groundTypeID = 4
+  if (team === 1) assert(enemyAttackPreviews(game)[0].status === 'attack', 'zero-hit push is a real enemy action, not a miss')
+  const stages = api.strikeSequence(resolved(game, team))
+  assert(stages.map(({ kind }) => kind).join(',') === (scenario === 'push' ? 'aim,travel,push' : scenario === 'water' ? 'aim,travel,push,death' : 'aim,travel,collision'), 'Pusher animation must never include a damaging-hit stage')
+}
+console.log('✓ both teams present push-only actions without fake hit or miss stages')
+
 assert(typeof api.ActionPlayback === 'function', 'playback must own pending callbacks and input lock')
 const playback = new api.ActionPlayback()
 const shown: string[] = []

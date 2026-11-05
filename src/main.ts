@@ -1,7 +1,7 @@
 import './style.css'
 import { createExampleMap, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
 import { BUILDING_HEALTH, COLLISION_DAMAGE, createGame, DEFENSE_ROUNDS, endTurn, enemyAttackPreviews, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreviewTarget, attackPreviewText, chooseCell, describeStrike, enemyIntentText, liveFeedback, matchStatus, missionText, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewTarget, chooseCell, describeStrike, enemyIntentText, liveFeedback, matchStatus, missionText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { selectionPreview } from './selection'
@@ -29,7 +29,8 @@ app.innerHTML = `
           <details class="combat-details">
             <summary>Defense and push rules</summary>
             <p>Keep at least one building standing for ${DEFENSE_ROUNDS} full rounds. Buildings have ${BUILDING_HEALTH} HP. Losing all buildings or all blue units ends the mission. Eliminating enemies does not end defense early.</p>
-            <p>Every attack pushes a survivor one cell away along its dominant axis (horizontal on ties). Units, live buildings, mountains and map edges block pushes: ${COLLISION_DAMAGE} collision damage to the pushed unit and blocking unit or building. No chain pushes. Water destroys units; bridges are safe. Ruins are walkable.</p>
+            <p>Ranged units deal damage without pushing, even at close range. Close combat damages and pushes survivors. Pusher deals 0 direct damage and only pushes, using its normal attack action. Hover or focus an enemy to preview damage and displacement.</p>
+            <p>Pushes move a survivor one cell away along the dominant axis (horizontal on ties). Units, live buildings, mountains and map edges block pushes: ${COLLISION_DAMAGE} collision damage to the pushed unit and blocking unit or building. No chain pushes. Water destroys units; bridges are safe. Ruins are walkable.</p>
             <p>Enemy targets are locked relative to their attacker: pushing a shooter shifts its target. Empty cells miss, off-map shots cancel, and dead enemies cannot fire. Attacks resolve first; enemies reposition afterward, before your next turn.</p>
           </details>
           <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
@@ -195,9 +196,31 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
 function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
   previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, document.activeElement === attackPreview)
-  const text = playback.busy || mapScroll.classList.contains('map-scroll--dragging') ? '' : attackPreviewText(game, selected, previewedTarget)
-  attackPreview.textContent = text
-  attackPreview.hidden = text === ''
+  const preview = playback.busy || mapScroll.classList.contains('map-scroll--dragging') ? null : forecastPreview(game, selected, previewedTarget)
+  attackPreview.textContent = preview?.text ?? ''
+  attackPreview.hidden = preview === null
+  for (const badge of table.querySelectorAll('.preview-badge')) badge.remove()
+  for (const tile of table.querySelectorAll<HTMLElement>('[data-preview]')) delete tile.dataset.preview
+  const layer = intentPaths.querySelector<SVGGElement>('#preview-layer')!
+  layer.replaceChildren()
+  if (!preview) return
+  for (const mark of preview.marks) {
+    const button = table.querySelector<HTMLButtonElement>(`[data-row="${mark.position.row}"][data-column="${mark.position.column}"]`)!
+    button.parentElement!.dataset.preview = mark.kind
+    const badge = document.createElement('span')
+    badge.className = 'preview-badge'
+    badge.setAttribute('aria-hidden', 'true')
+    badge.textContent = mark.text
+    button.append(badge)
+  }
+  const push = preview.outcome.push
+  if (push) {
+    const x = push.from.column * 100 + 50, y = push.from.row * 100 + 50
+    const scale = push.blocked ? 40 : 100
+    const endX = x + (push.to.column - push.from.column) * scale
+    const endY = y + (push.to.row - push.from.row) * scale
+    layer.innerHTML = `<path class="path-backing" d="M ${x} ${y} L ${endX} ${endY}"/><path class="preview-line${push.blocked ? ' preview-line--blocked' : ''}" d="M ${x} ${y} L ${endX} ${endY}"${push.blocked ? '' : ' marker-end="url(#action-arrow)"'}/>${push.blocked ? `<path class="preview-block" d="M ${endX - 9} ${endY - 9} l 18 18 M ${endX + 9} ${endY - 9} l -18 18"/>` : ''}`
+  }
 }
 
 function renderConnections(plans: EnemyAttackPreview[]) {
@@ -217,7 +240,7 @@ function renderConnections(plans: EnemyAttackPreview[]) {
   } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit'].includes(strikeStage.kind)) {
     actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome }])[0]?.path ?? ''
   }
-  intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#ffcc86" stroke="#231f19" stroke-width="3"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#efffff" stroke="#16333c" stroke-width="3"/></marker></defs>${paths}${actionPath ? `<g class="action-connection action-connection--${strikeStage?.kind ?? 'move'}"><path class="path-backing" d="${actionPath}"/><path class="action-line" pathLength="100" d="${actionPath}" marker-end="url(#action-arrow)"/></g>` : ''}`
+  intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#ffcc86" stroke="#231f19" stroke-width="3"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#efffff" stroke="#16333c" stroke-width="3"/></marker></defs>${paths}${actionPath ? `<g class="action-connection action-connection--${strikeStage?.kind ?? 'move'}"><path class="path-backing" d="${actionPath}"/><path class="action-line" pathLength="100" d="${actionPath}" marker-end="url(#action-arrow)"/></g>` : ''}<g id="preview-layer"></g>`
 }
 
 function renderMap(focus?: Position) {
