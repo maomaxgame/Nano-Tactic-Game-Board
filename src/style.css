@@ -91,10 +91,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .piece-team-1 { --sprite-y: 100%; }
 .tile--stacked .tile-building-base, .tile--stacked .tile-building { top: 25%; left: 0; right: auto; bottom: auto; width: 50%; height: 50%; }
 .tile--stacked .tile-unit-base, .tile--stacked .tile-unit { top: 25%; left: auto; right: 0; bottom: auto; width: 50%; height: 50%; }
-.tile-health { position: absolute; z-index: 5; top: 1px; right: 1px; min-width: 13px; padding: 1px 2px; color: #10211d; font: 800 10px/1 'Courier New', monospace; text-align: center; }
-.tile-health--0 { background: #79e2eb; }
-.tile-health--1 { background: #ff9e8d; }
-.objective-marker { position: absolute; z-index: 8; bottom: 1px; left: 1px; padding: 1px 3px; border: 1px solid #fff0c5; color: #251f10; background: #f0d99f; font: 800 8px/1.2 'Courier New', monospace; white-space: nowrap; pointer-events: none; }
+.tile-health { position: absolute; z-index: 9; bottom: 6%; left: 11%; right: 11%; height: clamp(4px, calc(var(--tile-size) * .11), 8px); border: 1px solid #0c1813; border-radius: 1px; background: #101813; box-shadow: 0 0 0 1px #e6ead17a; pointer-events: none; }
+.tile-health > span { display: block; width: var(--health); height: 100%; background: var(--health-color); box-shadow: inset 0 1px #ffffff80; }
+.tile-health--0 { --health-color: #79e2eb; }
+.tile-health--1 { --health-color: #ff9e8d; }
+.tile-health--building { --health-color: #f0d99f; }
+.tile--stacked .tile-health { left: 53%; right: 5%; }
+.tile--stacked .tile-health--building { left: 5%; right: 53%; }
 .effect-badge { position: absolute; z-index: 11; top: 48%; left: 50%; min-width: max-content; padding: 3px 5px; border: 2px solid #fff0df; border-radius: 3px; color: #fff; background: #9e2e24; box-shadow: 0 2px 7px #000b; font: 900 13px/1 'Courier New', monospace; transform: translate(-50%, -50%); pointer-events: none; animation: effect-pop 300ms ease-out; }
 .effect-badge--failure { border-color: #ffe6a0; color: #fff4ca; background: #453017; font-size: 10px; }
 .end-prompt { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; pointer-events: none; }
@@ -161,29 +164,32 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .combat-details .threat-legend { color: #ffd59b; font-size: 11px; }
 .attack-preview { max-height: min(110px, 24dvh); overflow-y: auto; }
 .attack-preview:focus-visible { outline: 2px solid #d5ed90; outline-offset: -2px; }
-.tile--intent .tile-button { background-color: #e368282b; outline: 2px solid #ffbe69; outline-offset: -3px; }
-.intent-target, .intent-origin { position: absolute; z-index: 9; font: 900 9px/1.2 'Courier New', monospace; pointer-events: none; }
-.intent-target { top: 1px; left: 1px; display: flex; flex-wrap: wrap; gap: 1px; max-width: calc(100% - 16px); }
-.intent-token { padding: 1px; border: 1px solid #ffdfb6; color: #27190e; background: #ffc27d; }
-.intent-origin { bottom: 1px; right: 1px; padding: 1px 2px; color: #ffe3b7; background: #5d281a; border: 1px solid #ffb76b; }
+.tile--intent .tile-button { background-color: #e368281c; }
+.intent-target { position: absolute; z-index: 7; inset: 4%; border: 2px dashed #ffcc86; border-radius: 2px; box-shadow: 0 0 0 1px #17201a; pointer-events: none; }
+.intent-target::before, .intent-target::after { content: ''; position: absolute; width: 25%; height: 25%; border-color: #fff0cc; border-style: solid; }
+.intent-target::before { top: -2px; left: -2px; border-width: 3px 0 0 3px; }
+.intent-target::after { bottom: -2px; right: -2px; border-width: 0 3px 3px 0; }
 .tile--intent .target-marker { top: auto; bottom: 2px; }
 .tile--ruin .tile-building, .tile--ruin .tile-building-base { opacity: .25; filter: grayscale(1); }
-.tile--ruin .objective-marker { color: #d5d0be; background: #424439; border-color: #8a8b78; }
 
 .board { position: relative; width: max-content; isolation: isolate; zoom: 1.5; }
 .intent-paths { position: absolute; z-index: 20; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .intent-paths path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .intent-paths marker path { fill: #ffcc86; vector-effect: none; }
 .intent-paths #action-arrow path { fill: #efffff; }
-.path-backing { stroke: #17201a; stroke-width: 7px; }
-.warning-line { stroke: #ffcc86; stroke-width: 3px; stroke-dasharray: 7 9; animation: intent-flow 2400ms linear infinite; }
+.path-backing { stroke: #17201a; stroke-width: 6px; }
+.warning-line { stroke: #ffcc86; stroke-width: 2.5px; stroke-dasharray: var(--threat-dash); animation: intent-flow 2400ms linear infinite; }
 .action-line { stroke: #efffff; stroke-width: 4px; }
-.warning-source { fill: #ffcc86; stroke: #17201a; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.path-order circle { fill: #33271a; stroke: #ffcc86; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.path-order text { fill: #fff0ce; font: 900 26px 'Courier New', monospace; text-anchor: middle; }
+.action-connection--aim .action-line { stroke-dasharray: 3 7; opacity: .6; }
+.action-connection--travel .action-line { stroke-dasharray: 18 100; animation: attack-flight 280ms linear forwards; }
+@keyframes attack-flight { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -18; } }
+.warning-source { fill: none; stroke: #ffcc86; stroke-width: 1.5px; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; }
+.intent-paths:has(.warning-connection--focused) .warning-connection { opacity: .3; }
+.intent-paths .warning-connection--focused { opacity: 1 !important; }
+.warning-connection--focused .warning-line { stroke-width: 4px; }
 @keyframes intent-flow { to { stroke-dashoffset: -32; } }
 .tile--attacker { z-index: 10; }
-.tile--attacker .unit-group { animation: attack-reaction 400ms ease-out; }
+.map[data-stage='aim'] .tile--attacker .unit-group { animation: attack-reaction 180ms ease-out; }
 .tile--attacker .tile-unit-base { border-color: #fff9df; box-shadow: 0 0 0 2px #18201b; }
 .tile--impact .unit-group { animation: hit-reaction 400ms ease-out; }
 .tile--impact .tile-button, .tile--collision .tile-button { box-shadow: inset 0 0 0 2px #17201c, inset 0 0 0 5px #fff1cb; }
@@ -206,6 +212,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 
 @media (prefers-reduced-motion: reduce) {
   .warning-line { animation: none; }
+  .action-connection--travel .action-line { animation: none; stroke-dasharray: none; }
+  .map[data-stage='aim'] .tile--attacker .unit-group { animation: none; }
   .effect-badge, .tile--attacker .unit-group, .tile--impact .unit-group, .tile--collision .unit-group,
   .tile--dying .unit-group, .tile--dying .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before { animation: none; }
   .tile--dying .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }

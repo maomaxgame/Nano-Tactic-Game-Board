@@ -9,8 +9,8 @@ function assert(condition: boolean, message: string): asserts condition {
 const api = animation as unknown as {
   strikeSequence?: (outcome: AttackForecast) => { kind: string, effects: AttackForecast['effects'] }[]
   ActionPlayback?: new () => { readonly busy: boolean, play: (steps: { duration: number, show: () => void }[]) => Promise<boolean>, cancel: () => void }
-  intentConnections?: (plans: ReturnType<typeof enemyAttackPreviews>) => { order: number, path: string, from: { x: number, y: number }, to: { x: number, y: number }, start: { x: number, y: number }, end: { x: number, y: number }, label: { x: number, y: number } }[]
-  displayedIntents?: (current: ReturnType<typeof enemyAttackPreviews>, before: ReturnType<typeof enemyAttackPreviews> | null, stage: animation.StrikeStage | null) => ReturnType<typeof enemyAttackPreviews>
+  intentConnections?: (plans: ReturnType<typeof enemyAttackPreviews>) => { order: number, path: string, from: { x: number, y: number }, to: { x: number, y: number }, start: { x: number, y: number }, end: { x: number, y: number } }[]
+  displayedIntents?: (current: ReturnType<typeof enemyAttackPreviews>, before: ReturnType<typeof enemyAttackPreviews> | null, stage: { kind: string, effects: AttackForecast['effects'] } | null) => ReturnType<typeof enemyAttackPreviews>
 }
 
 function field(team: 0 | 1 = 0): Game {
@@ -46,15 +46,16 @@ for (const team of [0, 1] as const) {
     }
     const outcome = resolved(game, team)
     const stages = api.strikeSequence(outcome)
-    const expected = scenario === 'push' ? 'hit,push' : scenario === 'water' ? 'hit,push,death'
+    const resultStages = scenario === 'push' ? 'hit,push' : scenario === 'water' ? 'hit,push,death'
       : scenario === 'blocked' ? 'hit,collision' : scenario === 'lethal' ? 'hit,death' : 'hit,collision,death'
-    assert(stages.map(({ kind }) => kind).join(',') === expected, `${team} ${scenario}: hit must precede displacement/collision and death`)
+    assert(stages.map(({ kind }) => kind).join(',') === `aim,travel,${resultStages}`, `${team} ${scenario}: preparation and travel must precede impact, displacement/collision and death`)
+    assert(stages.slice(0, 2).every(({ effects }) => effects.length === 0), 'preparation and travel must not apply damage or destruction')
     if (scenario === 'collateral unit') assert(stages.at(-1)!.effects.length === 2, 'both collision deaths must remain visible')
     if (scenario === 'water') assert(stages.at(-1)!.effects[0].cause === 'water', 'sink must use resolved water event')
     if (scenario === 'lethal' && team === 1) assert(game.winner === 1, 'final lethal attack must still provide death stages')
   }
 }
-assert(api.strikeSequence({ damage: 0, defeated: false, remainingHealth: 0, push: null, effects: [] }).map(({ kind }) => kind).join(',') === 'hit', 'empty locked attack still needs source and miss feedback')
+assert(api.strikeSequence({ damage: 0, defeated: false, remainingHealth: 0, push: null, effects: [] }).map(({ kind }) => kind).join(',') === 'aim,travel,hit', 'empty locked attack still needs source and miss feedback')
 console.log('✓ both teams present hit, push, collision, collateral and terminal deaths in causal order')
 
 assert(typeof api.ActionPlayback === 'function', 'playback must own pending callbacks and input lock')
@@ -91,44 +92,29 @@ for (const [row, column] of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2,
   const line = api.intentConnections([{ ...sample, to: { row, column } }])[0]
   assert(line.start !== undefined && line.end !== undefined, 'adjacent warnings must expose visible source and arrow endpoints outside sprite centers')
   assert(!/NaN|Infinity/.test(line.path), 'adjacent route must remain finite in every direction')
-  assert(Math.hypot(line.start.x - line.from.x, line.start.y - line.from.y) >= 28, 'source ring must clear attacker sprite center')
-  assert(Math.hypot(line.end.x - line.to.x, line.end.y - line.to.y) >= 28, 'arrowhead must clear target sprite center')
-  assert(Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y) >= 90, 'adjacent arrow must span the cells rather than collapse between sprites')
-  assert(Math.hypot(line.label.x - line.from.x, line.label.y - line.from.y) >= 55
-    && Math.hypot(line.label.x - line.to.x, line.label.y - line.to.y) >= 55, 'attack number must not cover either adjacent sprite')
-  for (const center of [line.from, line.to]) {
-    const nearestX = Math.max(center.x - 50, Math.min(center.x + 50, line.label.x))
-    const nearestY = Math.max(center.y - 50, Math.min(center.y + 50, line.label.y))
-    assert(Math.hypot(line.label.x - nearestX, line.label.y - nearestY) >= 20, 'foreground number circle must clear both endpoint cells, including HP corners')
-  }
   for (const [point, center] of [[line.start, line.from], [line.end, line.to]]) {
-    const nearestX = Math.max(center.x - 50, Math.min(center.x + 50, point.x))
-    const nearestY = Math.max(center.y - 50, Math.min(center.y + 50, point.y))
-    assert(Math.hypot(point.x - nearestX, point.y - nearestY) >= 9, 'foreground source ring and arrow tip must clear HP and intent badges inside their cells')
+    assert(Math.abs(point.x - center.x) <= 40 && Math.abs(point.y - center.y) <= 40, 'source and arrow endpoints must identify their actual cell, not a neighboring one')
+    assert(Math.hypot(point.x - center.x, point.y - center.y) >= 24, 'path endpoints must leave sprite centers readable')
   }
+  assert(Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y) >= 30, 'adjacent arrows must keep a visible directional span')
 }
 assert(api.intentConnections([{ ...sample, to: sample.from }]).length === 0, 'zero-length warning must not create invalid SVG geometry')
 console.log('✓ adjacent warning routes clear sprites in all eight directions')
 
 const sharedTarget = { row: 2, column: 2 }
-const perpendicular = api.intentConnections([
-  { ...sample, order: 1, from: { row: 2, column: 1 }, to: sharedTarget },
-  { ...sample, order: 2, from: { row: 3, column: 2 }, to: sharedTarget },
-])
-assert(Math.hypot(perpendicular[0].label.x - perpendicular[1].label.x, perpendicular[0].label.y - perpendicular[1].label.y) >= 44, 'perpendicular shared-target numbers must not cover each other')
 const surrounding = api.intentConnections([[1, 1], [1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2], [3, 3]].map(([row, column], index) => ({
   ...sample, order: index + 1, from: { row, column }, to: sharedTarget,
 })))
-for (let index = 0; index < surrounding.length; index++) {
-  for (const other of surrounding.slice(0, index)) {
-    assert(Math.hypot(surrounding[index].label.x - other.label.x, surrounding[index].label.y - other.label.y) >= 44, 'every incoming threat number must remain separately readable')
-  }
-}
-console.log('✓ shared-target number circles remain separate for perpendicular and surrounding attacks')
+assert(surrounding.length === 8 && new Set(surrounding.map(({ path }) => path)).size === 8, 'surrounding attackers must keep distinct connections to the shared target')
+assert(surrounding.every(({ to }) => to.x === 250 && to.y === 250), 'all shared-target paths must identify the same target center')
+console.log('✓ surrounding threats remain connected to their own source and shared target')
 
 assert(typeof api.displayedIntents === 'function', 'pending intentions must align with visible combat stages')
 const before = [sample, { ...sample, order: 2 }, { ...sample, order: 3 }]
 const current = [{ ...sample, from: { row: 1, column: 2 }, to: { row: 1, column: 4 } }]
+for (const kind of ['aim', 'travel']) {
+  assert(api.displayedIntents(current, before, { kind, effects: [] }) === before, 'pre-impact warnings must still match the unchanged visible board')
+}
 const shownHit = api.displayedIntents(current, before, { kind: 'hit', effects: [] })
 assert(shownHit.length === 1 && shownHit[0].from.column === 1 && shownHit[0].to?.column === 3, 'hit must retain pre-push geometry only for still-pending attackers')
 assert(api.displayedIntents(current, before, { kind: 'push', effects: [] })[0].from.column === 2, 'push must move pending warnings to the resolved attacker position')

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Map and combat browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  li { margin: 4px 0; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #78916b; }
+  .fail { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Running map and combat checks…</h1>
+<p>Run with <code>pnpm dev --host 127.0.0.1</code>, then open this page in Google Chrome. Repeat with reduced motion emulated in DevTools.</p>
+<ol id="results"></ol>
+<iframe id="game" src="/" title="Game under test"></iframe>
+<script type="module">
+const frame = document.querySelector('#game')
+const results = document.querySelector('#results')
+const status = document.querySelector('#status')
+const errors = []
+let passed = 0
+
+function check(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+  passed++
+  status.textContent = `${passed} browser checks passed; running…`
+}
+
+async function until(predicate, message, timeout = 20000) {
+  const start = performance.now()
+  while (!predicate()) {
+    check(performance.now() - start < timeout, `Timed out: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+
+try {
+  await until(() => frame.contentDocument?.querySelector('.tile-health'), 'game loaded')
+  const doc = frame.contentDocument
+  const win = frame.contentWindow
+  win.addEventListener('error', (event) => errors.push(event.message))
+  win.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)))
+  const map = doc.querySelector('.map-scroll')
+  const board = doc.querySelector('.board')
+  const table = doc.querySelector('#map-table')
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const health = (row, column) => parseFloat(cell(row, column).querySelector('.tile-health').style.getPropertyValue('--health'))
+  const tileSize = () => parseFloat(map.style.getPropertyValue('--tile-size'))
+  const baseSize = tileSize()
+  const stage = (kind) => table.dataset.stage === kind
+  const ready = () => !doc.querySelector('#end-turn').disabled && stage('planning')
+  const restart = () => doc.querySelector('#restart-match').click()
+  const wheel = (delta, x, y, mode = 0) => map.dispatchEvent(new win.WheelEvent('wheel', {
+    deltaY: delta, deltaMode: mode, clientX: x, clientY: y, bubbles: true, cancelable: true,
+  }))
+  const center = () => {
+    const bounds = map.getBoundingClientRect()
+    return { x: bounds.left + bounds.width * .45, y: bounds.top + bounds.height * .45 }
+  }
+
+  check(doc.querySelectorAll('.tile-health').length === 9, 'all six units and three buildings need health bars')
+  check(!board.querySelector('.intent-token, .intent-origin, .path-order, svg text'), 'map identification badges must be absent')
+  check(doc.querySelectorAll('.warning-connection').length === 3, 'all three locked attacks must be visible')
+  check(doc.querySelectorAll('.intent-target').length === 3, 'all three target cells need distinct brackets')
+  clickCell(3, 2)
+  check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at the default 100% scale')
+  restart()
+  report('Graphical health and all enemy threats appear without map ID badges')
+
+  const point = center()
+  const before = board.getBoundingClientRect()
+  const fraction = { x: (point.x - before.left) / before.width, y: (point.y - before.top) / before.height }
+  wheel(-100, point.x, point.y)
+  const enlarged = baseSize * Math.exp(.15)
+  await until(() => Math.abs(tileSize() - enlarged) < .00001, 'smooth wheel zoom settled')
+  const after = board.getBoundingClientRect()
+  check(Math.abs(after.left + fraction.x * after.width - point.x) < 2
+    && Math.abs(after.top + fraction.y * after.height - point.y) < 2, 'cursor anchor drift must stay below two CSS pixels')
+  report('Smooth wheel zoom preserves the point under the cursor')
+
+  for (let index = 0; index < 30; index++) wheel(1000, point.x, point.y)
+  await until(() => tileSize() === baseSize * .5, '50% minimum')
+  wheel(1000, point.x, point.y)
+  check(tileSize() === baseSize * .5, 'zoom must stop at 50%')
+  check(win.getComputedStyle(cell(3, 2).querySelector('.tile-health')).height !== '0px', 'health must remain visible at minimum zoom')
+  clickCell(3, 2)
+  check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at 50%')
+  cell(3, 3).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(!doc.querySelector('#attack-preview').hidden, 'hover must preview attacks at 50%')
+  restart()
+  report('50% zoom limit, health visibility, cell selection and hover previews')
+  for (let index = 0; index < 30; index++) wheel(-1000, point.x, point.y)
+  await until(() => tileSize() === baseSize * 2, '200% maximum')
+  wheel(-1000, point.x, point.y)
+  check(tileSize() === baseSize * 2, 'zoom must stop at 200%')
+  report('200% zoom limit')
+
+  function clickCell(row, column) {
+    const button = cell(row, column)
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const bounds = button.getBoundingClientRect()
+    const hit = doc.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)?.closest('.tile-button')
+    check(hit === button, `hit testing must identify cell ${row},${column} after zoom/pan`)
+    hit.click()
+  }
+  clickCell(3, 2)
+  check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at 200%')
+  cell(3, 3).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(!doc.querySelector('#attack-preview').hidden, 'hover must still preview the selected unit attack')
+  report('Cell hit testing, selection, hover previews and aligned overlays at 200%')
+
+  clickCell(3, 3)
+  check(stage('aim') && health(3, 3) === 100, 'aim must keep target health unchanged')
+  await until(() => stage('travel'), 'attack travel')
+  check(health(3, 3) === 100, 'travel must keep target health unchanged')
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(win.getComputedStyle(doc.querySelector('.action-connection--travel .action-line')).animationName === 'none', 'reduced motion must keep the active attack trace static')
+  }
+  await until(() => stage('hit'), 'attack impact')
+  check(Math.abs(health(3, 3) - 200 / 3) < .001, 'impact must apply exactly four damage to the twelve-health target')
+  check(doc.querySelector('.action-connection--hit'), 'impact must connect to the attacker')
+  await until(ready, 'player attack completed')
+  check(cell(3, 4).getAttribute('aria-label').includes('8 of 12 health'), 'push must move the damaged target to the next cell')
+  report('Aim and travel precede damage; hit, graphical health and push match actual resolution')
+
+  restart()
+  clickCell(3, 2)
+  clickCell(3, 3)
+  check(stage('aim'), 'restart fixture must start during playback')
+  restart()
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  check(ready() && health(3, 3) === 100 && !doc.querySelector('.action-connection'), 'restart must cancel all stale combat work')
+  report('Restart during preparation cancels playback and stale effects')
+
+  doc.querySelector('#end-turn').click()
+  await until(() => stage('aim') && cell(4, 9).closest('.tile--attacker'), 'enemy preparing building attack')
+  check(doc.querySelector('#mission-status').textContent.includes('5,11: 4/4 HP'), 'HUD must not reveal building damage before impact')
+  check(!/damage|HP|destroyed/.test(doc.querySelector('#action-feedback').textContent), 'live feedback must not announce future damage during preparation')
+  await until(() => stage('travel'), 'enemy building attack travel')
+  check(doc.querySelector('#mission-status').textContent.includes('5,11: 4/4 HP'), 'HUD health must remain unchanged during travel')
+  await until(() => stage('hit'), 'enemy building attack impact')
+  check(doc.querySelector('#mission-status').textContent.includes('5,11: 2/4 HP'), 'HUD must update health at impact')
+  report('HUD health and live announcements stay synchronized with impact')
+  await until(ready, 'enemy turn completed')
+  check(health(4, 10) === 50 && health(4, 2) === 25, 'enemy hits must show half and quarter building health')
+  report('Enemy attacks update building bars to actual remaining health')
+  doc.querySelector('#end-turn').click()
+  await until(() => stage('planning') && table.getAttribute('aria-busy') === 'false', 'second enemy turn completed')
+  check(doc.querySelector('.tile--ruin'), 'destroyed buildings must appear as ruins')
+  report('Destruction clears dead building health and leaves visible ruins')
+
+  restart()
+  doc.querySelector('#rows').value = '15'
+  doc.querySelector('#columns').value = '20'
+  doc.querySelector('#size-form').requestSubmit()
+  check(doc.querySelectorAll('.tile-button').length === 300, 'map resize must rebuild the full board')
+  check(!doc.querySelector('.action-connection') && ready(), 'resize must clear combat and preserve interaction')
+  restart()
+  check(doc.querySelectorAll('.tile-button').length === 120, 'restart must restore original dimensions')
+  report('Map resize and restart clear stale effects and preserve cell interaction')
+
+  frame.style.width = '360px'
+  frame.style.height = '500px'
+  await until(() => tileSize() === 56, 'small viewport resize at 200%')
+  clickCell(3, 2)
+  const focused = cell(3, 2)
+  focused.focus()
+  focused.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+  check(doc.activeElement === cell(3, 3), 'keyboard navigation must still focus the adjacent cell')
+  frame.style.width = '100%'
+  frame.style.height = '720px'
+  report('Small viewport resizing and keyboard cell navigation')
+
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(win.getComputedStyle(doc.querySelector('.warning-line')).animationName === 'none', 'reduced motion must stop threat flow')
+    report('Reduced-motion preference disables animated threat flow')
+  }
+  check(errors.length === 0, `browser errors: ${errors.join('; ')}`)
+  report('No JavaScript errors or unhandled rejections')
+  status.textContent = `PASS — ${passed} browser checks${win.matchMedia('(prefers-reduced-motion: reduce)').matches ? ' (reduced motion)' : ''}`
+} catch (error) {
+  status.textContent = `FAIL after ${passed} checks: ${error.message}`
+  status.className = 'fail'
+  console.error(error)
+}
+</script>
+</html>

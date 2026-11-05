@@ -13,3 +13,18 @@ export function fitTileSize(width: number, height: number, rows: number, columns
   // Reserve two tile widths of breathing room per edge.
   return Math.max(28, Math.min(72, Math.floor(Math.min(width / (columns + 4), height / (rows + 4)))))
 }
+
+export function wheelZoom(current: number, delta: number, mode: number, pageHeight: number): number {
+  const pixels = delta * (mode === 1 ? 16 : mode === 2 ? pageHeight : 1)
+  const step = Math.max(-120, Math.min(120, pixels))
+  return Math.max(.5, Math.min(2, current * Math.exp(-step * .0015)))
+}
+
+type BoardBounds = { left: number, top: number, width: number, height: number }
+
+export function zoomScrollOffset(before: BoardBounds, after: BoardBounds, x: number, y: number): { left: number, top: number } {
+  return {
+    left: after.left + (x - before.left) * after.width / before.width - x,
+    top: after.top + (y - before.top) * after.height / before.height - y,
+  }
+}
