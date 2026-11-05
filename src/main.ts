@@ -203,7 +203,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
     game.turn === 0 && game.winner === null && (cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
-    cell.buildingID !== 0 && cell.buildingID !== 3 && cell.unit !== null ? 'tile--stacked' : '',
+    cell.buildingID !== 0 && cell.buildingID !== 3 && !isRuin && cell.unit !== null ? 'tile--stacked' : '',
     isSelected ? 'tile--selected' : '',
     moves.has(key) ? 'tile--move' : '',
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
@@ -227,7 +227,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     ? `<span class="unit-group" aria-hidden="true"><span class="tile-unit-base tile-unit-base--${cell.unit.teamID}"></span><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}"></span><span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
-  const objective = cell.buildingHealth !== null ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
+  const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
   const intention = incoming.length ? '<span class="intent-target" aria-hidden="true"></span>' : ''
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : strikeStage?.kind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}`

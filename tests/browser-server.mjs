@@ -34,6 +34,11 @@ const server = await createServer({
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
+          if (mode === 'unit-sizing') {
+            for (let row = 0; row < 8; row++) for (const column of [4, 5]) game.map[row][column].buildingHealth = 0
+            game.map[8][2].buildingHealth = 0
+            window.fixtureGame = game
+          }
           return game
         }
         export function enemyTurnActions(game) {
@@ -88,6 +93,19 @@ const server = await createServer({
             unit(1, 2, 0, 1)
             unit(1, 3, 1, 0)
           }
+          if (mode === 'unit-sizing') {
+            for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
+            for (let row = 0; row < 8; row++) {
+              for (const [index, buildingID] of [0, 1, 2, 1, 2, 3].entries()) {
+                const column = index + 1
+                map[row][column].buildingID = buildingID
+                unit(row, column, row % 4, Math.floor(row / 4))
+              }
+            }
+            unit(8, 1, 0, 0)
+            map[8][2].buildingID = 1
+            map[8][4].buildingID = 2
+          }
           return map
         }
       `
@@ -96,4 +114,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/battle-feedback.html')
+console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/battle-feedback.html, /tests/unit-sizing.html')

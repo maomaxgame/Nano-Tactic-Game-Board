@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit sizing browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  li { margin: 4px 0; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Running unit sizing checks…</h1>
+<p>Run <code>pnpm test:browser</code>, then open this page in Google Chrome. Columns show bare cells, intact houses, intact fortresses, ruined houses, ruined fortresses, and bridges.</p>
+<ol id="results"></ol>
+<iframe id="game" src="/tests/fixture.html?fixture=unit-sizing" title="Unit sizing game fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('#game'), status = document.querySelector('#status'), results = document.querySelector('#results')
+function check(condition, message) { if (!condition) throw new Error(message) }
+async function until(predicate, message, timeout = 20000) {
+  const deadline = performance.now() + timeout
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+}
+try {
+  await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
+  const doc = frame.contentDocument, win = frame.contentWindow, game = win.fixtureGame
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
+  const selectors = ['.tile-unit', '.tile-unit-base', '.unit-group .tile-health']
+  function layout(button) {
+    const origin = button.getBoundingClientRect()
+    return selectors.map((selector) => {
+      const piece = button.querySelector(selector)
+      check(piece, `Missing ${selector} at ${button.dataset.row},${button.dataset.column}`)
+      const rect = piece.getBoundingClientRect()
+      return [rect.width, rect.height, rect.left - origin.left, rect.top - origin.top]
+    })
+  }
+  function sameLayout(button, expected, label) {
+    check(!button.querySelector('.tile-health--building'), `${label}: a destroyed building must not draw an empty health bar over unit health`)
+    const actual = layout(button)
+    selectors.forEach((selector, index) => {
+      check(actual[index].every((value, axis) => Math.abs(value - expected[index][axis]) < 1), `${label}: ${selector} must match bare-cell size and placement; got ${actual[index]}, expected ${expected[index]}`)
+    })
+  }
+
+  const references = Array.from({ length: 8 }, (_, row) => layout(cell(row, 1)))
+  for (let row = 0; row < 8; row++) {
+    for (const column of [2, 3]) {
+      const button = cell(row, column)
+      check(Math.abs(button.querySelector('.tile-unit').getBoundingClientRect().width - button.clientWidth / 2) < 1, 'intact occupied buildings must retain half-size units')
+      check(button.querySelector('.tile-health--building'), 'intact buildings must retain their health bar beside unit health')
+    }
+    sameLayout(cell(row, 6), references[row], `team ${Math.floor(row / 4)}, type ${row % 4}, bridge`)
+  }
+  report('Intact houses and fortresses stay compact; bridges retain normal sizing for both teams and all four types')
+
+  for (let row = 0; row < 8; row++) for (const column of [4, 5]) {
+    check(cell(row, column).parentElement.classList.contains('tile--ruin'), 'destroyed building must remain visible as ruins')
+    sameLayout(cell(row, column), references[row], `team ${Math.floor(row / 4)}, type ${row % 4}, ruined building ${column - 3}`)
+  }
+  report('Ruined houses and fortresses match bare-cell sprite, base, and health-bar geometry for both teams and all four types')
+
+  for (let row = 0; row < 8; row++) for (const column of [2, 3]) game.map[row][column].buildingHealth = 0
+  cell(0, 1).click()
+  for (let row = 0; row < 8; row++) for (const column of [2, 3]) sameLayout(cell(row, column), references[row], `stationary unit after destruction at ${row},${column}`)
+  report('Destroying buildings under stationary units restores normal sizing on the next render')
+
+  const movementReference = layout(cell(8, 1))
+  cell(8, 1).click()
+  cell(8, 2).click()
+  check(doc.querySelector('#map-table').dataset.stage === 'move', 'UI must start a real move onto ruins')
+  await until(ready, 'movement onto ruins completed')
+  sameLayout(cell(8, 2), movementReference, 'move onto ruins')
+  check(!cell(8, 1).querySelector('.tile-unit'), 'movement must clear the source cell')
+  game.map[8][2].unit.moved = false
+  cell(0, 1).click()
+  cell(8, 2).click()
+  cell(8, 3).click()
+  check(doc.querySelector('#map-table').dataset.stage === 'move', 'UI must start a real move away from ruins')
+  await until(ready, 'movement away from ruins completed')
+  sameLayout(cell(8, 3), movementReference, 'move away from ruins')
+  check(!cell(8, 2).querySelector('.tile-unit'), 'leaving ruins must clear the old unit')
+  report('Real UI movement onto and away from ruins preserves normal sizing without stale units')
+
+  check(win.fixtureErrors.length === 0, `fixture errors: ${win.fixtureErrors.join('; ')}`)
+  report('No JavaScript errors or unhandled rejections')
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} unit sizing checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL after ${results.children.length} checks: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>
