@@ -1,24 +1,44 @@
 import type { AttackForecast, EnemyAttackPreview, StrikeEffect } from './game.js'
 
 export function intentConnections(plans: EnemyAttackPreview[]) {
+  const labels: { x: number, y: number }[] = []
   return plans.flatMap((plan) => {
     if (!plan.to || plan.status === 'wait' || plan.status === 'off-map') return []
     const from = { x: plan.from.column * 100 + 50, y: plan.from.row * 100 + 50 }
     const to = { x: plan.to.column * 100 + 50, y: plan.to.row * 100 + 50 }
     const dx = to.x - from.x, dy = to.y - from.y
     const length = Math.hypot(dx, dy)
-    const bend = (plan.order % 2 ? 1 : -1) * (28 + plan.order * 4)
-    const control = { x: (from.x + to.x) / 2 - dy / length * bend, y: (from.y + to.y) / 2 + dx / length * bend }
-    // Stop inside the target cell, clear of its sprite and health label.
-    const end = { x: to.x - dx / length * 38, y: to.y - dy / length * 38 }
-    return [{ order: plan.order, from, to,
-      path: `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`,
-      label: { x: from.x * .25 + control.x * .5 + end.x * .25, y: from.y * .25 + control.y * .5 + end.y * .25 },
+    if (length === 0) return []
+    const side = plan.order % 2 ? 1 : -1
+    const normal = { x: -dy / length * side, y: dx / length * side }
+    let bend = 28 + Math.floor((plan.order - 1) / 2) % 3 * 8
+    // Route along cell edges so adjacent sprites cannot hide the connection.
+    const edge = 60 / Math.max(Math.abs(normal.x), Math.abs(normal.y))
+    const start = { x: from.x + normal.x * edge, y: from.y + normal.y * edge }
+    const end = { x: to.x + normal.x * edge, y: to.y + normal.y * edge }
+    const label = { x: (start.x + end.x) / 2 + normal.x * bend * .75, y: (start.y + end.y) / 2 + normal.y * bend * .75 }
+    // Keep 18-unit number circles separated, including perpendicular attacks.
+    while (labels.some((other) => Math.hypot(label.x - other.x, label.y - other.y) < 44)) {
+      bend += 24
+      label.x += normal.x * 18
+      label.y += normal.y * 18
+    }
+    labels.push(label)
+    const first = { x: start.x + normal.x * bend, y: start.y + normal.y * bend }
+    const last = { x: end.x + normal.x * bend, y: end.y + normal.y * bend }
+    return [{ order: plan.order, from, to, start, end,
+      path: `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`,
+      label,
     }]
   })
 }
 
 export type StrikeStage = { kind: 'hit' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
+
+export function displayedIntents(current: EnemyAttackPreview[], before: EnemyAttackPreview[] | null, stage: StrikeStage | null): EnemyAttackPreview[] {
+  if (stage?.kind !== 'hit' || !before) return current
+  return current.map((plan) => before.find(({ order }) => order === plan.order) ?? plan)
+}
 
 export function strikeSequence(outcome: AttackForecast): StrikeStage[] {
   const stages: StrikeStage[] = [{ kind: 'hit', effects: outcome.effects.filter(({ cause }) => cause === 'hit') }]

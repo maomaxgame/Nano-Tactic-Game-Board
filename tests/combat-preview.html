@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Combat preview browser checks</title>
+  <style>
+    body { margin: 16px; font: 15px system-ui; background: #edf2eb; color: #17251d; }
+    iframe { display: block; width: 1200px; max-width: 100%; height: 850px; border: 2px solid #61745d; }
+    li { margin-block: 5px; }
+    [data-state='failed'] { color: #a41c19; }
+  </style>
+  <h1>Combat preview browser checks</h1>
+  <p id="status" role="status" data-state="running">Running against the real app…</p>
+  <ol id="results"></ol>
+  <iframe title="Real tactical game" src="/"></iframe>
+  <script type="module">
+    const frame = document.querySelector('iframe')
+    const status = document.querySelector('#status')
+    const results = document.querySelector('#results')
+    const doc = () => frame.contentDocument
+    const get = (selector) => doc().querySelector(selector)
+    const tile = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+    const warnings = () => doc().querySelectorAll('.warning-connection')
+    const stage = () => get('#map-table')?.dataset.stage
+    const busy = () => get('#map-table')?.getAttribute('aria-busy') === 'true'
+    function assert(condition, message) {
+      if (!condition) throw new Error(message)
+    }
+    function passed(message) {
+      const item = document.createElement('li')
+      item.textContent = `PASS: ${message}`
+      results.append(item)
+    }
+    function checkCellScale() {
+      const viewport = get('.map-scroll')
+      const originalSize = Math.max(28, Math.min(72, Math.floor(Math.min(viewport.clientWidth / 16, viewport.clientHeight / 14))))
+      const cell = get('.tile').getBoundingClientRect()
+      assert(Math.abs(cell.width - originalSize * 1.5) < 1 && Math.abs(cell.height - originalSize * 1.5) < 1, 'cell width and height must each increase by 50% over the original adaptive sizing')
+    }
+    async function waitFor(condition, message, timeout = 6000) {
+      const deadline = performance.now() + timeout
+      while (!condition()) {
+        if (performance.now() > deadline) throw new Error(`Timeout: ${message}`)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    }
+    async function reset() {
+      get('.settings').open = true
+      get('#restart-match').click()
+      await waitFor(() => !busy() && warnings().length === 3, 'restart ready')
+    }
+    try {
+      await waitFor(() => get('#map-table') && warnings().length === 3, 'initial app ready')
+      assert(!get('.tile--selected'), 'initial threats must not require selection')
+      const reducedMotion = frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (reducedMotion) assert(frame.contentWindow.getComputedStyle(get('.warning-line')).animationName === 'none', 'reduced motion must stop animated threat dashes')
+      passed('All three opening threats appear without hover or selection')
+      checkCellScale()
+      passed('Cell width, height, and board contents are enlarged by 50%')
+
+      tile(3, 2).click()
+      assert(get('.tile--selected') && warnings().length === 3, 'selection must preserve all threats')
+      tile(3, 2).click()
+      assert(!get('.tile--selected') && warnings().length === 3, 'deselection must preserve all threats')
+      passed('Selection and deselection preserve every enemy threat')
+
+      tile(3, 2).click()
+      tile(3, 3).click()
+      assert(busy() && stage() === 'hit', 'adjacent attack must start its hit stage')
+      assert(warnings().length === 3, 'pending threats must stay visible during an adjacent hit')
+      assert(Number(frame.contentWindow.getComputedStyle(get('#intent-paths')).zIndex)
+        > Number(frame.contentWindow.getComputedStyle(get('.tile--effect')).zIndex), 'enemy preview must stay in the foreground above impact and moving sprites')
+      if (reducedMotion) assert(frame.contentWindow.getComputedStyle(tile(3, 3).querySelector('.unit-group')).animationName === 'none', 'reduced motion must stop impact movement while retaining the hit stage')
+      assert(tile(3, 3).querySelector('.intent-origin'), 'pre-push source marker must remain on the attacker during hit')
+      tile(3, 3).click()
+      await waitFor(() => stage() === 'push', 'adjacent push stage')
+      assert(warnings().length === 3 && tile(3, 4).querySelector('.intent-origin'), 'pushing must shift the still-visible source marker')
+      assert(tile(3, 3).querySelector('.intent-target'), 'pushing the attacker must shift its locked target')
+      await waitFor(() => !busy(), 'adjacent action complete')
+      assert(tile(3, 4).querySelector('.tile-health').textContent === '8', 'rapid input must not apply the attack twice')
+      assert(!get('.action-connection') && !get('.effect-badge'), 'completed action must clear transient effects')
+      passed('Adjacent hit and push retain threats, shift endpoints, and reject duplicate input')
+
+      tile(5, 2).click()
+      tile(5, 4).click()
+      await waitFor(() => stage() === 'death', 'water death stage')
+      assert(!get('.warning-connection[data-order="3"]'), 'dead enemy must immediately lose its threat')
+      assert(tile(5, 5).querySelector('.effect-badge')?.textContent === 'SUNK', 'water death must identify the landing cell and outcome')
+      await waitFor(() => !busy(), 'water action complete')
+      assert(!tile(5, 5).querySelector('.unit-group') && warnings().length === 2, 'sunk enemy and its threat must stay removed')
+      passed('Water push shows death at the landing cell and removes the dead threat')
+
+      await reset()
+      tile(3, 2).click()
+      tile(2, 2).click()
+      assert(stage() === 'move' && warnings().length === 3 && get('.action-connection'), 'movement must keep warnings and show its route')
+      await waitFor(() => !busy(), 'movement complete')
+      assert(tile(2, 2).querySelector('.unit-group') && !tile(3, 2).querySelector('.unit-group'), 'movement must finish at its displayed destination')
+      passed('Movement preserves locked cell threats and clears its route afterward')
+
+      await reset()
+      get('#end-turn').click()
+      assert(busy() && warnings().length === 3, 'enemy turn preparation must keep all pending warnings')
+      await waitFor(() => stage() === 'hit', 'first enemy hit')
+      assert(warnings().length === 2 && get('.action-connection'), 'resolved enemy switches to an action while later threats remain')
+      await waitFor(() => !busy() && get('#turn-status').textContent === 'Your turn', 'next player turn')
+      assert(Array.from(doc().querySelectorAll('.intent-target')).some((marker) => marker.querySelectorAll('.intent-token').length > 1), 'shared target must identify each incoming attack')
+      passed('Enemy resolution keeps pending threats and exposes separate shared-target numbers')
+
+      await reset()
+      tile(3, 2).click()
+      tile(3, 3).click()
+      await reset()
+      await new Promise((resolve) => setTimeout(resolve, 1600))
+      assert(!busy() && warnings().length === 3 && tile(3, 3).querySelector('.tile-health').textContent === '12', 'cancelled callbacks must not mutate a restarted game')
+      assert(!get('.effect-badge') && !get('.action-connection'), 'restart must leave no old effects or routes')
+      passed('Restart cancels playback, removes effects, and restores fresh threats')
+
+      frame.style.width = '360px'
+      frame.style.height = '680px'
+      await waitFor(() => frame.contentWindow.matchMedia('(max-width: 620px)').matches, 'small viewport')
+      await new Promise((resolve) => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)))
+      checkCellScale()
+      assert(warnings().length === 3 && !get('.tile--selected'), 'small viewport must retain unselected threats')
+      assert(frame.contentWindow.getComputedStyle(get('#intent-paths')).pointerEvents === 'none', 'threat overlay must not block board interaction')
+      const viewport = get('.map-scroll')
+      viewport.scrollLeft = viewport.scrollWidth
+      viewport.scrollTop = viewport.scrollHeight
+      const lastCell = tile(9, 11).getBoundingClientRect()
+      const viewportBox = viewport.getBoundingClientRect()
+      assert(viewport.scrollLeft > 0 && viewport.scrollTop > 0
+        && lastCell.left >= viewportBox.left && lastCell.right <= viewportBox.right + 1
+        && lastCell.top >= viewportBox.top && lastCell.bottom <= viewportBox.bottom + 1, 'enlarged board must scroll to its final cell on a small viewport')
+      passed('Small viewport preserves always-visible threats and board input')
+      frame.style.width = '1200px'
+      frame.style.height = '850px'
+      status.dataset.state = 'passed'
+      status.textContent = `All ${results.children.length} browser checks passed (${reducedMotion ? 'reduced' : 'normal'} motion)`
+    } catch (error) {
+      status.dataset.state = 'failed'
+      status.textContent = `FAIL: ${error.message}`
+      console.error(error)
+    }
+  </script>
+</html>

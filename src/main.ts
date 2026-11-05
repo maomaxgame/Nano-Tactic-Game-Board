@@ -5,7 +5,7 @@ import { attackPreviewTarget, attackPreviewText, chooseCell, describeStrike, ene
 import { nextCell } from './navigation'
 import { fitTileSize, startPan } from './panning'
 import { selectionPreview } from './selection'
-import { ActionPlayback, intentConnections, strikeSequence, type StrikeStage } from './combat-animation'
+import { ActionPlayback, displayedIntents, intentConnections, strikeSequence, type StrikeStage } from './combat-animation'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -22,7 +22,8 @@ app.innerHTML = `
           <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
           <p class="mission-status" id="mission-status" role="status" aria-live="polite"></p>
           <details class="combat-details" open>
-            <summary>Enemy intentions · numbered resolution order</summary>
+            <summary>Enemy threats · always visible · numbered resolution order</summary>
+            <p class="threat-legend">E1 → #1: attacker → target · dashed amber: enemy threat · solid cyan: current action.</p>
             <ol id="enemy-intents" aria-label="Locked enemy attacks"></ol>
           </details>
           <details class="combat-details">
@@ -107,6 +108,7 @@ let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
 let strikeStage: StrikeStage | null = null
 let viewMap: GameCell[][] | null = null
+let viewPlans: EnemyAttackPreview[] | null = null
 const playback = new ActionPlayback()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -173,10 +175,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null ? `<span class="objective-marker" aria-hidden="true">${isRuin ? 'RUIN' : `${cell.buildingHealth}HP`}</span>` : ''
-  const intention = incoming.length ? `<span class="intent-target" aria-hidden="true">${incoming.map((plan) => {
-    return `${plan.order}${directionSymbol(plan.from, plan.to!)}`
-  }).join(' ')}</span>` : ''
-  const origin = outgoing.length ? `<span class="intent-origin" aria-hidden="true">${outgoing.map((plan) => `E${plan.order}`).join(' ')}</span>` : ''
+  const intention = incoming.length ? `<span class="intent-target" aria-hidden="true">${incoming.map((plan) => `<span class="intent-token">#${plan.order}${directionSymbol(plan.from, plan.to!)}</span>`).join('')}</span>` : ''
+  const origin = outgoing.length ? `<span class="intent-origin" aria-hidden="true">${outgoing.map((plan) => `E${plan.order}${plan.status === 'wait' ? '·' : plan.status === 'off-map' ? '×' : directionSymbol(plan.from, plan.to!)}`).join(' ')}</span>` : ''
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : strikeStage?.kind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}`
   const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
@@ -197,8 +197,8 @@ function renderAttackPreview() {
 function renderConnections(plans: EnemyAttackPreview[]) {
   intentPaths.setAttribute('viewBox', `0 0 ${game.map[0].length * 100} ${game.map.length * 100}`)
   intentPaths.setAttribute('preserveAspectRatio', 'none')
-  const warnings = game.turn === 0 && !playback.busy ? intentConnections(plans) : []
-  const paths = warnings.map((line) => `<g class="warning-connection" data-order="${line.order}"><path class="path-backing" d="${line.path}"/><path class="warning-line" d="${line.path}" marker-end="url(#warning-arrow)"/><g class="path-order" transform="translate(${line.label.x} ${line.label.y})"><circle r="21"/><text dy=".35em">${line.order}</text></g></g>`).join('')
+  const warnings = intentConnections(plans)
+  const paths = warnings.map((line) => `<g class="warning-connection" data-order="${line.order}"><path class="path-backing" d="${line.path}"/><path class="warning-line" d="${line.path}" marker-end="url(#warning-arrow)"/><circle class="warning-source" cx="${line.start.x}" cy="${line.start.y}" r="7"/><g class="path-order" transform="translate(${line.label.x} ${line.label.y})"><circle r="18"/><text dy=".35em">${line.order}</text></g></g>`).join('')
   let actionPath = ''
   if (visual?.kind === 'move' || visual?.kind === 'attack' && strikeStage?.kind === 'push') {
     const movement = visual.kind === 'move' ? visual : { from: visual.outcome.push!.from, path: [visual.outcome.push!.to] }
@@ -224,8 +224,8 @@ function renderMap(focus?: Position) {
   const moves = new Set(preview.moves.map(positionKey))
   const range = new Set(preview.range.map(positionKey))
   const targets = new Set(preview.targets.map(positionKey))
-  const plans = enemyAttackPreviews(game)
-  const rows = displayedMap.map((cells, row) => `<tr>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, playback.busy ? [] : plans)).join('')}</tr>`).join('')
+  const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
+  const rows = displayedMap.map((cells, row) => `<tr>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans)).join('')}</tr>`).join('')
 
   table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${rows}</tbody>`
   table.dataset.stage = strikeStage?.kind ?? visual?.kind ?? 'planning'
@@ -271,6 +271,7 @@ function clearTimers() {
   playback.cancel()
   for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
   viewMap = null
+  viewPlans = null
   strikeStage = null
   visual = null
 }
@@ -284,8 +285,9 @@ function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duratio
   destination?.querySelector('.unit-group')?.animate(frames, { duration, easing: 'cubic-bezier(.25, .1, .25, 1)' })
 }
 
-async function presentAction(effect: NonNullable<typeof visual>, before: GameCell[][], focus?: Position): Promise<boolean> {
+async function presentAction(effect: NonNullable<typeof visual>, before: GameCell[][], beforePlans: EnemyAttackPreview[], focus?: Position): Promise<boolean> {
   viewMap = before
+  viewPlans = beforePlans
   visual = effect
   const currentGame = game
   const steps: { duration: number, show: () => void }[] = []
@@ -325,6 +327,7 @@ async function presentAction(effect: NonNullable<typeof visual>, before: GameCel
   visual = null
   strikeStage = null
   viewMap = null
+  viewPlans = null
   renderMap()
   return true
 }
@@ -499,10 +502,11 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   if (playback.busy || game.turn !== 0 || game.winner !== null) return
   activeCell = position
   const before = structuredClone(game.map)
+  const beforePlans = enemyAttackPreviews(game)
   const result = chooseCell(game, selected, position, attackIntent, deselectEnemy)
   selected = result.selected
   feedback = result.message
-  if (result.effect) void presentAction(result.effect, before, position)
+  if (result.effect) void presentAction(result.effect, before, beforePlans, position)
   else renderMap(position)
 }
 
@@ -540,6 +544,7 @@ async function beginEnemyTurn() {
   const actions = enemyTurnActions(currentGame)
   while (game === currentGame) {
     const before = structuredClone(game.map)
+    const beforePlans = enemyAttackPreviews(game)
     const next = actions.next()
     if (next.done) break
     const action = next.value
@@ -551,7 +556,7 @@ async function beginEnemyTurn() {
       ? `Enemy moved from ${action.from.row + 1},${action.from.column + 1} to ${action.to.row + 1},${action.to.column + 1}.`
       : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    if (!await presentAction(effect, before)) return
+    if (!await presentAction(effect, before, beforePlans)) return
   }
   if (game !== currentGame) return
   feedback = game.winner === null ? 'Enemy intentions ready. Select a unit and plan your response.' : 'Defense resolved.'

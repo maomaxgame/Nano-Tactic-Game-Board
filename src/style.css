@@ -158,25 +158,29 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .combat-details ol { margin: 5px 0; padding-left: 0; list-style: none; }
 .combat-details li + li { margin-top: 5px; }
 .combat-details p { margin: 5px 0; color: #d7dfcc; }
+.combat-details .threat-legend { color: #ffd59b; font-size: 11px; }
 .attack-preview { max-height: min(110px, 24dvh); overflow-y: auto; }
 .attack-preview:focus-visible { outline: 2px solid #d5ed90; outline-offset: -2px; }
 .tile--intent .tile-button { background-color: #e368282b; outline: 2px solid #ffbe69; outline-offset: -3px; }
-.intent-target, .intent-origin { position: absolute; z-index: 9; padding: 1px 2px; color: #27190e; background: #ffc27d; font: 900 10px/1.2 'Courier New', monospace; pointer-events: none; }
-.intent-target { top: 1px; left: 1px; padding: 1px; border: 1px solid #ffdfb6; font-size: 8px; }
-.intent-origin { bottom: 1px; right: 1px; color: #ffe3b7; background: #5d281a; border: 1px solid #ffb76b; }
+.intent-target, .intent-origin { position: absolute; z-index: 9; font: 900 9px/1.2 'Courier New', monospace; pointer-events: none; }
+.intent-target { top: 1px; left: 1px; display: flex; flex-wrap: wrap; gap: 1px; max-width: calc(100% - 16px); }
+.intent-token { padding: 1px; border: 1px solid #ffdfb6; color: #27190e; background: #ffc27d; }
+.intent-origin { bottom: 1px; right: 1px; padding: 1px 2px; color: #ffe3b7; background: #5d281a; border: 1px solid #ffb76b; }
+.tile--intent .target-marker { top: auto; bottom: 2px; }
 .tile--ruin .tile-building, .tile--ruin .tile-building-base { opacity: .25; filter: grayscale(1); }
 .tile--ruin .objective-marker { color: #d5d0be; background: #424439; border-color: #8a8b78; }
 
-.board { position: relative; width: max-content; isolation: isolate; }
-.intent-paths { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.board { position: relative; width: max-content; isolation: isolate; zoom: 1.5; }
+.intent-paths { position: absolute; z-index: 20; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .intent-paths path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .intent-paths marker path { fill: #ffcc86; vector-effect: none; }
 .intent-paths #action-arrow path { fill: #efffff; }
 .path-backing { stroke: #17201a; stroke-width: 7px; }
 .warning-line { stroke: #ffcc86; stroke-width: 3px; stroke-dasharray: 7 9; animation: intent-flow 2400ms linear infinite; }
 .action-line { stroke: #efffff; stroke-width: 4px; }
+.warning-source { fill: #ffcc86; stroke: #17201a; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .path-order circle { fill: #33271a; stroke: #ffcc86; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.path-order text { fill: #fff0ce; font: 900 30px 'Courier New', monospace; text-anchor: middle; }
+.path-order text { fill: #fff0ce; font: 900 26px 'Courier New', monospace; text-anchor: middle; }
 @keyframes intent-flow { to { stroke-dashoffset: -32; } }
 .tile--attacker { z-index: 10; }
 .tile--attacker .unit-group { animation: attack-reaction 400ms ease-out; }
