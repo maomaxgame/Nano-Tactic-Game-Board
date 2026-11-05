@@ -36,5 +36,12 @@ if (query.get('audio') === 'blocked') {
   }
 }
 await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}&run=${Date.now()}`)
+if (query.get('fixture') === 'ranged') {
+  const cell = (row, column) => document.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const preview = query.get('preview')
+  if (preview === 'player' || preview === 'interception') cell(preview === 'player' ? 5 : 2, 1).click()
+  const target = { player: [5, 4], enemy: [1, 7], interception: [2, 4] }[preview]
+  if (target) cell(...target).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+}
 </script>
 </html>

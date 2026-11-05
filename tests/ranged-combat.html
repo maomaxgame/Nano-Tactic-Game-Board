@@ -44,6 +44,7 @@ try {
   const hover = (row, column) => cell(row, column).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
   const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
+  if (new URLSearchParams(location.search).has('reduced')) check(win.matchMedia('(prefers-reduced-motion: reduce)').matches, 'reduced-motion emulation must be enabled')
   check(!get('.warning-connection') && !get('.warning-source'), 'idle arrows and dotted halos must be absent')
   const markerCount = all('.readiness-marker').length
   check(markerCount > 0, 'ready enemies need discreet markers without hover')
@@ -51,6 +52,9 @@ try {
   hover(1, 7)
   check(all('.warning-connection').length === 1 && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover must show only its curved arrow')
   check(all('[data-blast]').length === 5, 'enemy grenade hover must show its five-cell cross')
+  check(cell(0, 9).querySelector('.preview-badge')?.textContent.includes('ALLY −1'), 'enemy blast must label allied splash damage')
+  check(cell(1, 10).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'enemy blast must label its own friendly fire')
+  check(cell(1, 9).querySelector('.preview-badge')?.textContent.includes('⌂ −2'), 'enemy blast must label building damage')
   const line = get('.warning-line'), group = get('.warning-connection')
   await paint()
   const animation = line.getAnimations()[0]
@@ -88,7 +92,19 @@ try {
   cell(5, 4).querySelector('.tile-unit').dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(get('.player-connection') === playerGroup && get('.player-line') === playerArrow, 'player trajectory must retain its single reveal while target stays hovered')
   check(cell(5, 3).parentElement.dataset.blast === 'player' && cell(4, 4).parentElement.dataset.blast === 'player', 'allies and stacked building must be visibly at risk')
-  check(cell(4, 4).querySelector('.preview-badge').textContent.includes('BUILDING'), 'stacked building damage must be readable')
+  check(cell(4, 4).querySelector('.preview-badge').textContent.includes('⌂'), 'stacked building damage must be readable')
+  const sharedBadge = cell(4, 4).querySelector('.preview-badge')
+  check(cell(4, 4).querySelectorAll('.preview-badge').length === 1 && sharedBadge.textContent.includes('#') && sharedBadge.textContent.includes('VOUS'), 'overlapping enemy and player forecasts must share one badge with distinct sources')
+  check(cell(5, 4).querySelector('.preview-badge')?.textContent.includes('ENEMY −2') && cell(5, 3).querySelector('.preview-badge')?.textContent.includes('ALLY −1') && cell(5, 5).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'player blast must label every affected allied and enemy unit')
+  const labelBounds = [3, 4, 5].map((column) => cell(5, column).querySelector('.preview-badge').getBoundingClientRect())
+  check(labelBounds[0].right <= labelBounds[1].left && labelBounds[1].right <= labelBounds[2].left, `adjacent damage labels must not overlap: ${labelBounds.map(({ left, right, width }) => [left, right, width].join(',')).join(' / ')}; tile=${cell(5, 4).getBoundingClientRect().width}`)
+  const victim = win.fixtureGame.map[5][4].unit, health = victim.health
+  victim.health = 1
+  hover(5, 4)
+  const lethal = cell(5, 4).querySelector('.preview-badge').getBoundingClientRect()
+  check(lethal.left >= cell(5, 3).querySelector('.preview-badge').getBoundingClientRect().right && lethal.right <= cell(5, 5).querySelector('.preview-badge').getBoundingClientRect().left, 'lethal damage labels must remain readable beside adjacent victims')
+  victim.health = health
+  hover(5, 4)
   check(!cell(4, 5).parentElement.dataset.blast, 'diagonal cells must not belong to explosion')
   check(JSON.stringify(win.fixtureGame) === selectedState && win.fixtureSounds.length === selectedSounds, 'target preview must not consume actions or damage anything')
   hover(4, 5)
@@ -104,7 +120,22 @@ try {
   hover(2, 4)
   check(!get('[data-blast="player"]') && cell(2, 2).querySelector('.preview-badge'), 'direct-fire preview must identify first allied blocker without a blast')
   check(get('.player-line')?.getAttribute('d').includes(' L 218 250') && !get('.player-line').getAttribute('d').includes(' C '), 'blue direct-fire trajectory must stop at first blocker')
+  check(cell(2, 2).parentElement.hasAttribute('data-interception'), 'friendly blocker must be visually warned')
+  check(win.getComputedStyle(get('.player-line')).stroke === 'rgb(255, 228, 155)', 'intercepted direct-shot path must turn yellow')
+  check(!cell(2, 4).querySelector('.preview-badge'), 'unreached enemy must have no player damage badge')
+  const pulse = cell(2, 2).getAnimations().find((animation) => animation.effect.getTiming().iterations === Infinity)
+  check(win.matchMedia('(prefers-reduced-motion: reduce)').matches ? !pulse : pulse, 'ally warning must pulse except with reduced motion')
+  hover(0, 0)
+  check(!get('[data-interception]') && !get('.player-layer--intercepted'), 'changing aim must clear the yellow warning')
+  const ally = win.fixtureGame.map[2][2].unit
+  win.fixtureGame.map[2][2].unit = null
+  hover(2, 3)
+  check(!get('[data-interception]') && win.getComputedStyle(get('.player-line')).stroke === 'rgb(102, 186, 255)', 'clear direct shot must retain a blue path without a friendly-fire warning')
+  check(cell(2, 3).querySelector('.preview-badge')?.textContent.includes('−3 HP'), 'clear direct shot must label its actual enemy target')
+  win.fixtureGame.map[2][2].unit = ally
+  hover(2, 4)
   cell(2, 4).click()
+  check(!get('[data-interception]'), 'committing the shot must clear preview warnings')
   await until(ready, 'direct shot finished')
   check(win.fixtureGame.map[2][2].unit.health === 9 && win.fixtureGame.map[2][3].unit.health === 12 && win.fixtureGame.map[2][4].unit.health === 12, 'direct shot must hit only first unit')
   check(win.fixtureSounds.filter(({ cue }) => cue === 'shot').length === 1 && win.fixtureSounds.filter(({ cue }) => cue === 'shot-impact').length === 1, 'direct shot must retain single synchronized sounds')
@@ -173,6 +204,22 @@ try {
   }
   cell(5, 1).click()
   hover(5, 4)
+  frame.style.width = '320px'; frame.style.height = '600px'
+  await paint()
+  const scroll = get('.map-scroll'), fitted = parseFloat(scroll.style.getPropertyValue('--tile-size'))
+  const bounds = scroll.getBoundingClientRect()
+  for (let step = 0; step < 5; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
+  await until(() => parseFloat(scroll.style.getPropertyValue('--tile-size')) === fitted / 2, 'minimum zoom settled')
+  hover(5, 4)
+  const smallLabels = all('.preview-badge').map((badge) => badge.getBoundingClientRect())
+  check(all('.preview-badge').filter((badge) => !badge.hidden).length === 4, 'all four affected cells must retain visible labels at minimum zoom')
+  check(parseFloat(scroll.style.getPropertyValue('--tile-size')) === 14, 'narrow viewport must exercise the supported 14px minimum cells')
+  check(all('.preview-badge').every((badge) => parseFloat(win.getComputedStyle(badge).fontSize) >= 8), 'small-zoom labels must retain readable text size')
+  for (const [index, label] of smallLabels.entries()) check(smallLabels.slice(0, index).every((other) => label.right <= other.left || label.left >= other.right || label.bottom <= other.top || label.top >= other.bottom), 'minimum-zoom neighboring and stacked/shared labels must not overlap')
+  const hud = all('.mission-panel, .game-controls, .enemy-order').map((panel) => panel.getBoundingClientRect())
+  check(smallLabels.every((label) => hud.every((panel) => label.right <= panel.left || label.left >= panel.right || label.bottom <= panel.top || label.top >= panel.bottom)), 'damage values must remain clear of mission and control panels')
+  check(get('.preview-tether'), 'displaced labels must remain visually attached to their units')
+  report('Minimum zoom retains readable, separate damage values and unit connectors')
   check(win.fixtureErrors.length === 0, win.fixtureErrors.join('; '))
   status.textContent = `${count} ranged combat checks passed${win.matchMedia('(prefers-reduced-motion: reduce)').matches ? ' (reduced motion)' : ''}`
   document.body.dataset.state = 'passed'

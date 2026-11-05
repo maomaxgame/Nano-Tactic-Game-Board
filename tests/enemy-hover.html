@@ -45,6 +45,11 @@ try {
   const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
   function nearCell(row, column, phase = 'navigation') {
     const badge = get('#hover-preview'), source = cell(row, column).getBoundingClientRect()
+    if (get('#building-preview').hidden) {
+      check(badge.hidden, `${phase}: attack and status summaries must not create a floating panel`)
+      check(preview().getBoundingClientRect().width <= 1 && get('#attack-preview').getBoundingClientRect().width <= 1, 'attack descriptions must remain screen-reader only')
+      return
+    }
     check(badge && !badge.hidden, `${phase}: compact hover badge must be visible at ${row},${column}; focused=${doc.activeElement?.dataset.row},${doc.activeElement?.dataset.column}; enemyHidden=${preview().hidden}; source=${source.left},${source.top},${source.right},${source.bottom}`)
     const rect = badge.getBoundingClientRect()
     check(rect.left >= 7 && rect.top >= 7 && rect.right <= win.innerWidth - 7 && rect.bottom <= win.innerHeight - 7, 'compact badge must remain inside viewport edges')
@@ -55,7 +60,8 @@ try {
   check(preview().hidden, 'initial state has no enemy preview')
   const before = JSON.stringify(win.fixtureGame)
   hover(2, 1)
-  check(get('#hover-preview') && !get('.context-feedback .attack-preview'), 'attack forecasts must move from the bottom-left HUD to a compact hover badge')
+  check(!get('#hover-preview').contains(preview()) && preview().getBoundingClientRect().width <= 1, 'enemy forecast must remain accessible without a visible floating panel')
+  check(cell(2, 2).querySelector('.preview-badge')?.textContent.includes('−4 HP'), 'enemy damage must appear above the actual affected unit')
   check(preview().querySelector('.preview-value')?.textContent === 'Close combat −4 PV ↦', 'visible enemy badge must name the target and show its damage instead of saying Ennemi')
   const details = preview().querySelector('.sr-only')
   check(details?.textContent.includes('HP 12 → 8') && details.getBoundingClientRect().width <= 1, 'full descriptions must remain accessible without contributing visible paragraphs')
@@ -154,7 +160,7 @@ try {
   cell(4, 2).click(); cell(2, 1).focus()
   check(!preview().hidden && !get('#attack-preview').hidden, 'narrow viewport must support both previews')
   const panel = preview().getBoundingClientRect()
-  check(panel.width <= win.innerWidth && panel.left >= 0 && panel.right <= win.innerWidth, 'enemy preview must fit the viewport')
+  check(panel.width <= 1 && panel.height <= 1, 'enemy descriptions must remain visually hidden in narrow viewports')
   check(panel.height <= 36 && panel.width <= 220, 'enemy forecast must remain one small row without a visible paragraph')
   nearCell(2, 1)
   report('Compact mouse and keyboard badges preserve accessible details without bottom-left or native tooltips')
@@ -202,6 +208,11 @@ try {
   scrollMap.scrollTop = scrollMap.scrollHeight
   await paint()
   check(get('#hover-preview').hidden, 'scrolling source completely offscreen must hide its badge')
+  const visible = scrollMap.getBoundingClientRect()
+  check([...doc.querySelectorAll('.preview-badge')].every((badge) => {
+    const anchor = badge.parentElement.getBoundingClientRect()
+    return badge.hidden || anchor.right > visible.left && anchor.left < visible.right && anchor.bottom > visible.top && anchor.top < visible.bottom
+  }), 'offscreen units must not leave overflowing damage labels in the viewport')
   cell(2, 1).scrollIntoView({ block: 'center', inline: 'center' })
   await paint(); nearCell(2, 1, 'restore scroll')
   frame.style.width = '420px'
@@ -209,6 +220,14 @@ try {
   cell(2, 1).scrollIntoView({ block: 'center', inline: 'center' })
   await paint(); nearCell(2, 1, 'resize')
   report('Badge placement survives all four corners, zoom, scrolling and resize without covering the source')
+  reset()
+  const sequence = win.fixtureGame, shooter = sequence.map[3][2].unit
+  sequence.map[3][2].unit = null
+  sequence.map[1][3].unit = shooter
+  sequence.enemyIntents = [sequence.enemyIntents[0], { attacker: shooter, offset: { row: 1, column: 0 }, order: 2, resolved: false }]
+  cell(0, 0).click(); hover(1, 3)
+  check(cell(2, 2).querySelector('.preview-badge')?.textContent.includes('−3 HP') && !cell(2, 3).querySelector('.preview-badge'), 'later shot after a planned push must label the current ally, not its empty future cell')
+  report('Sequential enemy damage follows the current victim before earlier planned pushes')
   reset()
   frame.style.width = '360px'
   await paint()

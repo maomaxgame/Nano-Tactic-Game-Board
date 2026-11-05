@@ -1,4 +1,4 @@
-import { createGame, endTurn } from './game.js'
+import { createGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
 import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
@@ -538,7 +538,7 @@ test('grenade player preview exposes the cross and all allied and building damag
   const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 3 })!
   assert(preview.outcome.blast?.length === 4, 'board edge must clip actual preview area')
   const collateral = preview.marks.find(({ position }) => position.column === 2)
-  assert(collateral !== undefined && collateral.text.includes('ALLY') && collateral.text.includes('BUILDING'), 'preview must reveal both allied and building damage on a stacked cell')
+  assert(collateral !== undefined && collateral.text.includes('ALLY') && collateral.text.includes('⌂'), 'preview must reveal both allied and building damage on a stacked cell')
   assert(preview.text.includes('4 damage total') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'grenade text must sum center and weaker adjacent hits without a separate direct hit')
   assert(JSON.stringify(game) === before, 'preview must not consume actions or apply damage')
   assert(interactionExports.attackPreview(game, null, { row: 0, column: 3 }) === null, 'no selected launcher means no player blast forecast')
@@ -549,4 +549,60 @@ test('enemy grenade text sums all blast victims without inventing direct damage'
   game.map[1][1].unit!.unitID = 2
   const preview = interactionExports.enemyHoverPreview(game, { row: 1, column: 1 })!
   assert(preview.text.includes('3 damage total') && preview.text.includes('2 center damage') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'enemy forecast must count full target damage and weaker nearby launcher damage')
+})
+
+test('board damage labels include the full health loss when a hit pushes a unit into water', () => {
+  const game = match(1)
+  game.map[0][0].unit!.unitID = 0
+  game.map[0][2].groundTypeID = 1
+  const before = JSON.stringify(game)
+  const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+  assert(preview.marks[0].text.includes('−12 HP'), 'unit label must include the hit and remaining health lost to drowning')
+  assert(preview.marks.some(({ position, text }) => position.column === 2 && text === 'SINK'), 'water destination must retain its displacement cue')
+  assert(JSON.stringify(game) === before, 'complete damage labels must not apply forecast damage')
+})
+
+test('enemy attack marks show all actual blast victims including stacked units and buildings', () => {
+  const marks = (interactionExports as unknown as { attackPreviewMarks?: (outcome: import('./game.js').AttackForecast, target: Position) => Preview['marks'] }).attackPreviewMarks
+  assert(typeof marks === 'function', 'enemy and player previews need the shared forecast mark presentation')
+  const game = enemyHoverMatch()
+  game.map[1][1].unit!.unitID = 2
+  game.map[1][2].buildingID = 1
+  game.map[1][2].buildingHealth = 4
+  const before = JSON.stringify(game)
+  const plans = importGamePreviews(game)
+  const preview = plans[0]
+  const labels = marks(preview.outcome!, preview.to!)
+  assert(labels.length === 2, 'only occupied damaged cells need labels')
+  assert(labels.find(({ position }) => position.column === 1)?.text === 'ENEMY −1', 'grenade launcher must display its own splash damage')
+  assert(labels.find(({ position }) => position.column === 2)?.text === 'ALLY −2\n⌂ −2', 'stacked player and building must show separate exact damage values')
+  assert(JSON.stringify(game) === before, 'enemy damage presentation must not mutate the match')
+})
+
+test('interception warning model identifies only an allied unit before the intended direct-shot target', () => {
+  const game = match(3), selected = { row: 0, column: 0 }, target = { row: 0, column: 3 }
+  const intercept = () => (interactionExports.attackPreview(game, selected, target) as ReturnType<typeof interactionExports.attackPreview> & { interception?: Position | null })?.interception
+  game.map[0][1].unit = { unitID: 0, teamID: 0, health: 5, moved: false, attacked: false }
+  assert(intercept()?.column === 1, 'friendly blocker must be returned as the warning location')
+  game.map[0][1].unit = null
+  assert(intercept() === null, 'clear shot must have no warning')
+  game.map[0][1].groundTypeID = 4
+  assert(intercept() === null, 'terrain obstruction must not be described as friendly fire')
+  game.map[0][1].groundTypeID = 2
+  game.map[0][1].buildingID = 1
+  game.map[0][1].buildingHealth = 4
+  assert(intercept() === null, 'building obstruction must not be described as an allied unit')
+})
+
+test('later enemy damage stays anchored to the current unit after an earlier forecast push', () => {
+  const game = enemyHoverMatch()
+  const shooter = { unitID: 1 as const, teamID: 1 as const, health: 10, moved: false, attacked: false }
+  game.map[0][3].unit = shooter
+  game.enemyIntents.push({ attacker: shooter, offset: { row: 1, column: 0 }, order: 2, resolved: false })
+  const before = JSON.stringify(game)
+  const later = importGamePreviews(game)[1]
+  const marks = interactionExports.attackPreviewMarks(later.outcome!, later.to!, later.unitPositions)
+  assert(marks.some(({ position, text }) => position.row === 1 && position.column === 2 && text.includes('−3 HP')), 'later shot must label the ally at its current position before the predicted push')
+  assert(!marks.some(({ position }) => position.row === 1 && position.column === 3), 'currently empty future impact must not receive a damage badge')
+  assert(JSON.stringify(game) === before, 'tracking the current victim must not move or damage real units')
 })

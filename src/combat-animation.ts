@@ -30,6 +30,25 @@ export function intentConnections(plans: EnemyAttackPreview[], hovered?: Positio
 
 export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
 
+type BadgeBounds = { left: number, top: number, right: number, bottom: number }
+
+export function previewBadgePositions(boxes: BadgeBounds[], viewport: BadgeBounds, obstacles: BadgeBounds[] = []) {
+  const placed = [...obstacles]
+  return boxes.map((box) => {
+    const width = box.right - box.left, height = box.bottom - box.top
+    const lefts = [Math.max(viewport.left, Math.min(box.left, viewport.right - width)), viewport.left, ...placed.flatMap((other) => [other.left - width - 2, other.right + 2])]
+      .filter((left) => left >= viewport.left && left + width <= viewport.right)
+    const tops = [box.top, viewport.top, ...placed.flatMap((other) => [other.top - height - 2, other.bottom + 2])]
+      .filter((top) => top >= viewport.top && top + height <= viewport.bottom)
+    const distance = ({ left, top }: { left: number, top: number }) => Math.abs(left - box.left) + Math.abs(top - box.top)
+    const candidates = lefts.flatMap((left) => tops.map((top) => ({ left, top }))).sort((a, b) => distance(a) - distance(b))
+    const { left, top } = candidates.find(({ left, top }) => placed.every((other) => left + width <= other.left || left >= other.right || top + height <= other.top || top >= other.bottom))
+      ?? { left: viewport.left, top: Math.max(viewport.top, ...placed.map((other) => other.bottom + 2)) }
+    placed.push({ left, top, right: left + width, bottom: top + height })
+    return { left, top }
+  })
+}
+
 export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: SoundCue | null, impact: 'projectile' | 'melee' | 'grenade' | null } {
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'reinforcement')) return { cue: 'strike-impact', impact: 'melee' }
   if (unitID === 2 && stage.kind === 'travel') return { cue: 'grenade-launch', impact: null }

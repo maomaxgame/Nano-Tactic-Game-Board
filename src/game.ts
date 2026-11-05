@@ -65,6 +65,8 @@ export type EnemyAttackPreview = {
   to: Position | null
   status: 'attack' | 'miss' | 'off-map' | 'wait'
   outcome: AttackForecast | null
+  // Current unit locations, indexed like outcome.effects, before simulated pushes.
+  unitPositions?: (Position | null)[]
   target: { unitID: UnitID | null, buildingID: Cell['buildingID'] } | null
 }
 export type EnemyAction =
@@ -439,9 +441,18 @@ function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | nu
 export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {
   if (game.winner !== null) return []
   const preview = structuredClone(game)
+  const origins = new Map<GameUnit, Position>()
+  preview.map.forEach((cells, row) => cells.forEach((cell, column) => {
+    if (cell.unit) origins.set(cell.unit, { row, column })
+  }))
   const attacks: EnemyAttackPreview[] = []
   for (const intent of preview.enemyIntents) {
+    const units = preview.map.map((cells) => cells.map(({ unit }) => unit))
     const attack = intentPreview(preview, intent)
+    if (attack?.outcome) attack.unitPositions = attack.outcome.effects.map((effect) => {
+      const position = effect.cause === 'water' ? attack.outcome!.push!.from : effect.position
+      return effect.target === 'unit' ? origins.get(units[position.row][position.column]!) ?? null : null
+    })
     if (attack) attacks.push(attack)
     updateResult(preview)
     if (preview.winner !== null) break

@@ -211,3 +211,29 @@ assert(grenade.path.includes(' C ') && grenade.path !== direct.path, 'grenade pr
 const intercepted = animation.intentConnections([{ ...sample, outcome: { damage: 3, remainingHealth: 9, defeated: false, effects: [], push: null, impact: { row: 1, column: 2 } } }])[0]
 assert(intercepted.to.x === 250, 'straight arrow must end on the real blocker, not the intended target')
 console.log('✓ hover filtering distinguishes straight, intercepted and arcing intentions')
+
+type BadgeBounds = { left: number, top: number, right: number, bottom: number }
+const layoutBadges = (animation as unknown as { previewBadgePositions?: (boxes: BadgeBounds[], viewport: BadgeBounds, obstacles?: BadgeBounds[]) => { left: number, top: number }[] }).previewBadgePositions
+assert(typeof layoutBadges === 'function', 'damage labels need collision-free placement for small tiles')
+const boxes = [
+  { left: 70, top: 80, right: 110, bottom: 96 },
+  { left: 84, top: 80, right: 124, bottom: 96 },
+  { left: 98, top: 80, right: 138, bottom: 96 },
+  { left: 84, top: 66, right: 134, bottom: 121 },
+  { left: 170, top: 120, right: 200, bottom: 136 },
+]
+const originalBoxes = JSON.stringify(boxes)
+const positions = layoutBadges(boxes, { left: 0, top: 0, right: 200, bottom: 200 })
+const placed = boxes.map((box, index) => ({ left: positions[index].left, top: positions[index].top, right: positions[index].left + box.right - box.left, bottom: positions[index].top + box.bottom - box.top }))
+for (const [index, box] of placed.entries()) {
+  assert(box.left >= 0 && box.right <= 200 && box.top >= 0 && box.bottom <= 200, 'visible labels must stay within the viewport')
+  assert(placed.slice(0, index).every((other) => box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom), '14px-separated victims and tall shared labels must remain distinct')
+}
+assert(positions[4].left === 170 && positions[4].top === 120, 'unobstructed labels must keep their original anchor')
+assert(JSON.stringify(boxes) === originalBoxes, 'placement must not mutate input geometry')
+console.log('✓ small-tile and shared damage labels retain readable size without overlap')
+const packed = layoutBadges(Array.from({ length: 3 }, () => ({ left: 100, top: 150, right: 160, bottom: 250 })), { left: 0, top: 0, right: 300, bottom: 300 })
+assert(packed.every(({ left, top }) => left >= 0 && left + 60 <= 300 && top >= 0 && top + 100 <= 300), 'tall shared badges must use horizontal room instead of leaving the viewport')
+assert(packed.some(({ left }) => left !== 100), 'packed labels need horizontal displacement when vertical room is exhausted')
+const belowHud = layoutBadges([{ left: 10, top: 10, right: 50, bottom: 26 }], { left: 0, top: 0, right: 200, bottom: 200 }, [{ left: 0, top: 0, right: 200, bottom: 50 }])
+assert(belowHud[0].top >= 50, 'damage labels must avoid the mission and controls overlay')

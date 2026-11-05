@@ -1,10 +1,10 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
 import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
-import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
+import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -31,9 +31,9 @@ app.innerHTML = `
       </details>
     </div>
     <nav class="enemy-order" aria-label="Ordre de jeu des ennemis" hidden><ol id="enemy-order"></ol></nav>
+    <p class="attack-preview sr-only" id="attack-preview" tabindex="0" role="status" aria-live="polite" hidden><span class="preview-value" aria-hidden="true"></span><span class="sr-only"></span></p>
+    <p class="attack-preview enemy-attack-preview sr-only" id="enemy-attack-preview" tabindex="0" role="status" aria-live="polite" hidden><span class="preview-value" aria-hidden="true"></span><span class="sr-only"></span></p>
     <div class="hover-preview" id="hover-preview" hidden>
-      <p class="attack-preview" id="attack-preview" tabindex="0" role="status" aria-live="polite" hidden><span class="preview-value" aria-hidden="true"></span><span class="sr-only"></span></p>
-      <p class="attack-preview enemy-attack-preview" id="enemy-attack-preview" tabindex="0" role="status" aria-live="polite" hidden><span class="preview-value" aria-hidden="true"></span><span class="sr-only"></span></p>
       <p class="attack-preview building-preview" id="building-preview" tabindex="0" role="status" aria-live="polite" hidden><span class="preview-value" aria-hidden="true"></span><span class="sr-only"></span></p>
     </div>
     <div class="context-feedback">
@@ -84,6 +84,9 @@ playerLayer.id = 'player-layer'
 warningLayer.after(playerLayer)
 intentPaths.querySelector('defs')!.insertAdjacentHTML('beforeend', '<marker id="player-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#19354c" stroke-width="2"/></marker>')
 const actionLayer = intentPaths.querySelector<SVGGElement>('#action-layer')!
+const badgeLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+badgeLayer.id = 'badge-layer'
+actionLayer.after(badgeLayer)
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
@@ -261,9 +264,38 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${building}${unit}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</button></td>`
 }
 
+function positionDamagePreviews() {
+  badgeLayer.replaceChildren()
+  const viewport = mapScroll.getBoundingClientRect()
+  const badges = Array.from(table.querySelectorAll<HTMLElement>('.preview-badge')).filter((badge) => {
+    badge.style.translate = 'none'
+    const cell = badge.parentElement!.getBoundingClientRect()
+    badge.hidden = cell.right <= viewport.left || cell.left >= viewport.right || cell.bottom <= viewport.top || cell.top >= viewport.bottom
+    return !badge.hidden
+  })
+  const boxes = badges.map((badge) => badge.getBoundingClientRect())
+  const obstacles = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .game-controls, .enemy-order:not([hidden])'), (panel) => panel.getBoundingClientRect())
+  const positions = previewBadgePositions(boxes, { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, obstacles)
+  const boardBounds = board.getBoundingClientRect()
+  const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * game.map[0].length * 100} ${(y - boardBounds.top) / boardBounds.height * game.map.length * 100}`
+  badges.forEach((badge, index) => {
+    const box = boxes[index], position = positions[index]
+    const dx = position.left - box.left, dy = position.top - box.top
+    badge.style.translate = `${dx}px ${dy}px`
+    if (!dx && !dy) return
+    const cell = badge.parentElement!.getBoundingClientRect()
+    const edge = position.top >= cell.bottom ? position.top : position.top + box.height
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('class', 'preview-tether')
+    path.setAttribute('d', `M ${point(position.left + box.width / 2, edge)} L ${point(cell.left + cell.width / 2, cell.top + cell.height / 2)}`)
+    badgeLayer.append(path)
+  })
+}
+
 function positionAttackPreview() {
+  positionDamagePreviews()
   const source = previewedTarget && table.querySelector<HTMLElement>(`[data-row="${previewedTarget.row}"][data-column="${previewedTarget.column}"]`)
-  hoverPreview.hidden = !source || previewPanels.every((panel) => panel.hidden)
+  hoverPreview.hidden = !source || buildingPreview.hidden
   if (!source || hoverPreview.hidden) return
   hoverPreview.style.width = ''
   const cell = source.getBoundingClientRect()
@@ -304,10 +336,12 @@ function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
   previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, previewPanels.some((panel) => document.activeElement === panel))
   const suppressed = playback.busy || game.turn !== 0 || game.winner !== null || mapScroll.classList.contains('map-scroll--dragging')
-  const enemyBlast = renderWarningConnections(suppressed ? null : previewedTarget)
+  const enemyPlans = renderWarningConnections(suppressed ? null : previewedTarget)
+  const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
   const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
     ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }]) : [], 'player')
+  playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
   const buildingText = buildingHealth === null ? '' : `Building at ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · HP ${buildingHealth}/${BUILDING_HEALTH}`
@@ -320,10 +354,14 @@ function renderAttackPreview() {
     panel.querySelector<HTMLElement>('.sr-only')!.textContent = text
     panel.hidden = text === ''
   }
-  positionAttackPreview()
   for (const badge of table.querySelectorAll('.preview-badge')) badge.remove()
   for (const tile of table.querySelectorAll<HTMLElement>('[data-preview]')) delete tile.dataset.preview
   for (const tile of table.querySelectorAll<HTMLElement>('[data-blast]')) delete tile.dataset.blast
+  for (const tile of table.querySelectorAll<HTMLElement>('[data-interception]')) delete tile.dataset.interception
+  if (preview?.interception) {
+    const { row, column } = preview.interception
+    table.querySelector<HTMLElement>(`[data-row="${row}"][data-column="${column}"]`)!.parentElement!.dataset.interception = ''
+  }
   for (const [area, kind] of [[enemyBlast, 'enemy'], [preview?.outcome.blast ?? [], 'player']] as const) {
     for (const position of area) {
       const tile = table.querySelector<HTMLElement>(`[data-row="${position.row}"][data-column="${position.column}"]`)?.parentElement
@@ -332,16 +370,30 @@ function renderAttackPreview() {
   }
   const layer = intentPaths.querySelector<SVGGElement>('#preview-layer')!
   layer.replaceChildren()
-  if (!preview) return
-  for (const mark of preview.marks) {
+  const marks = [
+    ...enemyPlans.flatMap((plan) => plan.status === 'attack' && plan.outcome && plan.to
+      ? attackPreviewMarks(plan.outcome, plan.to, plan.unitPositions).map((mark) => ({ ...mark, source: `#${plan.order}` })) : []),
+    ...(preview?.marks ?? []).map((mark) => ({ ...mark, source: 'VOUS' })),
+  ]
+  const cellMarks = new Map<string, typeof marks>()
+  for (const mark of marks) {
+    const key = positionKey(mark.position)
+    const group = cellMarks.get(key) ?? []
+    group.push(mark)
+    cellMarks.set(key, group)
+  }
+  for (const group of cellMarks.values()) {
+    const mark = group.at(-1)!
     const button = table.querySelector<HTMLButtonElement>(`[data-row="${mark.position.row}"][data-column="${mark.position.column}"]`)!
     button.parentElement!.dataset.preview = mark.kind
     const badge = document.createElement('span')
-    badge.className = 'preview-badge'
+    badge.className = `preview-badge preview-badge--${mark.source === 'VOUS' ? 'player' : 'enemy'}`
     badge.setAttribute('aria-hidden', 'true')
-    badge.textContent = mark.text
+    badge.textContent = group.map((mark) => `${group.length > 1 ? `${mark.source}\n` : ''}${mark.text}`).join('\n')
     button.append(badge)
   }
+  positionAttackPreview()
+  if (!preview) return
   const push = preview.outcome.push
   if (push) {
     const x = push.from.column * 100 + 50, y = push.from.row * 100 + 50
@@ -352,13 +404,13 @@ function renderAttackPreview() {
   }
 }
 
-function renderWarningConnections(hovered: Position | null): Position[] {
+function renderWarningConnections(hovered: Position | null): EnemyAttackPreview[] {
   const sourceOrder = hovered && enemyTurnOrder(game).find(({ position }) => positionKey(position) === positionKey(hovered))?.order
   const matching = hovered ? connectionPlans.filter((plan) => plan.order === sourceOrder
     || [plan.from, plan.to].some((position) => position && positionKey(position) === positionKey(hovered))) : []
   const warnings = intentConnections(matching)
   renderTargetConnections(warningLayer, warnings, 'warning')
-  return warnings.flatMap(({ blast }) => blast)
+  return matching
 }
 
 function renderTargetConnections(layer: SVGGElement, lines: ReturnType<typeof intentConnections>, kind: 'warning' | 'player') {

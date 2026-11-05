@@ -197,9 +197,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile[data-preview='destination'] .tile-button { outline: 3px dashed #82fff0; outline-offset: -7px; }
 .tile[data-preview='blocked'] .tile-button, .tile[data-preview='collateral'] .tile-button { box-shadow: inset 0 0 0 3px #ffe49b, inset 0 0 0 5px #332b20; }
 .tile[data-preview='death'] .tile-button { box-shadow: inset 0 0 0 3px #ffb6a0, inset 0 0 0 5px #45231f; }
-.preview-badge { position: absolute; z-index: 22; top: 1%; left: 50%; width: max-content; padding: 2px 4px; border: 1px solid #82fff0; border-radius: 2px; color: #e5fffa; background: #102f30ed; font: 900 clamp(8px, calc(var(--tile-size) * .17), 12px)/1.15 'Courier New', monospace; white-space: pre-line; transform: translateX(-50%); pointer-events: none; }
+.preview-badge { position: absolute; z-index: 22; top: 1%; left: 50%; width: max-content; padding: 2px; border: 1px solid #82fff0; border-radius: 2px; color: #e5fffa; background: #102f30ed; font: 900 clamp(8px, calc(var(--tile-size) * .17), 12px)/1.15 'Courier New', monospace; white-space: pre-line; transform: translateX(-50%); pointer-events: none; }
 .tile[data-preview='blocked'] .preview-badge, .tile[data-preview='collateral'] .preview-badge { border-color: #ffe49b; color: #fff0c6; background: #392d16ed; }
 .tile[data-preview='death'] .preview-badge { border-color: #ffb6a0; color: #ffe5db; background: #47231fed; }
+.tile[data-preview] .preview-badge--enemy { border-color: #f69b83; color: #ffe5db; background: #3d2420ed; }
+.preview-tether { stroke: #fff0c6; stroke-width: 1.5px; filter: drop-shadow(0 1px #10221b); }
+.player-layer--intercepted .player-line { stroke: #ffe49b; animation: interception-path 900ms ease-in-out infinite alternate; }
+.intent-paths:has(.player-layer--intercepted) #player-arrow path { fill: #ffe49b; }
+.tile[data-interception] .tile-button { outline: 3px solid #ffe49b; outline-offset: -4px; box-shadow: inset 0 0 0 3px #ffe49b; animation: interception-pulse 900ms ease-in-out infinite alternate; }
+@keyframes interception-path { from { stroke-width: 2.5px; } to { stroke-width: 4.5px; } }
+@keyframes interception-pulse { from { box-shadow: inset 0 0 0 3px #ffe49b; } to { box-shadow: inset 0 0 0 6px #ffe49b, inset 0 0 18px #ffd35c80; } }
 .action-connection--aim .action-line { stroke-dasharray: 3 7; opacity: .6; }
 .action-connection--travel .action-line { stroke-dasharray: 18 100; animation: attack-flight 280ms linear forwards; }
 @keyframes attack-flight { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -18; } }
@@ -243,6 +250,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 @keyframes water-ring { from { transform: scale(.65); } to { transform: scale(1.15); opacity: .3; } }
 
 @media (prefers-reduced-motion: reduce) {
+  .tile[data-interception] .tile-button, .player-layer--intercepted .player-line { animation: none; }
   .intent-connection .connection-line, .intent-connection .path-backing, .connection-head { animation: none; stroke-dashoffset: 0; }
   .action-connection--travel .action-line { animation: none; stroke-dasharray: none; }
   .map[data-stage='aim'] .tile--attacker .unit-group { animation: none; }

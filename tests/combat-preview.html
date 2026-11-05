@@ -44,7 +44,7 @@ try {
   const key = (target, value) => target.dispatchEvent(new win.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
   const reset = () => get('#restart-match').click()
   const act = async (row, column) => { cell(row, column).click(); await until(ready, 'action complete') }
-  const clean = () => !get('[data-preview], .preview-badge, #preview-layer path')
+  const clean = () => !get('.preview-badge--player, #preview-layer path, [data-interception]')
   const health = (row, column, expected) => cell(row, column).getAttribute('aria-label').includes(expected)
 
   check(doc.querySelectorAll('#map-table .piece-team-0').length === 4 && doc.querySelectorAll('#map-table .piece-team-1').length === 3, 'Pusher must supplement existing armies')
