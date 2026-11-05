@@ -47,7 +47,7 @@ try {
   const clean = () => !get('[data-preview], .preview-badge, #preview-layer path')
   const health = (row, column, expected) => cell(row, column).getAttribute('aria-label').includes(expected)
 
-  check(get('#unit-count').textContent === 'Player 4 / Enemy 3', 'Pusher must supplement existing armies')
+  check(doc.querySelectorAll('.piece-team-0').length === 4 && doc.querySelectorAll('.piece-team-1').length === 3, 'Pusher must supplement existing armies')
   check(cell(6, 4).querySelector('.piece-unit-3') && health(6, 4, '12 of 12'), 'new Pusher needs distinct art and 12 health')
   report('Default match includes a distinct friendly Pusher without removing original pieces')
 
@@ -128,7 +128,7 @@ try {
   frame.style.width = '360px'; frame.style.height = '500px'
   await new Promise(win.requestAnimationFrame)
   cell(6, 4).click(); cell(5, 4).focus()
-  check(!get('#attack-preview').hidden && get('#preview-layer .preview-line'), 'small viewport retains keyboard preview and arrow')
+  check(!get('#attack-preview').hidden && get('#preview-layer .preview-line'), `small viewport retains keyboard preview and arrow (hidden=${get('#attack-preview').hidden}, selected=${cell(6, 4).getAttribute('aria-pressed')}, focus=${doc.activeElement?.getAttribute('aria-label')}, forecast=${text()})`)
   check(win.getComputedStyle(get('#intent-paths')).pointerEvents === 'none', 'overlay must not intercept board input')
   frame.style.width = '100%'; frame.style.height = '720px'
   report('Selection, deselection, enemy turn, restart and narrow viewport keep preview lifecycle correct')

@@ -75,7 +75,9 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   if (!isValidDimensions(rows, columns)) throw new RangeError('Invalid map dimensions')
 
   const deploymentWidth = Math.ceil(columns / 4)
-  const enemyCount = 2 + Math.floor(random() * 4)
+  const baseEnemyCount = 2 + Math.floor(random() * 4)
+  const survival = random() < .5
+  const enemyCount = baseEnemyCount + (survival ? 0 : 2)
   const positions = Array.from({ length: rows * columns }, (_, index) => ({ row: Math.floor(index / columns), column: index % columns }))
   const map: Cell[][] = Array.from({ length: rows }, () =>
     Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })),
@@ -151,7 +153,7 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
     && map[position.row][position.column].groundTypeID !== 1
     && allies.some((ally) => Math.abs(ally.row - position.row) + Math.abs(ally.column - position.column) <= 3))
   const protectedPositions: typeof positions = []
-  for (const buildingID of [1, 1, 2] as const) {
+  for (const buildingID of [1, 1, survival ? 2 : 1] as const) {
     let placed = false
     while (objectives.length) {
       const position = take(objectives)

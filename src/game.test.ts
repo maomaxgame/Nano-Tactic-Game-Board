@@ -20,7 +20,7 @@ function test(name: string, run: () => void) {
 
 function field(rows = 5, columns = 8): Cell[][] {
   const map: Cell[][] = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
-  map[0][columns - 1].buildingID = 1
+  map[0][columns - 1].buildingID = 2
   map[2][1].unit = { unitID: 0, teamID: 0 }
   map[2][2].unit = { unitID: 0, teamID: 1 }
   return map
@@ -341,28 +341,13 @@ test('enemies prioritize buildings and building damage matches locked forecast',
   assert(hp(game, 2, 3) === 0 && game.map[2][1].unit?.health === 12, 'only announced building must receive direct damage')
 })
 
-test('five complete defense rounds win even with no enemies; ending player turn alone never wins', () => {
-  const game = createGame(field())
-  game.map[2][2].unit!.health = 4
-  attack(game, p(2, 1), p(2, 2))
-  for (let round = 1; round <= 5; round++) {
-    assert(game.winner === null && game.playerTurn === round, 'elimination must not end defense early')
-    assert(endTurn(game) && game.winner === null, 'player end-turn must not complete defense round')
-    runEnemyTurn(game)
-  }
-  assert(game.winner === 0 && String(game.resultReason) === 'defense' && game.playerTurn === 5, 'victory must occur after fifth enemy phase')
-  const before = JSON.stringify(game)
-  assert(!endTurn(game) && !moveUnit(game, p(2, 1), p(3, 1)) && !attack(game, p(2, 1), p(2, 2)), 'terminal mission must freeze every command')
-  runEnemyTurn(game)
-  assert(JSON.stringify(game) === before, 'terminal generator must not advance rounds')
-})
-
 test('building destruction on final round defeats before survival can win', () => {
   const map = field()
   map[0][7].buildingID = 0
   map[2][3].buildingID = 1
   const game = createGame(map)
-  game.playerTurn = 5
+  game.playerTurn = game.mission.turnLimit!
+  game.completedRounds = game.playerTurn - 1
   game.map[2][3].buildingHealth = 4
   endTurn(game)
   runEnemyTurn(game)
@@ -384,14 +369,14 @@ test('losing one building is allowed while losing all players defeats immediatel
   assert(loss.winner === 1 && String(loss.resultReason) === 'elimination', 'last player loss must defeat immediately')
 })
 
-test('fortress entry never captures and missing buildings never creates a playable mission', () => {
+test('fortress entry never captures and building-free maps use elimination', () => {
   const map = field()
   map[2][0].buildingID = 2
   const game = createGame(map)
   assert(!moveUnit(game, p(2, 1), p(2, 0)) && game.winner === null, 'live fortress is protected terrain, not capture victory')
   const empty = field()
   empty[0][7].buildingID = 0
-  assert(createGame(empty).winner === 1, 'mission without protected buildings must be explicit defeat')
+  assert(createGame(empty).winner === null, 'building-free elimination must remain playable')
 })
 
 test('enemy preparation routes around terrain and publishes next intentions before player control', () => {
@@ -433,8 +418,8 @@ test('a translated off-map intention cancels rather than retargeting', () => {
   assert(shots.length === 0 && hp(game, 1, 0) === 4, 'cancelled attack must never reacquire the building')
 })
 
-test('the authored battle can be won by water displacement and protecting the western house', () => {
-  const game = createGame(createExampleMap())
+test('authored battle defense can protect western house through opening five rounds', () => {
+  const game = createGame(createExampleMap(), () => .999999)
   assert(moveUnit(game, p(6, 4), p(5, 3)) && attack(game, p(5, 3), p(5, 4)), 'Pusher must flank and push the river-side enemy into water')
   assert(attack(game, p(3, 2), p(3, 3)) && attack(game, p(6, 3), p(3, 4)), 'coordinated pushes must disrupt the melee threat')
   endTurn(game)
@@ -445,7 +430,7 @@ test('the authored battle can be won by water displacement and protecting the we
     assert(endTurn(game), 'ongoing defense must accept end turn')
     runEnemyTurn(game)
   }
-  assert(game.winner === 0 && game.playerTurn === 5 && hp(game, 4, 2) === 2, 'active defense must survive five rounds with the western house standing')
+  assert(game.winner === null && game.playerTurn === 6 && hp(game, 4, 2) === 2, 'active opening must protect western house without early five-round victory')
 })
 
 if (failures) throw new Error(`${failures} game checks failed`)

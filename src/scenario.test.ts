@@ -39,8 +39,9 @@ function checkScenario(map: Cell[][], rows: number, columns: number) {
     assert(cell.unit.teamID === 0 ? column < Math.ceil(columns / 4) : column >= Math.ceil(columns / 4), 'teams must respect the left deployment boundary')
   }
   assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort().join(',') === '0,1,2,3', 'preserve the four existing friendly types')
-  assert(enemy.length >= 2 && enemy.length <= 5, 'enemy count must stay in the inclusive 2–5 range')
-  assert(buildings.length === 3 && map.flat().filter((cell) => cell.buildingID === 2).length === 1, 'retain two houses and one fortress')
+  const survival = map.flat().some((cell) => cell.buildingID === 2)
+  assert(enemy.length >= (survival ? 2 : 4) && enemy.length <= (survival ? 5 : 7), 'initial army must match mission type')
+  assert(buildings.length === 3, 'retain three protected objectives')
   assert(buildings.every((building) => friendly.some((unit) => Math.abs(unit.row - building.row) + Math.abs(unit.column - building.column) <= 3)), 'every protected building must start within three orthogonal steps of the friendly squad')
 
   for (const terrain of [1, 3, 4]) {
@@ -91,7 +92,7 @@ const fixed = JSON.stringify(maps.createExampleMap())
 const minimum = createScenario(10, 12, null, () => 0)
 const maximum = createScenario(10, 12, null, () => .999999)
 assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).length === 2, 'random lower limit must allow exactly two enemies')
-assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).length === 5, 'random upper limit must allow exactly five enemies')
+assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).length === 7, 'elimination upper limit must allow exactly seven enemies')
 assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 0), 'enemy selection must allow repeated close-combat types')
 assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must include repeated Pushers')
 checkScenario(minimum, 10, 12)
@@ -122,7 +123,15 @@ for (const expected of [2, 3, 4, 5]) {
   assert(count === expected, `controlled randomness must generate ${expected} enemies`)
   counts.add(count)
 }
-assert(types.size === 4 && [...counts].sort().join(',') === '2,3,4,5', 'generation must exercise every existing enemy type and every allowed count')
+assert(types.size === 4 && [2, 3, 4, 5].every((count) => counts.has(count)), 'generation must exercise every existing enemy type and survival count')
+for (const survival of [true, false]) for (const baseCount of [2, 3, 4, 5]) {
+  const rolls = [(baseCount - 2) / 4, survival ? 0 : .9]
+  const random = seeded(baseCount)
+  const map = createScenario(10, 12, null, () => rolls.shift() ?? random())
+  assert(map.flat().some((cell) => cell.buildingID === 2) === survival, 'fortress must identify mission type')
+  assert(map.flat().filter((cell) => cell.unit?.teamID === 1).length === baseCount + (survival ? 0 : 2), 'both mission types need their complete initial army')
+  checkScenario(map, 10, 12)
+}
 for (const [rows, columns] of [[11, 13], [20, 24], [100, 100]]) checkScenario(createScenario(rows, columns, null, seeded(rows)), rows, columns)
 for (let seed = 41; seed <= 200; seed++) checkScenario(createScenario(10, 12, null, seeded(seed * 7919)), 10, 12)
 

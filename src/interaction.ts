@@ -1,4 +1,4 @@
-import { attackOutcome, attackForecast, BUILDING_HEALTH, DEFENSE_ROUNDS, movementPath, moveUnit, protectedBuildings, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -9,7 +9,7 @@ type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
 
 export function matchStatus(game: Game): string {
-  if (game.winner === 0) return 'Victory — buildings defended'
+  if (game.winner === 0) return game.resultReason === 'elimination' ? 'Victory — all enemies eliminated' : 'Victory — buildings defended'
   if (game.winner === 1) return game.resultReason === 'buildings' ? 'Defeat — all buildings destroyed' : 'Defeat — all friendly units lost'
   return game.turn === 0 ? 'Your turn' : 'Enemy turn'
 }
@@ -46,10 +46,32 @@ export function enemyIntentText(preview: EnemyAttackPreview): string {
 }
 
 export function missionText(game: Game): string {
-  const buildings = protectedBuildings(game)
-  const health = buildings.map(({ position, health }) => `${coordinates(position)}: ${health}/${BUILDING_HEALTH} HP`).join(' · ')
-  const remaining = Math.max(0, DEFENSE_ROUNDS - game.completedRounds)
-  return `Defend at least 1 building · Round ${game.playerTurn}/${DEFENSE_ROUNDS} · ${remaining} round${remaining === 1 ? '' : 's'} remaining · ${buildings.length} building${buildings.length === 1 ? '' : 's'} standing${health ? ` (${health})` : ''}`
+  return game.mission.kind === 'elimination'
+    ? `Élimination — Sans limite de tours · Tour ${game.playerTurn}`
+    : `Survie — Tour ${game.playerTurn} / ${game.mission.turnLimit}`
+}
+
+export function missionObjective(game: Game): string {
+  const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour'
+  return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
+}
+
+export function missionCountdowns(game: Game) {
+  const { mission } = game
+  if (mission.turnLimit === null || game.winner !== null) return null
+  const remaining = Math.max(0, mission.turnLimit - game.completedRounds)
+  const untilWave = mission.nextWaveTurn === null ? null : mission.nextWaveTurn - game.playerTurn
+  const count = mission.spawns.length
+  const imminent = untilWave === 1 && count > 0
+  return {
+    end: `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
+    wave: untilWave === null ? 'Aucune autre vague prévue' : untilWave === 1
+      ? (count ? 'Prochaine vague : au prochain tour' : 'Prochaine vague : aucune case disponible')
+      : `Prochaine vague : dans ${untilWave} tours`,
+    announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} HP.` : '',
+    imminent,
+    ending: remaining <= 3,
+  }
 }
 
 export function attackPreview(game: Game, selected: Position | null, target: Position | null) {

@@ -1,10 +1,9 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
-import { BUILDING_HEALTH, COLLISION_DAMAGE, createGame, DEFENSE_ROUNDS, endTurn, enemyAttackPreviews, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, describeStrike, enemyIntentText, liveFeedback, matchStatus, missionText, type CombatEffect } from './interaction'
+import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, describeStrike, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
-import { selectionPreview } from './selection'
 import { ActionPlayback, displayedIntents, intentConnections, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
 
@@ -12,50 +11,36 @@ const app = document.querySelector<HTMLDivElement>('#app')!
 
 app.innerHTML = `
   <div class="app-shell">
-    <header class="hud">
-      <div class="selection-portrait" id="selection-portrait" role="img" aria-label="No selection" data-team="neutral">
-        <span class="portrait-placeholder" aria-hidden="true">✛</span>
-        <span id="selection-image" aria-hidden="true"></span>
-        <span class="portrait-caption" aria-hidden="true">SELECTION</span>
+    <section class="mission-panel" aria-label="Mission" lang="fr">
+      <p class="mission-status" id="mission-status"></p>
+      <p class="mission-objective" id="mission-objective"></p>
+      <div class="mission-countdowns" id="mission-countdowns" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <span id="mission-end"></span><span id="mission-wave"></span>
       </div>
-      <div class="hud-copy">
-        <div class="hud-status" role="region" aria-label="Match information" tabindex="0">
-          <div class="match-heading"><span class="brand">NANO<span>TACTIC</span></span><strong id="turn-status">Your turn</strong><span id="unit-count"></span></div>
-          <p class="mission-status" id="mission-status" role="status" aria-live="polite"></p>
-          <details class="combat-details" open>
-            <summary>Enemy threats · always visible · attack order</summary>
-            <p class="threat-legend">Ring: attacker · dashed arrow: enemy threat · brackets: target · solid trace: current action. Select an attacker or target to follow its threat.</p>
-            <ol id="enemy-intents" aria-label="Locked enemy attacks"></ol>
-          </details>
-          <details class="combat-details">
-            <summary>Defense and push rules</summary>
-            <p>Keep at least one building standing for ${DEFENSE_ROUNDS} full rounds. Buildings have ${BUILDING_HEALTH} HP. Losing all buildings or all blue units ends the mission. Eliminating enemies does not end defense early.</p>
-            <p>Ranged units deal damage without pushing, even at close range. Close combat damages and pushes survivors. Pusher deals 0 direct damage and only pushes, using its normal attack action. Hover or focus an enemy to preview damage and displacement.</p>
-            <p>Pushes move a survivor one cell away along the dominant axis (horizontal on ties). Units, live buildings, mountains and map edges block pushes: ${COLLISION_DAMAGE} collision damage to the pushed unit and blocking unit or building. No chain pushes. Water destroys units; bridges are safe. Ruins are walkable.</p>
-            <p>Enemy targets are locked relative to their attacker: pushing a shooter shifts its target. Empty cells miss, off-map shots cancel, and dead enemies cannot fire. Attacks resolve first; enemies reposition afterward, before your next turn.</p>
-          </details>
-          <p class="selection-status" id="selection-status">Select a friendly unit or inspect an enemy.</p>
-          <p class="friendly-status" id="friendly-status" aria-label="Friendly unit action status"></p>
-          <p class="action-feedback" id="action-feedback" role="status" aria-live="polite">Select a blue unit to begin.</p>
+      <p class="wave-announcement" id="wave-announcement" role="status" aria-live="polite" hidden></p>
+    </section>
+    <div class="game-controls">
+      <button class="button button--primary" id="end-turn" type="button">Fin du tour <span aria-hidden="true">↗</span></button>
+      <details class="settings">
+        <summary aria-label="Map settings" title="Map settings">⚙</summary>
+        <div class="settings-menu">
+          <button id="open-size" type="button">Adjust map size</button>
+          <button id="restart-match" type="button">Restart match</button>
         </div>
-        <p class="attack-preview" id="attack-preview" tabindex="0" role="status" aria-live="polite" hidden></p>
-      </div>
-      <div class="hud-actions">
-        <button class="button button--primary" id="end-turn" type="button">End turn <span aria-hidden="true">↗</span></button>
-        <details class="settings">
-          <summary aria-label="Map settings" title="Map settings">⚙</summary>
-          <div class="settings-menu">
-            <button id="open-size" type="button">Adjust map size</button>
-            <button id="restart-match" type="button">Restart match</button>
-          </div>
-        </details>
-      </div>
-    </header>
+      </details>
+    </div>
+    <div class="context-feedback">
+      <p class="attack-preview" id="attack-preview" tabindex="0" role="status" aria-live="polite" hidden></p>
+      <p class="action-feedback sr-only" id="action-feedback" role="status" aria-live="polite"></p>
+      <details class="wave-report" id="wave-report" lang="fr" hidden>
+        <summary>Rapport des renforts</summary>
+        <p id="wave-report-detail"></p>
+      </details>
+    </div>
     <main class="map-area">
       <div class="map-scroll" role="region" aria-label="Tactical map. Drag to move the view. Scroll to zoom between 50% and 200%. Right-click to cancel. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack. Press P to read attack consequences, Escape to return." tabindex="0">
         <div class="map-stage"><div class="board"><table class="map" id="map-table"></table><svg class="intent-paths" id="intent-paths" aria-hidden="true"></svg></div></div>
       </div>
-      <div class="end-prompt" id="end-prompt" hidden><button class="button button--primary end-prompt-button" id="end-turn-center" type="button">No actions available · End turn ↗</button></div>
       <section class="battle-result" id="battle-result" role="region" aria-labelledby="result-label" hidden>
         <div class="battle-result-panel">
           <span class="result-index">TACTICAL COMMAND / MISSION REPORT</span>
@@ -77,33 +62,29 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Whole numbers only: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. New battle and Restart match generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Blue units deploy on the left; 2–5 enemies deploy outside their starting zone.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. New battle and Restart match generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Blue units deploy on the left; 2–5 enemies start in survival, 4–7 in elimination, outside their starting zone.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Cancel</button><button class="button button--primary" type="submit">Apply changes <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
 `
 
-const portrait = document.querySelector<HTMLElement>('#selection-portrait')!
-const selectionImage = document.querySelector<HTMLElement>('#selection-image')!
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const intentPaths = document.querySelector<SVGSVGElement>('#intent-paths')!
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
-const centerEndTurnButton = document.querySelector<HTMLButtonElement>('#end-turn-center')!
-const endPrompt = document.querySelector<HTMLElement>('#end-prompt')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
 const resultPanel = document.querySelector<HTMLElement>('#battle-result')!
 const resultLabel = document.querySelector<HTMLElement>('#result-label')!
 const resultDetail = document.querySelector<HTMLElement>('#result-detail')!
 const settings = document.querySelector<HTMLDetailsElement>('.settings')!
-const turnStatus = document.querySelector<HTMLElement>('#turn-status')!
 const missionStatus = document.querySelector<HTMLElement>('#mission-status')!
+const countdowns = document.querySelector<HTMLElement>('#mission-countdowns')!
+const missionEnd = document.querySelector<HTMLElement>('#mission-end')!
+const missionWave = document.querySelector<HTMLElement>('#mission-wave')!
+const waveAnnouncement = document.querySelector<HTMLElement>('#wave-announcement')!
+const waveReport = document.querySelector<HTMLElement>('#wave-report')!
 const attackPreview = document.querySelector<HTMLElement>('#attack-preview')!
-const enemyIntents = document.querySelector<HTMLOListElement>('#enemy-intents')!
-const unitCount = document.querySelector<HTMLElement>('#unit-count')!
-const selectionStatus = document.querySelector<HTMLElement>('#selection-status')!
-const friendlyStatus = document.querySelector<HTMLElement>('#friendly-status')!
 const actionFeedback = document.querySelector<HTMLElement>('#action-feedback')!
 const dialog = document.querySelector<HTMLDialogElement>('#size-dialog')!
 const form = document.querySelector<HTMLFormElement>('#size-form')!
@@ -152,6 +133,7 @@ function directionSymbol(from: Position, to: Position): string {
 
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[]): string {
   const key = positionKey({ row, column })
+  const spawn = game.winner === null && game.mission.spawns.some(({ position }) => positionKey(position) === key)
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
   const isRuin = cell.buildingHealth === 0
@@ -204,10 +186,11 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}`
   const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
-  const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}`
+  const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
+  const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const attackDirection = source ? ` style="--attack-x: ${Math.sign(strike!.position.column - column) * 12}%; --attack-y: ${Math.sign(strike!.position.row - row) * 12}%"` : ''
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(strike!.position.row - strike!.from.row, strike!.position.column - strike!.from.column) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${objective}${intention}${badge}${hitEffect}</button></td>`
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${objective}${intention}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</button></td>`
 }
 
 function renderAttackPreview() {
@@ -287,22 +270,21 @@ function renderMap(focus?: Position) {
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })
 
-  const units = displayedMap.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit === null || cell.unit.health <= 0 ? [] : [{ unit: cell.unit, row, column }]))
-  unitCount.textContent = `Player ${units.filter(({ unit }) => unit.teamID === 0).length} / Enemy ${units.filter(({ unit }) => unit.teamID === 1).length}`
-  turnStatus.textContent = matchStatus(displayedGame)
   missionStatus.textContent = missionText(displayedGame)
-  enemyIntents.replaceChildren(...plans.map((plan) => {
-    const item = document.createElement('li')
-    item.textContent = enemyIntentText(plan)
-    return item
-  }))
-  if (plans.length === 0) {
-    const item = document.createElement('li')
-    item.textContent = game.winner === null ? 'No enemy attacks. Keep defending until the round counter reaches zero.' : 'Mission ended.'
-    enemyIntents.append(item)
-  }
+  document.querySelector<HTMLElement>('#mission-objective')!.textContent = missionObjective(displayedGame)
+  const countdown = missionCountdowns(game)
+  countdowns.hidden = countdown === null
+  missionEnd.textContent = countdown ? `${countdown.ending ? '⚑ ' : ''}${countdown.end}` : ''
+  missionEnd.classList.toggle('mission-urgent', countdown?.ending ?? false)
+  missionWave.textContent = countdown ? `${countdown.imminent ? '⚠ ' : ''}${countdown.wave}` : ''
+  missionWave.classList.toggle('mission-urgent', countdown?.imminent ?? false)
+  waveAnnouncement.textContent = countdown?.announcement ?? ''
+  waveAnnouncement.hidden = !countdown?.announcement
+  document.querySelector<HTMLElement>('#wave-report-detail')!.textContent = game.waveReport.join(' ')
+  waveReport.hidden = game.waveReport.length === 0
   endTurnButton.disabled = playback.busy || game.turn !== 0 || game.winner !== null
   endTurnButton.hidden = displayedGame.winner !== null
+  endTurnButton.innerHTML = game.turn === 1 && displayedGame.winner === null ? 'Tour ennemi…' : 'Fin du tour <span aria-hidden="true">↗</span>'
   const outcome = battleResult(game, playback.busy)
   const enteringResult = resultPanel.hidden && outcome !== null
   resultPanel.hidden = outcome === null
@@ -313,21 +295,11 @@ function renderMap(focus?: Position) {
     resultDetail.textContent = outcome.detail
     newMatchButton.focus({ preventScroll: true })
   }
-  endPrompt.hidden = playback.busy || game.winner !== null || game.turn !== 0 || hasAvailableActions(game)
-  selectionStatus.textContent = displayedGame.winner !== null ? 'Start a new match to play again.' : game.turn === 1 ? 'Resolving locked attacks, then enemy repositioning.' : selectedUnit
-    ? `${inspectingEnemy ? 'Enemy preview' : 'Selected'}: ${UNIT_STATS[selectedUnit.unitID].name} · ${selectedUnit.health}/${UNIT_STATS[selectedUnit.unitID].health} HP${inspectingEnemy ? ' · fresh turn' : ` · ${unitStatus(selectedUnit)}`}`
-    : 'Select a friendly unit or inspect an enemy.'
-  friendlyStatus.textContent = units.filter(({ unit }) => unit.teamID === 0).map(({ unit, row, column }) => `${UNIT_STATS[unit.unitID].name} ${row + 1},${column + 1}: ${unitStatus(unit)}`).join('  •  ')
   const stageMessage = visual?.kind === 'attack' && strikeStage
     ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
-  const previewImage = selectionPreview(selected ? game.map[selected.row]?.[selected.column] ?? null : null)
-  selectionImage.className = previewImage.classes
-  selectionImage.hidden = previewImage.classes === ''
-  portrait.dataset.team = previewImage.team
-  portrait.setAttribute('aria-label', previewImage.label)
-  portrait.querySelector<HTMLElement>('.portrait-placeholder')!.hidden = previewImage.classes !== ''
+  actionFeedback.classList.toggle('sr-only', visual?.kind !== 'failure')
   renderAttackPreview()
 }
 
@@ -662,17 +634,13 @@ async function beginEnemyTurn() {
     if (!await presentAction(effect, before, beforePlans)) return
   }
   if (game !== currentGame) return
-  feedback = game.winner === null ? 'Enemy intentions ready. Select a unit and plan your response.' : 'Defense resolved.'
+  feedback = game.winner === null ? 'Enemy intentions ready. Select a unit and plan your response.' : 'Mission resolved.'
   renderMap()
 }
 
 endTurnButton.addEventListener('click', beginEnemyTurn)
-centerEndTurnButton.addEventListener('click', () => {
-  mapScroll.focus({ preventScroll: true })
-  beginEnemyTurn()
-})
 function newBattle() {
-  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), `New scenario generated. Defend at least one building for ${DEFENSE_ROUNDS} rounds.`)
+  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'New mission generated. Read its objective above.')
 }
 newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)

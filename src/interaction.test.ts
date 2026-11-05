@@ -23,10 +23,10 @@ const choose = (interactionExports as unknown as { chooseCell?: (game: Game, sel
 
 function match(distance: number): Game {
   const map: Cell[][] = Array.from({ length: 2 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
-  map[1][6].buildingID = 1
+  map[1][6].buildingID = 2
   map[0][0].unit = { unitID: 1, teamID: 0 }
   map[0][distance].unit = { unitID: 0, teamID: 1 }
-  return createGame(map)
+  return createGame(map, () => 0)
 }
 
 test('battle result waits for playback and distinguishes victory and both defeats', () => {
@@ -329,7 +329,45 @@ test('enemy intent and mission text explain exact targets, order and survival ob
   } })
   assert(text.includes('#2') && text.includes('1,4') && text.includes('1,5') && text.includes('building') && text.includes('4 damage'), 'intent must identify order, origin, destination and building damage')
   const mission = helpers.missionText(game)
-  assert(mission.includes('5') && mission.includes('1 building') && mission.includes('4/4'), 'mission must show defense duration, live buildings and HP')
+  assert(mission.includes('Survie — Tour 1 / 10') && interactionExports.missionObjective(game).includes('1 bâtiment'), 'mission must show type, current turn, duration and objective')
+})
+
+test('survival countdown includes current turn, warns a full turn ahead and ends cleanly', () => {
+  const helpers = interactionExports as unknown as {
+    missionCountdowns?: (game: Game) => { end: string, wave: string, announcement: string, imminent: boolean, ending: boolean } | null
+  }
+  assert(typeof helpers.missionCountdowns === 'function', 'mission countdowns must expose permanent survival information')
+  const game = match(3)
+  game.playerTurn = 4
+  game.completedRounds = 3
+  game.mission.nextWaveTurn = 7
+  let countdown = helpers.missionCountdowns(game)!
+  assert(countdown.end === 'Fin de partie : 7 tours restants' && countdown.wave === 'Prochaine vague : dans 3 tours', 'countdowns must match requested turn-4 example')
+  game.playerTurn = 6
+  game.mission.spawns = [{ position: { row: 1, column: 2 }, unitID: 0 }, { position: { row: 1, column: 3 }, unitID: 1 }]
+  countdown = helpers.missionCountdowns(game)!
+  assert(countdown.imminent && countdown.wave === 'Prochaine vague : au prochain tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 HP'), 'imminent wave must show count and blocking cost')
+  game.playerTurn = 10
+  game.completedRounds = 9
+  game.mission.nextWaveTurn = null
+  game.mission.spawns = []
+  countdown = helpers.missionCountdowns(game)!
+  assert(countdown.end === 'Fin de partie : 1 tour restant' && countdown.ending && countdown.wave === 'Aucune autre vague prévue', 'last playable turn still counts and no-next-wave is explicit')
+  game.winner = 0
+  assert(helpers.missionCountdowns(game) === null, 'no countdown or announcement after result')
+})
+
+test('elimination HUD shows unlimited objective/current turn with no survival countdowns', () => {
+  const game = match(3)
+  game.mission = { kind: 'elimination', turnLimit: null, nextWaveTurn: null, spawns: [] }
+  game.playerTurn = 31
+  const text = interactionExports.missionText(game)
+  assert(text.includes('Élimination — Sans limite de tours') && text.includes('Tour 31') && interactionExports.missionObjective(game).includes('tous les ennemis'), 'unlimited mission objective and current turn must remain visible')
+  const helpers = interactionExports as unknown as { missionCountdowns?: (game: Game) => unknown }
+  assert(helpers.missionCountdowns?.(game) === null, 'elimination must have no survival counters')
+  game.winner = 0
+  game.resultReason = 'elimination'
+  assert(interactionExports.matchStatus(game).includes('all enemies eliminated'), 'elimination victory must describe its own objective')
 })
 
 test('keyboard preview reading retains its target until focus leaves the preview', () => {

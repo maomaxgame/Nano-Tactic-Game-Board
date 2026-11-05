@@ -1,10 +1,22 @@
 # Tactical match rules
 
-## Defense mission
+## Mission types
 
-The default mission is 12 columns by 10 rows, with four friendly units (including a Pusher), three enemies and two river crossings on rows 3 and 8. Defend at least one of the three buildings for five complete rounds. Buildings have 4 HP; losing every building or every friendly unit causes defeat. Eliminating all enemies does not end the defense early. Moving onto the fortress does not capture it.
+A new battle generates a 12-column × 10-row scenario with four friendly units, three protected buildings, a river and two crossings. Mission type comes from its starting buildings and stays fixed: a fortress means **survival**, three houses mean **elimination**. Random generation chooses each type with equal probability. All friendly units lost, or all initially protected buildings destroyed, causes defeat in either mode. Buildings have 4 HP. A building-free custom map can be an elimination battle. Moving onto a fortress never captures it.
 
-The HUD shows the current round and each building's health. The round advances after the enemy's attacks and repositioning finish. A result prevents further actions and offers a new match.
+**Survival** chooses an inclusive 10–25-turn limit once at startup. Survive through every phase of the final turn, including enemy attacks, damage, defeat checks and repositioning. Destroying every enemy never wins early. Initial armies contain 2–5 existing enemy types.
+
+**Elimination** has no turn limit. Its 4–7 enemies are all deployed at startup, with no reinforcement schedules, markers or announcements. Destroy every enemy to win, subject to defeat conditions. Existing enemy types provide the larger initial force; no mini-boss mechanic was added.
+
+The current turn advances once after enemy attacks and repositioning. The board fills the screen. A compact translucent mission HUD at the upper-left edge shows only type, objective and current turn. No top banner, logo, portrait, duplicated army counters, rules text or scrolling threat list remains. End turn and settings sit at the lower-right edge; threats and health stay on the board. Survival also shows remaining turns (including the current playable turn) and time until the next wave. At turn 4 of 10 with a wave on turn 7, those counters read “Fin de partie : 7 tours restants” and “Prochaine vague : dans 3 tours”. Text and an icon emphasize an imminent wave or the final three turns without blinking. Elimination reads “Élimination — Sans limite de tours” and has neither survival countdown. Terminal results prevent further actions and clear wave warnings and markers.
+
+## Survival reinforcements
+
+The first wave is scheduled at turn 1 plus a random interval of **3, 5 or 7 turns**. After each scheduled arrival, the next interval is independently chosen from the same values, measured from that arrival turn. Dates never reroll during the countdown. No wave is scheduled past the last playable turn.
+
+At the **start of turn N**, a wave arriving at the start of N+1 reveals **1–3 enemies**, their types and distinct spawn cells. The player has all of turn N to react; the existing enemy phase finishes before arrival. Double-bordered **⇣ +1** markers distinguish spawn cells from attack targets and units. Counts, types and cells stay fixed after announcement. Candidates are empty traversable cells, including bridges and walkable ruins, excluding live buildings, mountains and open water. A shortage reduces the warning/marker count; zero candidates produces no announcement or markers. Its scheduled slot still passes and the next wave is scheduled normally.
+
+Occupy a marked cell with a friendly unit **at arrival** to cancel that enemy and take **2 HP** damage once, using normal unit destruction. Even lethal damage still cancels the enemy. Leaving the cell before arrival allows it to spawn. Other members of the wave are independent. An enemy, live building or incompatible terrain cancels that cell's arrival without damage, relocation or postponement. The on-demand “Rapport des renforts” at the lower-left edge lists arrivals, cancellations, damage and deaths. If blocking destroys the last friendly, defeat stops all remaining arrivals. Newly arrived enemies publish intentions before player control; they first attack after that new player's turn.
 
 ## Selection and combat previews
 
@@ -14,9 +26,9 @@ With a friendly unit selected, hover over or keyboard-focus a legal enemy target
 
 Drag the map with the left mouse button or use the scrollbars or mouse wheel to change the view. A drag never selects or commands a unit. Click an empty unreachable cell or an empty part of the interface to deselect a friendly unit. Right-click closes the open map settings dialog or menu first; otherwise it deselects the selected unit. Right-clicking does not undo a move, attack, or turn already committed.
 
-To play with a keyboard, tab to the board, use the arrow keys to navigate cells, and press Enter or Space to choose a cell. Shift-click a cell, or focus it and press A, to explicitly attempt an attack. Invalid attempts explain why they failed without dealing damage or using the attack. Each unit can move once, attack once, or do both in either order each turn. The HUD shows **Ready** when neither action is used, **Walked** when only movement is used, **Attack used** when only the attack is used, and **Used** when both are used.
+To play with a keyboard, tab to the board, use the arrow keys to navigate cells, and press Enter or Space to choose a cell. Shift-click a cell, or focus it and press A, to explicitly attempt an attack. Invalid attempts explain why they failed without dealing damage or using the attack. Each unit can move once, attack once, or do both in either order each turn. Cell descriptions expose **Ready**, **Walked**, **Attack used** and **Used** action status for accessibility.
 
-End turn is available throughout the player's turn. When no friendly unit has a legal move or attack, a second End turn button appears in the center; the turn never ends automatically. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. Restarting or reaching a result cancels pending enemy actions and old animations.
+End turn is available throughout the player's turn. The turn never ends automatically; the edge control remains available when actions are exhausted. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. Restarting or reaching a result cancels pending enemy actions and old animations.
 
 Movement follows the shortest available path of up to three orthogonal steps: up, down, left or right. Both teams can cross allied units, counting each crossed cell as one step, but must finish on an empty cell. Crossed allies stay in place and keep their health and action status. Enemy units block passage and destinations. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge remain impassable even when occupied by an ally. Live buildings block movement; destroyed buildings leave walkable ruins.
 
@@ -35,7 +47,7 @@ A push moves the target one cell away along the dominant axis (horizontal on tie
 
 Enemy intentions are visible before the player acts. Attacks resolve in their displayed order at locked offsets from their attackers, then enemies reposition up to three cells and publish their next intentions. Pushing an attacker shifts its locked target; empty targets miss, off-map attacks cancel, and dead attackers cannot fire. Enemy units use the same damage and push capabilities as friendly units.
 
-The map settings menu offers resizing and restarting. Dimensions must be whole numbers: 10–100 rows and 12–100 columns. Invalid dimensions are rejected without changing the current match. Valid resizing restarts the mission from its starting setup; expanding adds empty cells. Expanded margins can shrink back to the authored 12-column × 10-row layout, but the fortress, armies, and crossings cannot be cropped. **New match** and **Restart match** restore the original 12-column × 10-row mission, full health, unused actions, player turn 1, and an unresolved objective. Restart is also available during the enemy turn.
+The map settings menu offers resizing and restarting. Dimensions must be whole numbers: 10–100 rows and 12–100 columns. Invalid dimensions leave the match unchanged. Applying a valid size generates a fresh scenario at that size. **New battle** and **Restart match** generate a fresh default 12-column × 10-row scenario, full health, unused actions, player turn 1 and a newly configured mission. Restart is available during the enemy turn and cancels all prior actions and waves.
 
 
 ## Board view and selection preview
@@ -44,4 +56,11 @@ The map settings menu offers resizing and restarting. Dimensions must be whole n
 
 Drag or use scrollbars to pan through a bounded background area around the board. The mouse wheel smoothly zooms from 50% to 200% around the cursor. The scroll stage reserves at least two tile widths per edge, with additional centered space when the board is smaller than the viewport. Camera travel remains bounded; background margins contain no playable cells. Tiles fit the available viewport between 28 and 72 CSS pixels, with scrolling for boards that cannot fit at the minimum. Resizing the viewport or restarting centers the view. Browser zoom remains available; there are no separate game zoom controls.
 
-The top bar retains turn, selection, action status and controls. Its framed preview follows the selected unit and team, and returns to a neutral marker on deselection, restart or the enemy turn. Existing sprites provide selection images; dedicated face portraits are not included in the current assets. Red sprites use a preview-only vertical adjustment because they sit higher in the source atlas.
+Contextual attack forecasts appear near the lower-left edge only while targeting. Invalid actions show a short contextual message; routine action feedback remains available to screen readers and on-board effects. Mission information uses text and icons alongside restrained color, without continuous blinking.
+
+
+## Verification
+
+Run `pnpm test` for engine, terrain, interaction, animation and sound checks; `src/mission.test.ts` covers unlimited elimination beyond turn 25, survival limits 10/25, final-turn phases/defeats, all intervals/counts, stable warnings, capacity limits, blocking, departures, obstruction and terminal cleanup. `src/interaction.test.ts` covers mission and countdown wording. Run `pnpm build` for TypeScript and production build checks. No separate lint command exists.
+
+Run `pnpm test:browser`, then open `/tests/missions.html`, `/tests/map-combat.html`, `/tests/combat-preview.html` and `/tests/battle-feedback.html` in Google Chrome. Mission checks drive real UI turns, movement, partial blocking, restarts, 10/25-turn survival and elimination past the old five-turn limit, with desktop and 360px countdown visibility assertions. Browser fixtures and deterministic random streams live only in `tests/`; production has no debug controls.

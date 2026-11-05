@@ -130,7 +130,7 @@ run.addEventListener('click', async () => {
     check(c.win.fixtureEntrances === (reduced ? 0 : 1), 'result entrance must play once, or remain static under reduced motion')
     check(c.count('strike') === 1 && c.count('strike-impact') === 1, 'enemy melee must use the same synchronized cues')
     c.get('#new-match').click()
-    check(c.ready() && !c.outcome() && /Player 4 \/ Enemy [2-5]/.test(c.get('#unit-count').textContent), 'New battle must clear the result and generate a fresh playable scenario')
+    check(c.ready() && !c.outcome() && c.doc.querySelectorAll('.piece-team-0').length === 4 && c.doc.querySelectorAll('.piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
     check(c.win.fixtureErrors.length === 0, `building fixture errors: ${c.win.fixtureErrors}`)
     report('Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle')
 
@@ -143,11 +143,11 @@ run.addEventListener('click', async () => {
     report('Squad defeat and synchronized ranged SFX from the enemy team')
 
     c = await load('victory')
-    for (let round = 0; round < 5; round++) {
+    for (let round = 0; round < 10; round++) {
       c.get('#end-turn').click()
       await until(() => c.ready() || c.outcome(), 'defense round')
     }
-    check(c.outcome() && c.get('#result-label').textContent === 'Victory', 'five completed defense rounds must show victory')
+    check(c.outcome() && c.get('#result-label').textContent === 'Victory', 'ten completed survival turns must show victory')
     frame.style.width = '360px'; frame.style.height = '520px'
     await new Promise(requestAnimationFrame)
     const panel = c.get('.map-area').getBoundingClientRect(), label = c.get('#result-label').getBoundingClientRect(), button = c.get('#new-match').getBoundingClientRect()
@@ -162,7 +162,7 @@ run.addEventListener('click', async () => {
     for (let index = 0; index < 4; index++) {
       const units = [...c.doc.querySelectorAll('.unit-group')]
       const enemies = units.filter((unit) => unit.querySelector('.piece-team-1'))
-      check(enemies.length >= 2 && enemies.length <= 5, 'random start needs 2–5 enemies')
+      check(enemies.length >= (c.get('.piece-building-2') ? 2 : 4) && enemies.length <= (c.get('.piece-building-2') ? 5 : 7), 'random start army must match mission type')
       const allies = units.filter((unit) => unit.querySelector('.piece-team-0')).map((unit) => unit.closest('button'))
       for (const building of c.doc.querySelectorAll('.tile-building')) {
         const button = building.closest('button')

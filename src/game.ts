@@ -1,4 +1,4 @@
-import type { Cell, TeamID } from './map.js'
+import type { Cell, TeamID, UnitID } from './map.js'
 
 export const UNIT_STATS = [
   { name: 'Close combat', health: 12, damage: 4, range: 1, pushes: true },
@@ -7,9 +7,9 @@ export const UNIT_STATS = [
   { name: 'Pusher', health: 12, damage: 0, range: 1, pushes: true },
 ] as const
 
-export const DEFENSE_ROUNDS = 5
 export const BUILDING_HEALTH = 4
 export const COLLISION_DAMAGE = 1
+export const SPAWN_BLOCK_DAMAGE = 2
 
 export type Position = { row: number, column: number }
 export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: boolean, attacked: boolean }
@@ -19,7 +19,7 @@ export type StrikeEffect = {
   unit: GameUnit | null
   target: 'unit' | 'building'
   team: TeamID | null
-  cause: 'hit' | 'collision' | 'water'
+  cause: 'hit' | 'collision' | 'water' | 'reinforcement'
   damage: number
   remainingHealth: number
   defeated: boolean
@@ -40,6 +40,14 @@ export type Game = {
   completedRounds: number
   resultReason: 'defense' | 'buildings' | 'elimination' | null
   enemyIntents: EnemyIntent[]
+  protectBuildings: boolean
+  mission: {
+    kind: 'survival' | 'elimination'
+    turnLimit: number | null
+    nextWaveTurn: number | null
+    spawns: { position: Position, unitID: UnitID }[]
+  }
+  waveReport: string[]
 }
 export type EnemyAttackPreview = {
   order: number
@@ -62,19 +70,26 @@ export function protectedBuildings(game: Game): { position: Position, health: nu
 
 function updateResult(game: Game) {
   if (game.winner !== null) return
-  if (protectedBuildings(game).length === 0) {
+  if (game.protectBuildings && protectedBuildings(game).length === 0) {
     game.winner = 1
     game.resultReason = 'buildings'
   } else if (!game.map.some((row) => row.some((cell) => cell.unit?.teamID === 0))) {
     game.winner = 1
     game.resultReason = 'elimination'
-  } else if (game.completedRounds >= DEFENSE_ROUNDS) {
+  } else if (game.mission.kind === 'elimination' && !game.map.some((row) => row.some((cell) => cell.unit?.teamID === 1))) {
+    game.winner = 0
+    game.resultReason = 'elimination'
+  } else if (game.mission.turnLimit !== null && game.completedRounds >= game.mission.turnLimit) {
     game.winner = 0
     game.resultReason = 'defense'
   }
+  if (game.winner !== null) {
+    game.mission.nextWaveTurn = null
+    game.mission.spawns = []
+  }
 }
 
-export function createGame(map: Cell[][]): Game {
+export function createGame(map: Cell[][], random: () => number = Math.random): Game {
   const gameMap = map.map((row) => row.map((cell): GameCell => ({
     ...cell,
     buildingHealth: cell.buildingID === 1 || cell.buildingID === 2 ? BUILDING_HEALTH : null,
@@ -85,10 +100,64 @@ export function createGame(map: Cell[][]): Game {
       attacked: false,
     },
   })))
-  const game: Game = { map: gameMap, turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [] }
+  const survival = map.some((row) => row.some((cell) => cell.buildingID === 2))
+  const game: Game = {
+    map: gameMap, turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [],
+    protectBuildings: gameMap.some((row) => row.some(liveBuilding)),
+    mission: { kind: survival ? 'survival' : 'elimination', turnLimit: survival ? 10 + Math.floor(random() * 16) : null, nextWaveTurn: null, spawns: [] },
+    waveReport: [],
+  }
+  if (survival) scheduleWave(game, random)
   updateResult(game)
   if (game.winner === null) planEnemyAttacks(game)
   return game
+}
+
+function scheduleWave(game: Game, random: () => number) {
+  const turn = game.playerTurn + [3, 5, 7][Math.floor(random() * 3)]
+  game.mission.nextWaveTurn = game.mission.turnLimit !== null && turn <= game.mission.turnLimit ? turn : null
+}
+
+function spawnable(game: Game, position: Position): boolean {
+  const cell = game.map[position.row]?.[position.column]
+  return cell !== undefined && cell.unit === null && !liveBuilding(cell)
+    && cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3)
+}
+
+function advanceReinforcements(game: Game, random: () => number) {
+  const { mission } = game
+  if (game.winner !== null || mission.kind !== 'survival' || mission.nextWaveTurn === null) return
+  if (game.playerTurn === mission.nextWaveTurn) {
+    game.waveReport = []
+    const spawns = mission.spawns
+    mission.spawns = []
+    for (const { position, unitID } of spawns) {
+      if (game.winner !== null) break
+      const cell = game.map[position.row][position.column]
+      const location = `${position.row + 1},${position.column + 1}`
+      if (cell.unit?.teamID === 0) {
+        const effects: StrikeEffect[] = []
+        damageAt(game, position, SPAWN_BLOCK_DAMAGE, 'reinforcement', effects)
+        const effect = effects[0]
+        game.waveReport.push(`Renfort annulé en ${location} : blocage, ${effect.damage} dégâts${effect.defeated ? ', unité détruite' : `, ${effect.remainingHealth} HP restants`}.`)
+      } else if (!spawnable(game, position)) {
+        game.waveReport.push(`Renfort annulé en ${location} : case occupée ou terrain incompatible, sans dégâts.`)
+      } else {
+        cell.unit = { unitID, teamID: 1, health: UNIT_STATS[unitID].health, moved: false, attacked: false }
+        game.waveReport.push(`Renfort arrivé en ${location} : ${UNIT_STATS[unitID].name}.`)
+      }
+      updateResult(game)
+    }
+    if (game.winner === null) scheduleWave(game, random)
+  }
+  if (mission.nextWaveTurn !== game.playerTurn + 1) return
+  const count = 1 + Math.floor(random() * 3)
+  const candidates = game.map.flatMap((row, r) => row.flatMap((_, c) => spawnable(game, { row: r, column: c }) ? [{ row: r, column: c }] : []))
+  mission.spawns = []
+  while (mission.spawns.length < count && candidates.length) {
+    const position = candidates.splice(Math.floor(random() * candidates.length), 1)[0]
+    mission.spawns.push({ position, unitID: Math.floor(random() * UNIT_STATS.length) as UnitID })
+  }
 }
 
 function neighbors({ row, column }: Position): Position[] {
@@ -343,7 +412,7 @@ function pathToGoal(game: Game, from: Position): Position[] {
   return []
 }
 
-export function* enemyTurnActions(game: Game): Generator<EnemyAction, void> {
+export function* enemyTurnActions(game: Game, random: () => number = Math.random): Generator<EnemyAction, void> {
   if (game.turn !== 1 || game.winner !== null) return
   for (const intent of game.enemyIntents) {
     if (game.turn !== 1 || game.winner !== null) return
@@ -355,9 +424,6 @@ export function* enemyTurnActions(game: Game): Generator<EnemyAction, void> {
     }
   }
   if (game.turn !== 1 || game.winner !== null) return
-  if (game.completedRounds < game.playerTurn) game.completedRounds++
-  updateResult(game)
-  if (game.winner !== null) return
   for (const intent of game.enemyIntents) {
     const from = unitPosition(game, intent.attacker)
     if (!from || intent.attacker.moved || nextTarget(game, from)) continue
@@ -368,12 +434,17 @@ export function* enemyTurnActions(game: Game): Generator<EnemyAction, void> {
       if (game.turn !== 1 || game.winner !== null) return
     }
   }
+  if (game.completedRounds < game.playerTurn) game.completedRounds++
+  updateResult(game)
+  if (game.winner !== null) return
   game.playerTurn = game.completedRounds + 1
   refreshTeam(game, 0)
+  advanceReinforcements(game, random)
+  if (game.winner !== null) return
   planEnemyAttacks(game)
   game.turn = 0
 }
 
-export function runEnemyTurn(game: Game) {
-  Array.from(enemyTurnActions(game))
+export function runEnemyTurn(game: Game, random: () => number = Math.random) {
+  Array.from(enemyTurnActions(game, random))
 }

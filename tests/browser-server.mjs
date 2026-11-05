@@ -10,7 +10,7 @@ const server = await createServer({
   plugins: [{
     name: 'browser-test-fixtures',
     resolveId(id) {
-      if (/^\/tests\/(game-main|map-fixture)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
+      if (/^\/tests\/(game-main|map-fixture|game-fixture)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
     },
     async load(id) {
       if (!id.startsWith(fixturePrefix)) return
@@ -22,7 +22,22 @@ const server = await createServer({
         return source.replaceAll("from './", "from '/src/")
           .replace("import './style.css'", "import '/src/style.css'")
           .replace("from '/src/map'", `from '/tests/map-fixture.ts?fixture=${encodeURIComponent(mode)}'`)
+          .replace("from '/src/game'", `from '/tests/game-fixture.ts?fixture=${encodeURIComponent(mode)}'`)
       }
+      if (path.endsWith('/game-fixture.ts')) return `
+        export * from '/src/game.ts'
+        import { createGame as realCreate, enemyTurnActions as realActions } from '/src/game.ts'
+        const mode = ${JSON.stringify(mode)}
+        export function createGame(map) {
+          let first = true
+          return realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 })
+        }
+        export function enemyTurnActions(game) {
+          let first = true
+          const announce = game.mission.nextWaveTurn === game.playerTurn + 2
+          return realActions(game, () => { if (first && announce && mode.startsWith('mission-')) { first = false; return .999999 }; return 0 })
+        }
+      `
       if (path.endsWith('/map-fixture.ts')) return `
         export * from '/src/map.ts'
         import { createExampleMap, resizeMap, createScenario as randomScenario } from '/src/map.ts'
@@ -31,10 +46,20 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0) return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-')) return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
-          if (mode === 'elimination') {
+          if (mode.startsWith('mission-') || mode === 'victory') {
+            for (const row of map) for (const cell of row) cell.groundTypeID = 4
+            map[0][11] = { groundTypeID: 2, buildingID: mode === 'mission-elimination' ? 1 : 2, unit: null }
+            map[1][1].groundTypeID = 2
+            unit(1, 1, 0, 0)
+            if (mode !== 'victory' && mode !== 'mission-25') {
+              for (const [r, c] of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]]) map[r][c].groundTypeID = 2
+              map[9][11].groundTypeID = 2
+              unit(9, 11, 0, 1)
+            }
+          } else if (mode === 'elimination') {
             map[9][11].buildingID = 1
             unit(2, 2, 2, 0)
             unit(1, 2, 1, 1)
@@ -42,7 +67,7 @@ const server = await createServer({
             unit(3, 2, 1, 1)
           } else {
             for (const [index, id] of [0, 1, 2, 3].entries()) unit(index + 1, 1, id, 0)
-            map[2][8].buildingID = 1
+            map[2][8].buildingID = 2
             if (mode === 'buildings') unit(2, 9, 0, 1)
             if (mode === 'pusher-building') unit(2, 9, 3, 1)
           }
@@ -54,4 +79,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/map-combat.html, /tests/combat-preview.html, /tests/battle-feedback.html')
+console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/battle-feedback.html')
