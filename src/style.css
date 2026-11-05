@@ -87,8 +87,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .piece-unit-0 { --sprite-x: 0%; }
 .piece-unit-1 { --sprite-x: 33.3333%; }
 .piece-unit-2 { --sprite-x: 66.6667%; }
-.piece-unit-3 { --sprite-x: 0%; }
-.piece-unit-3::after { content: '⇥'; position: absolute; top: 22%; right: 4%; display: grid; place-items: center; width: 46%; height: 44%; border: 2px solid #f5e2a7; border-radius: 3px; color: #fff1b8; background: #193738; font: 900 clamp(14px, 2vw, 26px)/1 sans-serif; }
+.piece-unit-3 { background-image: url('./assets/pusher-sprites.png'); background-size: 200% 100%; background-position: 0 0; transform: translateY(8%); }
+.piece-unit-3.piece-team-1 { background-position: 100% 0; }
 .piece-team-0 { --sprite-y: 66.6667%; }
 .piece-team-1 { --sprite-y: 100%; }
 .tile--stacked .tile-building-base, .tile--stacked .tile-building { top: 25%; left: 0; right: auto; bottom: auto; width: 50%; height: 50%; }

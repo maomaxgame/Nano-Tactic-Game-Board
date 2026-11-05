@@ -29,7 +29,7 @@ Attack range uses Manhattan distance: count horizontal and vertical steps, so di
 | Long range | 8 | 2 | 5 | Never, including adjacent targets |
 | Pusher | 12 | 0 | 1 | Target, without a direct hit |
 
-The Pusher uses the existing attack controls and spends its normal once-per-turn attack action. It can also move up to three cells, before or after pushing. Its arrow emblem distinguishes it from close-combat soldiers.
+The Pusher uses the existing attack controls and spends its normal once-per-turn attack action. It can also move up to three cells, before or after pushing. Its broad shield and braced stance distinguish it from blade- and rifle-equipped soldiers. Blue and red uniforms continue to identify the team.
 
 A push moves the target one cell away along the dominant axis (horizontal on ties). Units, live buildings, mountains and map edges block displacement, causing 1 collision damage to the pushed unit and any blocking unit or live building. There are no chain pushes. Open water destroys a displaced unit; a bridge supports it safely. The Pusher can therefore cause indirect collision or water damage despite dealing zero direct damage. These capabilities apply to both teams.
 
