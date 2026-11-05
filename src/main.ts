@@ -864,7 +864,7 @@ async function beginEnemyTurn() {
   renderMap()
 }
 
-endTurnButton.addEventListener('click', beginEnemyTurn)
+endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 function newBattle() {
   startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'New mission generated. Read its objective above.')
 }

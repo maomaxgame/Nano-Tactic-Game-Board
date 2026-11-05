@@ -7,7 +7,7 @@ function assert(condition: boolean, message: string): asserts condition {
 }
 let failures = 0
 function test(name: string, run: () => void) {
-  try { run(); console.log(`✓ ${name}`) } catch (error) { failures++; console.error(`✗ ${name}: ${error}`) }
+  try { run(); console.log(`✓ ${name}`) } catch (error) { failures++; console.error(`✗ ${name}: ${String(error)}`) }
 }
 type MissionGame = Game
 const create = engine.createGame
@@ -132,11 +132,12 @@ test('all 3/5/7 intervals stay fixed and warning precedes arrival by a whole pla
     assert(game.mission?.nextWaveTurn === arrival, 'first interval measured from initial turn')
     until(game, arrival - 1, () => roll)
     const warning = JSON.stringify(game.mission.spawns)
+    const warningCount = game.mission.spawns.length
     const beforeCount = enemyCount(game)
     assert(game.mission.spawns.length >= 1 && game.mission.spawns.length <= 3, 'preceding playable turn must expose warning')
     assert(engine.endTurn(game) && JSON.stringify(game.mission.spawns) === warning, 'ending player turn must retain same announced cells/types')
     run(game, () => roll)
-    assert(game.playerTurn === arrival && enemyCount(game) === beforeCount + JSON.parse(warning).length, 'arrival only at next player turn')
+    assert(game.playerTurn === arrival && enemyCount(game) === beforeCount + warningCount, 'arrival only at next player turn')
     assert(game.mission.spawns.length === 0 && game.mission.nextWaveTurn === arrival * 2 - 1, 'schedule next interval from appearance turn')
   }
 })

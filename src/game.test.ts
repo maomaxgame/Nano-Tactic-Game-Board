@@ -14,7 +14,7 @@ function test(name: string, run: () => void) {
     console.log(`✓ ${name}`)
   } catch (error) {
     failures++
-    console.error(`✗ ${name}: ${error instanceof Error ? error.message : error}`)
+    console.error(`✗ ${name}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

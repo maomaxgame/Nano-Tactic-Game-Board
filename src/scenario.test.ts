@@ -38,7 +38,7 @@ function checkScenario(map: Cell[][], rows: number, columns: number) {
     else enemy.push({ row, column })
     assert(cell.unit.teamID === 0 ? column < Math.ceil(columns / 4) : column >= Math.ceil(columns / 4), 'teams must respect the left deployment boundary')
   }
-  assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort().join(',') === '0,1,2,3', 'preserve the four existing friendly types')
+  assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort((a, b) => a - b).join(',') === '0,1,2,3', 'preserve the four existing friendly types')
   const survival = map.flat().some((cell) => cell.buildingID === 2)
   assert(enemy.length >= (survival ? 2 : 4) && enemy.length <= (survival ? 5 : 7), 'initial army must match mission type')
   assert(buildings.length === 3, 'retain three protected objectives')
