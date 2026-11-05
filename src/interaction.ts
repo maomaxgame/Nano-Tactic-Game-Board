@@ -1,4 +1,4 @@
-import { attackOutcome, attackForecast, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -43,6 +43,23 @@ export function enemyIntentText(preview: EnemyAttackPreview): string {
   if (preview.status === 'wait') return `${origin}: no attack this round; repositions afterward.`
   if (preview.status === 'off-map') return `${origin}: attack cancelled — target outside map.`
   return `${origin} targets ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
+}
+
+export function enemyHoverPreview(game: Game, position: Position | null): string {
+  const unit = position && game.map[position.row]?.[position.column]?.unit
+  if (!position || unit?.teamID !== 1 || game.turn !== 0 || game.winner !== null) return ''
+  const origin = `Enemy ${coordinates(position)}`
+  const intent = game.enemyIntents.find(({ attacker }) => attacker === unit)
+  if (!intent || intent.resolved) return `${origin}: no planned attack.`
+  const preview = enemyAttackPreviews(game).find(({ order }) => order === intent.order)
+  if (!preview) return `${origin}: no attack — earlier attacks remove this enemy or end the battle.`
+  const shiftedOrigin = preview.from.row !== position.row || preview.from.column !== position.column
+    ? `${origin} now; attacks from ${coordinates(preview.from)} after earlier attacks. ` : ''
+  const text = `Next enemy turn · ${shiftedOrigin}${enemyIntentText(preview)}`
+  if (preview.status !== 'attack' || !preview.outcome) return text
+  const { damage, remainingHealth, defeated, effects } = preview.outcome
+  const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
+  return `${text}. ${directDamage} direct damage · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`
 }
 
 export function missionText(game: Game): string {

@@ -1,7 +1,7 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
 import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, describeStrike, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
@@ -33,6 +33,7 @@ app.innerHTML = `
     <nav class="enemy-order" aria-label="Ordre de jeu des ennemis" hidden><ol id="enemy-order"></ol></nav>
     <div class="context-feedback">
       <p class="attack-preview" id="attack-preview" tabindex="0" role="status" aria-live="polite" hidden></p>
+      <p class="attack-preview enemy-attack-preview" id="enemy-attack-preview" tabindex="0" role="status" aria-live="polite" hidden></p>
       <p class="action-feedback sr-only" id="action-feedback" role="status" aria-live="polite"></p>
       <details class="wave-report" id="wave-report" lang="fr" hidden>
         <summary>Rapport des renforts</summary>
@@ -88,6 +89,8 @@ const missionWave = document.querySelector<HTMLElement>('#mission-wave')!
 const waveAnnouncement = document.querySelector<HTMLElement>('#wave-announcement')!
 const waveReport = document.querySelector<HTMLElement>('#wave-report')!
 const attackPreview = document.querySelector<HTMLElement>('#attack-preview')!
+const enemyAttackPreview = document.querySelector<HTMLElement>('#enemy-attack-preview')!
+const previewPanels = [attackPreview, enemyAttackPreview]
 const enemyOrder = document.querySelector<HTMLOListElement>('#enemy-order')!
 const actionFeedback = document.querySelector<HTMLElement>('#action-feedback')!
 const dialog = document.querySelector<HTMLDialogElement>('#size-dialog')!
@@ -242,10 +245,14 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
 
 function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
-  previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, document.activeElement === attackPreview)
-  const preview = playback.busy || mapScroll.classList.contains('map-scroll--dragging') ? null : forecastPreview(game, selected, previewedTarget)
+  previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, previewPanels.some((panel) => document.activeElement === panel))
+  const suppressed = playback.busy || mapScroll.classList.contains('map-scroll--dragging')
+  const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
   attackPreview.textContent = preview?.text ?? ''
   attackPreview.hidden = preview === null
+  const enemyText = suppressed ? '' : enemyHoverPreview(game, previewedTarget)
+  enemyAttackPreview.textContent = enemyText
+  enemyAttackPreview.hidden = enemyText === ''
   for (const badge of table.querySelectorAll('.preview-badge')) badge.remove()
   for (const tile of table.querySelectorAll<HTMLElement>('[data-preview]')) delete tile.dataset.preview
   const layer = intentPaths.querySelector<SVGGElement>('#preview-layer')!
@@ -609,20 +616,24 @@ table.addEventListener('focusin', (event) => {
 
 table.addEventListener('focusout', (event) => {
   hoveredCell = null
-  if (event.relatedTarget !== attackPreview) renderAttackPreview()
+  if (!previewPanels.some((panel) => event.relatedTarget === panel)) renderAttackPreview()
 })
-attackPreview.addEventListener('focus', renderAttackPreview)
-attackPreview.addEventListener('focusout', () => {
-  previewedTarget = null
-  renderAttackPreview()
-})
-attackPreview.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    sounds.play('back')
-    table.querySelector<HTMLButtonElement>(`[data-row="${activeCell.row}"][data-column="${activeCell.column}"]`)?.focus()
-  }
-})
+for (const panel of previewPanels) {
+  panel.addEventListener('focus', renderAttackPreview)
+  panel.addEventListener('focusout', (event) => {
+    if (previewPanels.some((preview) => event.relatedTarget === preview)) return
+    previewedTarget = null
+    renderAttackPreview()
+  })
+  panel.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      sounds.play('back')
+      const source = previewedTarget ?? activeCell
+      table.querySelector<HTMLButtonElement>(`[data-row="${source.row}"][data-column="${source.column}"]`)?.focus()
+    }
+  })
+}
 table.addEventListener('pointerover', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
@@ -650,9 +661,10 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
 table.addEventListener('keydown', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
-  if (event.key.toLowerCase() === 'p' && !attackPreview.hidden) {
+  const readablePreview = previewPanels.find((panel) => !panel.hidden)
+  if (event.key.toLowerCase() === 'p' && readablePreview) {
     event.preventDefault()
-    attackPreview.focus()
+    readablePreview.focus()
     return
   }
   if (event.key.toLowerCase() === 'a') {

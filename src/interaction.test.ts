@@ -29,6 +29,95 @@ function match(distance: number): Game {
   return createGame(map, () => 0)
 }
 
+function enemyHoverMatch(): Game {
+  const map: Cell[][] = Array.from({ length: 5 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[4][6].buildingID = 2
+  map[1][1].unit = { unitID: 0, teamID: 1 }
+  map[1][2].unit = { unitID: 0, teamID: 0 }
+  map[3][4].unit = { unitID: 1, teamID: 0 }
+  return createGame(map, () => 0)
+}
+
+function enemyHover(game: Game, position: Position | null = { row: 1, column: 1 }): string {
+  const preview = (interactionExports as unknown as { enemyHoverPreview?: (game: Game, position: Position | null) => string }).enemyHoverPreview
+  assert(typeof preview === 'function', 'enemyHoverPreview must expose the hovered enemy outgoing forecast without friendly selection')
+  return preview(game, position)
+}
+
+test('enemy hover shows outgoing damage, target health and push without changing game state', () => {
+  const game = enemyHoverMatch(), before = JSON.stringify(game)
+  const text = enemyHover(game)
+  assert(text.includes('Enemy 2,2') && text.includes('targets 2,3'), 'hover must describe enemy attacker and its planned target')
+  assert(text.includes('4 direct damage') && text.includes('HP 12 → 8') && text.includes('Push to 2,4'), 'outgoing forecast must show direct damage, target HP and displacement')
+  assert(JSON.stringify(game) === before, 'enemy hover must not mutate health, intentions, objectives or turn state')
+  game.map[1][2].unit!.health = 5
+  assert(enemyHover(game).includes('HP 5 → 1'), 'preview must refresh from the current board')
+})
+
+test('enemy hover distinguishes collision damage, building destruction and pure push', () => {
+  const game = enemyHoverMatch()
+  game.map[1][3].buildingID = 1
+  game.map[1][3].buildingHealth = 1
+  const blocked = enemyHover(game)
+  assert(blocked.includes('4 direct damage') && blocked.includes('5 damage to target') && blocked.includes('HP 12 → 7'), 'blocked melee includes direct plus collision target damage')
+  assert(blocked.includes('collision: building at 2,4') && blocked.includes('HP 1 → 0') && blocked.includes('Defeat'), 'collateral building loss must be explicit')
+  game.map[1][1].unit!.unitID = 3
+  game.map[1][3].buildingID = 0
+  game.map[1][3].buildingHealth = null
+  const push = enemyHover(game)
+  assert(push.includes('0 direct damage') && push.includes('0 damage to target') && push.includes('HP 12 → 12') && push.includes('Push to 2,4'), 'pure pushes must show unchanged HP without inventing damage')
+  game.map[1][3].groundTypeID = 1
+  assert(enemyHover(game).includes('water:') && enemyHover(game).includes('HP 12 → 0'), 'water death must be forecast as indirect damage')
+})
+
+test('enemy hover explains waiting, missing intentions, misses and off-map targets', () => {
+  const game = enemyHoverMatch()
+  game.enemyIntents[0].offset = null
+  assert(enemyHover(game).includes('no attack this round'), 'waiting enemies need an explanation')
+  game.enemyIntents[0].offset = { row: 0, column: 1 }
+  game.map[1][2].unit = null
+  assert(enemyHover(game).includes('Miss') && !enemyHover(game).includes('HP 0 → 0'), 'empty targets must report a miss without fabricated health')
+  game.enemyIntents[0].offset = { row: -2, column: 0 }
+  assert(enemyHover(game).includes('outside map'), 'off-map targets must be explained')
+  game.enemyIntents = []
+  assert(enemyHover(game).includes('no planned attack'), 'enemies without intentions must not retain old damage')
+})
+
+test('enemy hover preserves sequential damage and follows a later attacker moved by an earlier attack', () => {
+  const game = enemyHoverMatch()
+  const first = game.map[1][1].unit!
+  first.unitID = 2
+  const second = { unitID: 1 as const, teamID: 1 as const, health: 10, moved: false, attacked: false }
+  game.map[0][2].unit = second
+  game.enemyIntents.push({ attacker: second, offset: { row: 1, column: 0 }, order: 2, resolved: false })
+  const before = JSON.stringify(game)
+  assert(enemyHover(game, { row: 0, column: 2 }).includes('HP 10 → 7'), 'later attack must use health after the earlier 2-damage strike')
+  assert(JSON.stringify(game) === before, 'sequential hover simulations must remain read-only')
+  first.unitID = 0
+  game.map[0][2].unit = null
+  game.map[1][2].unit = second
+  game.enemyIntents[1].offset = { row: 0, column: 1 }
+  game.map[1][4].buildingID = 1
+  game.map[1][4].buildingHealth = 4
+  const moved = enemyHover(game, { row: 1, column: 2 })
+  assert(moved.includes('#2 Enemy 2,4 targets 2,5') && moved.includes('HP 4 → 1'), 'hover must match intent identity after an earlier strike moves the attacker')
+  assert(moved.includes('Enemy 2,3 now') && moved.includes('attacks from 2,4 after earlier attacks'), 'moved forecast must identify the hovered current cell and explain the future attack origin')
+  second.health = 4
+  assert(enemyHover(game, { row: 1, column: 2 }).includes('no attack'), 'an enemy killed before its turn must not show a surviving attack')
+})
+
+test('enemy hover clears outside valid player-turn enemy inspection', () => {
+  const game = enemyHoverMatch()
+  for (const position of [null, { row: 0, column: 0 }, { row: 1, column: 2 }, { row: -1, column: 20 }]) {
+    assert(enemyHover(game, position) === '', 'missing, empty, friendly and invalid cells clear enemy preview')
+  }
+  game.turn = 1
+  assert(enemyHover(game) === '', 'enemy turn hides outgoing inspection')
+  game.turn = 0
+  game.winner = 0
+  assert(enemyHover(game) === '', 'terminal games hide outgoing inspection')
+})
+
 test('battle result waits for playback and distinguishes victory and both defeats', () => {
   const battleResult = (interactionExports as unknown as { battleResult?: (game: Game, busy: boolean) => { label: string, detail: string } | null }).battleResult
   assert(typeof battleResult === 'function', 'battleResult must present terminal outcomes only after playback')

@@ -39,6 +39,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile--order-focus .tile-button { outline: 3px solid #fff1bc; outline-offset: -3px; box-shadow: 0 0 0 3px #e6b564; }
 .attack-preview, .wave-report, .action-feedback:not(.sr-only) { margin: 0; padding: 8px 10px; border-left: 2px solid #b9d8c3; color: #edf5e6; background: #0b1715ed; font-size: 12px; line-height: 1.5; }
 .attack-preview { border-color: #79e2eb; color: #dcfbff; }
+.enemy-attack-preview { border-color: #ffcc86; color: #ffebce; }
+.attack-preview:not([hidden]) + .enemy-attack-preview { margin-top: 6px; }
 .wave-report summary { color: #c9d9a5; font-size: 11px; }
 .wave-report p { margin: 6px 0 0; }
 .context-feedback:has(.attack-preview:not([hidden])) .wave-report { display: none; }
