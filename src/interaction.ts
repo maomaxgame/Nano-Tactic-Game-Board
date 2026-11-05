@@ -59,7 +59,7 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
     kind: push?.blocked ? 'blocked' : forecast.defeated && !push ? 'death' : 'target',
     text: push?.blocked ? `BLOCK\n−${forecast.damage} HP${forecast.defeated ? ' · KO' : ''}`
       : forecast.defeated && !push ? `KO\n−${directDamage} HP`
-        : directDamage ? `−${directDamage} HP\n${push ? '+ PUSH' : 'NO PUSH'}` : 'PUSH\n0 DIRECT',
+        : directDamage ? `−${directDamage} HP${push ? '\n+ PUSH' : ''}` : 'PUSH\n0 DIRECT',
   }]
   if (push && !push.blocked) marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? 'SINK' : 'LAND' })
   for (const effect of forecast.effects) {
