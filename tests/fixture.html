@@ -7,7 +7,8 @@
 <script type="module">
 import { SoundEffects } from '/src/sfx.ts'
 window.fixtureSounds = []
-window.fixtureAudioStates = []
+window.fixtureMediaPlays = []
+window.fixtureAudioElements = []
 window.fixtureErrors = []
 window.fixtureEntrances = 0
 window.addEventListener('error', (event) => window.fixtureErrors.push(event.message))
@@ -22,14 +23,18 @@ SoundEffects.prototype.play = function(cue) {
 }
 const query = new URLSearchParams(location.search)
 if (query.get('audio') === 'blocked') {
-  window.AudioContext = function() { throw new Error('Audio deliberately unavailable in browser test') }
-} else if (window.AudioContext) {
-  const create = AudioContext.prototype.createOscillator
-  AudioContext.prototype.createOscillator = function() {
-    window.fixtureAudioStates.push(this.state)
-    return create.call(this)
+  window.Audio = function() { throw new Error('Audio deliberately unavailable in browser test') }
+} else {
+  const NativeAudio = window.Audio
+  window.Audio = function(source) {
+    const clip = new NativeAudio(source)
+    window.fixtureAudioElements.push(clip)
+    clip.addEventListener('playing', () => {
+      if (!clip.muted) window.fixtureMediaPlays.push({ source: clip.currentSrc || clip.src, volume: clip.volume })
+    })
+    return clip
   }
 }
-await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}`)
+await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}&run=${Date.now()}`)
 </script>
 </html>

@@ -3,77 +3,62 @@ import * as audio from './sfx.js'
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
-
-type Cue = 'move' | 'shot' | 'strike' | 'drown' | 'shot-impact' | 'strike-impact' | 'confirm' | 'back'
 const api = audio as unknown as {
-  SoundEffects?: new (factory?: () => AudioContext) => { unlock(): void, play(cue: Cue): void, clear(): void }
+  SoundEffects: new (factory?: (source: string) => HTMLAudioElement) => { unlock(): void, play(cue: audio.SoundCue): void, clear(): void }
 }
-assert(typeof api.SoundEffects === 'function', 'SoundEffects must provide safe short action audio')
-
-const voices: { type: string, frequency: number[], gain: number[], starts: number[], stops: number[], disconnects: number, onended: (() => void) | null }[] = []
-let resumes = 0
-let state = 'running'
-const context = {
-  currentTime: 10, destination: {},
-  get state() { return state },
-  resume: () => { resumes++; return Promise.resolve() },
-  createOscillator: () => {
-    const voice = { type: 'sine', frequency: [] as number[], gain: [] as number[], starts: [] as number[], stops: [] as number[], disconnects: 0, onended: null as (() => void) | null }
-    voices.push(voice)
-    return {
-      get type() { return voice.type }, set type(value: string) { voice.type = value },
-      frequency: { setValueAtTime: (value: number) => voice.frequency.push(value), exponentialRampToValueAtTime: (value: number) => voice.frequency.push(value) },
-      connect: () => {}, disconnect: () => { voice.disconnects++ },
-      start: (time: number) => voice.starts.push(time), stop: (time = 10) => voice.stops.push(time),
-      get onended() { return voice.onended }, set onended(value: (() => void) | null) { voice.onended = value },
-    }
-  },
-  createGain: () => {
-    const voice = voices.at(-1)!
-    return {
-      gain: { setValueAtTime: (value: number) => voice.gain.push(value), linearRampToValueAtTime: (value: number) => voice.gain.push(value), exponentialRampToValueAtTime: (value: number) => voice.gain.push(value) },
-      connect: () => {}, disconnect: () => { voice.disconnects++ },
-    }
-  },
-} as unknown as AudioContext
-
-let factories = 0
-const sounds = new api.SoundEffects(() => { factories++; return context })
+const clips: { src: string, preload: string, muted: boolean, volume: number, currentTime: number, paused: boolean, ended: boolean, plays: number, pauses: number, onended: (() => void) | null, onerror: (() => void) | null, play(): Promise<void>, pause(): void, load(): void }[] = []
+let rejectPlay = false
+const sounds = new api.SoundEffects((src) => {
+  const clip = {
+    src, preload: '', muted: false, volume: 1, currentTime: 0, paused: true, ended: false, plays: 0, pauses: 0,
+    onended: null as (() => void) | null, onerror: null as (() => void) | null,
+    play() { this.plays++; this.paused = false; this.ended = false; return rejectPlay ? Promise.reject(new Error('Playback blocked')) : Promise.resolve() },
+    pause() { this.pauses++; this.paused = true },
+    load() {},
+  }
+  clips.push(clip)
+  return clip as unknown as HTMLAudioElement
+})
+const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back']
 sounds.play('move')
-assert(factories === 0 && voices.length === 0, 'audio must remain silent before user-gesture unlock')
+assert(clips.length === 0, 'SFX must wait for user activation')
 sounds.unlock()
+assert(Number(clips.length) === 8 && new Set(clips.map(({ src }) => src)).size === 8 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action must preload a distinct real MP3')
+assert(clips.every(({ muted, preload }) => muted && preload === 'auto'), 'unlock must prime native media silently inside input gesture')
+await Promise.resolve()
+assert(clips.every(({ muted, paused, volume }) => !muted && paused && volume > 0 && volume <= .5), 'primed clips must be paused, audible and bounded for gameplay')
 sounds.unlock()
-const cues: Cue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back']
+assert(Number(clips.length) === 8, 'later inputs must reuse cached clips')
 for (const cue of cues) sounds.play(cue)
-assert(Number(factories) === 1 && Number(voices.length) === 8, 'one context must serve every distinct action cue')
-assert(new Set(voices.map((voice) => `${voice.type}:${voice.frequency.join(',')}:${voice.stops[0]}`)).size === 8, 'all eight cues need distinct sound profiles')
-assert(voices.every((voice) => voice.starts[0] === 10 && voice.stops[0] > 10 && voice.stops[0] <= 10.35 && Math.max(...voice.gain) <= .1), 'SFX must start immediately with short quiet envelopes')
-assert(voices.filter((voice) => voice.stops.at(-1)! > 10).length <= 4, 'chained actions must not build up excessive simultaneous sounds')
+assert(clips.filter(({ paused }) => !paused).length === 4, 'SFX overlap must remain bounded to four voices')
+const back = clips.find(({ src }) => new URL(src).pathname.endsWith('/back.mp3'))!
+back.currentTime = .05
+const before = back.pauses
+sounds.play('back')
+assert(back.currentTime === 0 && back.pauses > before && !back.paused, 'repeat cue must restart same native clip without stacking it')
+back.ended = true
+back.paused = true
+back.onended?.()
+sounds.play('move')
+assert(!clips[0].paused, 'a completed clip must free its active voice')
 sounds.clear()
-assert(voices.every((voice) => voice.stops.at(-1) === 10), 'reset must stop every active sound immediately')
-voices.forEach((voice) => voice.onended?.())
-assert(voices.every((voice) => voice.disconnects === 2), 'finished voices must release source and gain nodes')
-const count = voices.length
-state = 'suspended'
-sounds.unlock()
+assert(clips.every(({ paused, currentTime }) => paused && currentTime === 0), 'restart must stop and rewind every pending/playing MP3')
+rejectPlay = true
 sounds.play('shot')
-assert(voices.length === count && resumes > 0, 'suspended audio must resume from input without queuing stale sounds')
-state = 'running'
+await Promise.resolve()
+rejectPlay = false
 sounds.play('shot')
-sounds.play('shot')
-assert(voices.at(-2)!.stops.at(-1) === 10, 'repeated identical cues must replace the previous voice')
+assert(!clips[1].paused, 'autoplay rejection must allow retry on later input')
 sounds.clear()
-
-const unavailable = new api.SoundEffects(() => { throw new Error('audio unavailable') })
+const unavailable = new api.SoundEffects(() => { throw new Error('Audio unavailable') })
 unavailable.unlock()
 unavailable.play('confirm')
 unavailable.clear()
-const rejected = new api.SoundEffects(() => ({ state: 'suspended', resume: () => Promise.reject(new Error('blocked')) }) as unknown as AudioContext)
-rejected.unlock()
-rejected.play('confirm')
+const pending = new api.SoundEffects((src) => {
+  const clip = clips[0]
+  return { ...clip, src, play: () => Promise.reject(new Error('Decode unavailable')) } as unknown as HTMLAudioElement
+})
+pending.unlock()
+pending.clear()
 await Promise.resolve()
-const broken = new api.SoundEffects(() => ({ state: 'running', createOscillator: () => { throw new Error('device lost') } }) as unknown as AudioContext)
-broken.unlock()
-broken.play('shot')
-broken.clear()
-console.log('✓ eight short distinct cues unlock safely, bound overlap, release voices, cancel on reset and tolerate unavailable audio')
+console.log('✓ eight native MP3 clips prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')

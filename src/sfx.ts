@@ -1,71 +1,78 @@
 export type SoundCue = 'move' | 'shot' | 'strike' | 'drown' | 'shot-impact' | 'strike-impact' | 'confirm' | 'back'
 
-const sounds = {
-  move: { type: 'triangle', from: 140, to: 75, duration: .09, volume: .045 },
-  shot: { type: 'sawtooth', from: 950, to: 240, duration: .12, volume: .025 },
-  strike: { type: 'triangle', from: 240, to: 65, duration: .13, volume: .05 },
-  drown: { type: 'sine', from: 420, to: 40, duration: .28, volume: .06 },
-  'shot-impact': { type: 'square', from: 190, to: 45, duration: .085, volume: .035 },
-  'strike-impact': { type: 'triangle', from: 95, to: 30, duration: .16, volume: .07 },
-  confirm: { type: 'sine', from: 620, to: 980, duration: .065, volume: .045 },
-  back: { type: 'sine', from: 520, to: 300, duration: .075, volume: .04 },
-} as const
+const soundFiles: Record<SoundCue, string> = {
+  move: new URL('./assets/sfx/move.mp3?no-inline', import.meta.url).href,
+  shot: new URL('./assets/sfx/shot.mp3?no-inline', import.meta.url).href,
+  strike: new URL('./assets/sfx/strike.mp3?no-inline', import.meta.url).href,
+  drown: new URL('./assets/sfx/drown.mp3?no-inline', import.meta.url).href,
+  'shot-impact': new URL('./assets/sfx/shot-impact.mp3?no-inline', import.meta.url).href,
+  'strike-impact': new URL('./assets/sfx/strike-impact.mp3?no-inline', import.meta.url).href,
+  confirm: new URL('./assets/sfx/confirm.mp3?no-inline', import.meta.url).href,
+  back: new URL('./assets/sfx/back.mp3?no-inline', import.meta.url).href,
+}
 
 export class SoundEffects {
-  private context: AudioContext | null = null
-  private voices = new Map<SoundCue, OscillatorNode>()
-  private createContext: () => AudioContext
+  private clips = new Map<SoundCue, HTMLAudioElement>()
+  private voices = new Map<SoundCue, number>()
+  private sequence = 0
+  private unlocked = false
+  private createAudio: (source: string) => HTMLAudioElement
 
-  constructor(createContext: () => AudioContext = () => new AudioContext()) {
-    this.createContext = createContext
+  constructor(createAudio: (source: string) => HTMLAudioElement = (source) => new Audio(source)) {
+    this.createAudio = createAudio
   }
 
   unlock() {
+    if (this.unlocked) return
     try {
-      this.context ??= this.createContext()
-      if (this.context.state === 'suspended') void this.context.resume().catch(() => {})
-    } catch { /* Audio is optional when the browser or device refuses it. */ }
+      for (const cue of Object.keys(soundFiles) as SoundCue[]) {
+        if (this.clips.has(cue)) continue
+        const clip = this.createAudio(soundFiles[cue])
+        clip.preload = 'auto'
+        clip.volume = .5
+        clip.onended = () => { if (clip.ended) this.voices.delete(cue) }
+        clip.onerror = () => this.voices.delete(cue)
+        this.clips.set(cue, clip)
+        clip.load()
+      }
+      this.unlocked = true
+      // Prime each media element during input so delayed enemy actions can play on mobile browsers.
+      for (const [cue, clip] of this.clips) {
+        clip.muted = true
+        void clip.play().then(() => {
+          if (!this.voices.has(cue)) this.stop(cue)
+          clip.muted = false
+        }).catch(() => { clip.muted = false })
+      }
+    } catch { /* Unavailable audio must not interrupt the game. */ }
   }
 
   play(cue: SoundCue) {
-    const context = this.context
-    if (context?.state !== 'running') return
+    if (!this.unlocked) return
+    const clip = this.clips.get(cue)
+    if (!clip) return
+    this.stop(cue)
+    if (this.voices.size >= 4) this.stop(this.voices.keys().next().value!)
+    const sequence = ++this.sequence
+    this.voices.set(cue, sequence)
     try {
-      this.voices.get(cue)?.stop()
-      this.voices.delete(cue)
-      if (this.voices.size >= 4) {
-        const oldest = this.voices.keys().next().value!
-        this.voices.get(oldest)?.stop()
-        this.voices.delete(oldest)
-      }
-      const sound = sounds[cue]
-      const source = context.createOscillator()
-      const envelope = context.createGain()
-      const start = context.currentTime
-      const end = start + sound.duration
-      source.type = sound.type
-      source.frequency.setValueAtTime(sound.from, start)
-      source.frequency.exponentialRampToValueAtTime(sound.to, end)
-      envelope.gain.setValueAtTime(.0001, start)
-      envelope.gain.linearRampToValueAtTime(sound.volume, start + .008)
-      envelope.gain.exponentialRampToValueAtTime(.0001, end)
-      source.connect(envelope)
-      envelope.connect(context.destination)
-      source.onended = () => {
-        source.disconnect()
-        envelope.disconnect()
-        if (this.voices.get(cue) === source) this.voices.delete(cue)
-      }
-      this.voices.set(cue, source)
-      source.start(start)
-      source.stop(end)
-    } catch { /* A lost audio device must not interrupt an action. */ }
+      clip.muted = false
+      void clip.play().catch(() => {
+        if (this.voices.get(cue) === sequence) this.voices.delete(cue)
+      })
+    } catch { this.voices.delete(cue) }
+  }
+
+  private stop(cue: SoundCue) {
+    const clip = this.clips.get(cue)
+    try {
+      clip?.pause()
+      if (clip) clip.currentTime = 0
+    } catch { /* A clip that failed to load may not be seekable yet. */ }
+    this.voices.delete(cue)
   }
 
   clear() {
-    for (const source of this.voices.values()) {
-      try { source.stop() } catch { /* A closed device may already have stopped the voice. */ }
-    }
-    this.voices.clear()
+    for (const cue of this.clips.keys()) this.stop(cue)
   }
 }

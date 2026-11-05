@@ -59,6 +59,7 @@ run.addEventListener('click', async () => {
     await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
     let c = controls()
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+    await until(() => c.win.fixtureAudioElements.length === 8 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'eight native MP3 files decoded')
     const quiet = c.win.fixtureSounds.length
     c.cell(5, 2).click()
     c.cell(5, 4).focus()
@@ -96,8 +97,9 @@ run.addEventListener('click', async () => {
     check(!c.get('#size-dialog').open && c.count('back') === 1, 'existing cancel action needs back feedback')
     const cues = new Set(c.win.fixtureSounds.map((event) => event.cue))
     check(['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back'].every((cue) => cues.has(cue)), 'all eight action cues must run through real UI flows')
-    check(c.win.fixtureAudioStates.length > 0 && c.win.fixtureAudioStates.every((state) => state === 'running'), 'real Web Audio voices must run after user input')
-    report('All eight SFX, actual running browser audio, zero-damage Pusher contact and drowning')
+    check(c.win.fixtureMediaPlays.length > 0 && c.win.fixtureMediaPlays.every((play) => play.volume > 0 && play.volume <= .5), 'native MP3 media must actually play at audible bounded volume')
+    check(c.win.fixtureAudioElements.every((clip) => clip.canPlayType('audio/mpeg') !== '' && !clip.error), 'every cue must decode as supported MP3 media')
+    report('All eight original MP3 files decode and play through native browser media with bounded volume')
 
     c.reset(); c.cell(3, 2).click(); c.cell(3, 3).click()
     check(c.stage() === 'aim', 'cancellation fixture must be active')
@@ -130,7 +132,7 @@ run.addEventListener('click', async () => {
     check(c.win.fixtureEntrances === (reduced ? 0 : 1), 'result entrance must play once, or remain static under reduced motion')
     check(c.count('strike') === 1 && c.count('strike-impact') === 1, 'enemy melee must use the same synchronized cues')
     c.get('#new-match').click()
-    check(c.ready() && !c.outcome() && c.doc.querySelectorAll('.piece-team-0').length === 4 && c.doc.querySelectorAll('.piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
+    check(c.ready() && !c.outcome() && c.doc.querySelectorAll('#map-table .piece-team-0').length === 4 && c.doc.querySelectorAll('#map-table .piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
     check(c.win.fixtureErrors.length === 0, `building fixture errors: ${c.win.fixtureErrors}`)
     report('Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle')
 

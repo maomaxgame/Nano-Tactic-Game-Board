@@ -1,0 +1,69 @@
+import { attackForecast, attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn } from './game.js'
+import type { Game } from './game.js'
+import type { Cell } from './map.js'
+import * as feedback from './interaction.js'
+
+function assert(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+type BonusID = 'no-unit-loss' | 'no-building-loss' | 'perfect-units' | 'perfect-buildings' | 'masterpiece'
+type BonusGame = Game & { secondaryObjective: { id: BonusID, failed: boolean } }
+const kinds: BonusID[] = ['no-unit-loss', 'no-building-loss', 'perfect-units', 'perfect-buildings', 'masterpiece']
+function field(): Cell[][] {
+  const map: Cell[][] = Array.from({ length: 6 }, () => Array.from({ length: 8 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[0][7].buildingID = 1
+  map[2][2].unit = { unitID: 0, teamID: 0 }
+  map[2][3].unit = { unitID: 0, teamID: 1 }
+  return map
+}
+function match(index: number, map = field()) { return createGame(map, () => (index + .1) / 5) as BonusGame }
+for (const [index, kind] of kinds.entries()) {
+  const game = match(index)
+  assert(game.secondaryObjective?.id === kind && !game.secondaryObjective.failed, `startup must choose ${kind} exactly once`)
+  for (const lost of [false, true]) {
+    const damaged = match(index)
+    if (lost) damaged.map[2][2].unit!.health = 4
+    damaged.turn = 1
+    attackOutcome(damaged, { row: 2, column: 3 }, { row: 2, column: 2 })
+    assert(damaged.secondaryObjective.failed === (kind === 'perfect-units' || kind === 'masterpiece' || lost && kind === 'no-unit-loss'), `${kind}: distinguish injury from unit loss and ignore building-only conditions`)
+  }
+  for (const destroyed of [false, true]) {
+    const map = field()
+    map[2][4].buildingID = 1
+    map[2][3].unit!.unitID = 2
+    const damaged = match(index, map)
+    if (destroyed) damaged.map[2][4].buildingHealth = 2
+    endTurn(damaged)
+    runEnemyTurn(damaged)
+    assert(damaged.winner === null, 'losing bonus must not defeat primary mission while protected building and units remain')
+    assert(damaged.secondaryObjective.failed === (kind === 'perfect-buildings' || kind === 'masterpiece' || destroyed && kind === 'no-building-loss'), `${kind}: distinguish building injury from destruction and ignore unit-only conditions`)
+  }
+  const before = JSON.stringify(game.secondaryObjective)
+  attackOutcome(game, { row: 2, column: 2 }, { row: 2, column: 3 })
+  assert(JSON.stringify(game.secondaryObjective) === before, 'hurting enemies cannot fail a player bonus')
+}
+const map = field()
+map[2][4].unit = { unitID: 0, teamID: 0 }
+const preview = match(2, map)
+preview.map[2][3].unit!.health = 5
+attackForecast(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
+assert(!preview.secondaryObjective.failed, 'preview must never fail live bonus')
+attackOutcome(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
+assert(preview.secondaryObjective.failed && preview.winner === 0, 'collateral friendly damage fails bonus while allowing primary victory')
+const info = feedback as unknown as { secondaryObjectiveInfo?: (game: Game) => { text: string, state: string } }
+assert(typeof info.secondaryObjectiveInfo === 'function' && info.secondaryObjectiveInfo(preview).state === 'failed', 'result must distinguish primary victory from failed bonus')
+const victory = match(0)
+victory.map[2][3].unit!.health = 4
+attackOutcome(victory, { row: 2, column: 2 }, { row: 2, column: 3 })
+assert(info.secondaryObjectiveInfo(victory).state === 'complete', 'undamaged victory earns secondary objective')
+const ongoing = match(2)
+assert(info.secondaryObjectiveInfo(ongoing).state === 'active', 'bonus remains pending while mission runs')
+ongoing.turn = 1
+attackOutcome(ongoing, { row: 2, column: 3 }, { row: 2, column: 2 })
+ongoing.turn = 0
+ongoing.map[2][3].unit!.health = 4
+moveUnit(ongoing, { row: 2, column: 1 }, { row: 2, column: 2 })
+attackOutcome(ongoing, { row: 2, column: 2 }, { row: 2, column: 3 })
+assert(ongoing.winner === 0 && ongoing.secondaryObjective.failed, 'injury failure remains permanent until a new match')
+assert(!match(2).secondaryObjective.failed, 'new match resets secondary objective progress')
+console.log('✓ five random secondary goals track actual friendly/building injury and loss, preserve main outcome, ignore forecasts and reset per match')

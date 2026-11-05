@@ -53,6 +53,17 @@ test('elimination remains playable past turn 25 without waves, then wins on fina
   assert(engine.attack(game, p(5, 0), p(5, 1)) && game.winner === 0, 'last enemy destruction must grant elimination victory')
 })
 
+test('survival wins on final enemy kill and cancels an already announced wave', () => {
+  const game = create(field(), () => 0)
+  until(game, 3, () => .999999)
+  assert(Number(game.mission.spawns.length) === 3, 'wave must already be announced before final kill')
+  game.map[5][8].unit = null
+  game.map[5][1].unit = { unitID: 0, teamID: 1, health: 4, moved: false, attacked: false }
+  assert(engine.attack(game, p(5, 0), p(5, 1)) && game.winner === 0 && game.resultReason === 'elimination', 'destroying currently present enemies wins survival immediately')
+  assert(game.mission.spawns.length === 0 && game.mission.nextWaveTurn === null, 'victory must cancel all scheduled/announced reinforcements')
+  assert(!engine.endTurn(game), 'terminal victory cannot allow a reinforcement turn')
+})
+
 test('building-free elimination remains playable and preserves squad-loss defeat', () => {
   const map = field(false)
   map[0][8].buildingID = 0
@@ -65,14 +76,13 @@ test('building-free elimination remains playable and preserves squad-loss defeat
   assert(game.winner === 1 && game.resultReason === 'elimination', 'last friendly death must defeat building-free elimination')
 })
 
-test('empty survival wins only after all phases of complete final turn at 10 and 25', () => {
+test('survival with enemies remaining wins only after complete final turn at 10 and 25', () => {
   for (const [roll, limit] of [[0, 10], [.999999, 25]]) {
     const map = field()
-    map[5][8].unit = null
     for (const row of map) for (const cell of row) if (!cell.unit && cell.buildingID === 0) cell.groundTypeID = 4
     const game = create(map, () => roll)
     until(game, limit)
-    assert(game.completedRounds === limit - 1 && game.winner === null, 'empty map cannot win survival early')
+    assert(game.completedRounds === limit - 1 && game.winner === null, 'living enemies must preserve timed survival')
     engine.endTurn(game)
     assert(game.winner === null, 'end-turn click alone cannot grant victory')
     run(game)
@@ -164,6 +174,7 @@ test('blocking cancels only occupied spawn, applies damage once, and departure a
   for (const scenario of ['block', 'lethal', 'depart', 'enemy', 'terrain']) {
     const game = create(field(), () => 0)
     until(game, 3, () => .999999)
+    if (scenario === 'block') game.secondaryObjective.id = 'perfect-units'
     const [first, ...rest] = structuredClone(game.mission.spawns)
     const target = game.map[first.position.row][first.position.column]
     const blocker = game.map[5][0].unit!
@@ -178,13 +189,17 @@ test('blocking cancels only occupied spawn, applies damage once, and departure a
         target.unit = null
       }
     }
-    tick(game)
+    engine.endTurn(game)
+    const events = Array.from(actions(game, () => 0))
+    const blocks = events.filter((event) => (event.kind as string) === 'spawn-block')
+    assert(blocks.length === (scenario === 'block' || scenario === 'lethal' ? 1 : 0), 'only a player-blocked spawn must yield one damage animation action')
     assert(game.winner === null && game.mission.spawns.length === 0, 'wave resolved and markers removed')
     for (const { position } of rest) assert(game.map[position.row][position.column].unit?.teamID === 1, 'other members must still arrive')
     assert(scenario === 'depart' ? target.unit?.teamID === 1 : scenario === 'lethal' || scenario === 'terrain' ? target.unit === null : target.unit?.teamID === (scenario === 'enemy' ? 1 : 0), 'blocked enemy must never move, postpone or replace occupant')
     if (scenario === 'block') assert(blocker.health === 10, 'blocking costs exactly 2 HP')
     if (scenario === 'depart') assert(blocker.health === 12, 'departed blocker must take no damage')
     if (scenario === 'enemy') assert(target.unit?.health === 12, 'enemy obstruction takes no blocking damage')
+    assert(game.secondaryObjective.failed === (scenario === 'block' || scenario === 'lethal'), 'blocking injury must fail Perfect units, lethal blocking must fail no-unit-loss')
     assert(game.waveReport.length === 3, 'each arrival or cancellation needs report')
     const snapshot = JSON.stringify(game)
     run(game)
@@ -206,7 +221,7 @@ test('lethal last-unit blocking clears announcements and prevents later arrivals
   assert(enemyCount(game) === count, 'no remaining wave member may appear after defeat')
 })
 
-test('combat defeat cancels pending wave before any arrival', () => {
+test('combat defeat cancels pending wave before any arrival even when final enemy dies', () => {
   const game = create(field(), () => 0)
   until(game, 3, () => .999999)
   game.map[5][0].unit = null

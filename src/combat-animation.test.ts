@@ -1,4 +1,4 @@
-import { attackOutcome, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, type AttackForecast, type Game } from './game.js'
+import { attackOutcome, createGame, endTurn, moveUnit, enemyTurnOrder, enemyAttackPreviews, enemyTurnActions, type AttackForecast, type Game } from './game.js'
 import type { Cell } from './map.js'
 import * as animation from './combat-animation.js'
 
@@ -165,3 +165,35 @@ assert(api.displayedIntents([], before, { kind: 'hit', effects: [] }).length ===
 assert(api.displayedIntents(current, null, null) === current, 'idle presentation must use current intentions without a hover or selection dependency')
 assert(api.displayedIntents(current, before, null) === current, 'completed presentation must not retain old endpoints')
 console.log('✓ pending warnings track hit, push, death, resolution and idle stages')
+
+for (const defeated of [false, true]) {
+  const effects: import('./game.js').StrikeEffect[] = [{
+    position: { row: 1, column: 1 }, unit: { unitID: 0, teamID: 0, health: defeated ? 2 : 12, moved: false, attacked: false },
+    target: 'unit', team: 0, cause: 'reinforcement', damage: 2, remainingHealth: defeated ? 0 : 10, defeated,
+  }]
+  const outcome = { effects, damage: 2, remainingHealth: defeated ? 0 : 10, defeated, push: null }
+  const stages = animation.strikeSequence(outcome)
+  assert(stages.map(({ kind }) => kind).join(',') === (defeated ? 'hit,death' : 'hit'), 'spawn blocking must show actual damage and optional death without an invented attack/travel')
+  const feedback = animation.strikeFeedback(2, stages[0])
+  assert(feedback.cue === 'strike-impact' && feedback.impact === 'melee', 'blocking damage needs a clear impact even on a ranged blocker')
+}
+console.log('✓ spawn-block damage uses hit feedback, then destruction when lethal')
+
+const initiativeMap: Cell[][] = Array.from({ length: 6 }, () => Array.from({ length: 8 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+initiativeMap[5][7].buildingID = 2
+for (const [row, column, teamID] of [[2, 1, 1], [3, 2, 1], [2, 2, 0], [4, 2, 0], [1, 2, 0]] as const) initiativeMap[row][column].unit = { unitID: 0, teamID }
+const initiativeGame = createGame(initiativeMap)
+moveUnit(initiativeGame, { row: 2, column: 2 }, { row: 2, column: 4 })
+attackOutcome(initiativeGame, { row: 4, column: 2 }, { row: 3, column: 2 })
+const realOrder = enemyTurnOrder(initiativeGame)
+const visibleMap = structuredClone(initiativeGame.map)
+const projected = enemyAttackPreviews(initiativeGame).find(({ order }) => order === 2)!
+assert(projected.from.column === 3 && realOrder[1].position.column === 2, 'fixture must distinguish projected enemy push from actual displayed position')
+attackOutcome(initiativeGame, { row: 1, column: 2 }, { row: 2, column: 2 })
+const displayOrder = (animation as unknown as { displayedEnemyOrder?: (current: typeof realOrder, before: typeof realOrder | null, map: typeof visibleMap | null, stage: animation.StrikeStage | null) => typeof realOrder }).displayedEnemyOrder
+assert(typeof displayOrder === 'function', 'initiative playback must use actual unit snapshots rather than simulated threat positions')
+const aiming = displayOrder(enemyTurnOrder(initiativeGame), realOrder, visibleMap, { kind: 'aim', effects: [] })
+assert(aiming[1].position.row === 2 && aiming[1].position.column === 2, 'aim highlight must remain on displayed unit, never projected destination')
+const pushed = displayOrder(enemyTurnOrder(initiativeGame), realOrder, visibleMap, { kind: 'push', effects: [] })
+assert(pushed[1].position.row === 3 && pushed[1].position.column === 2, 'after push, initiative highlight must follow actual new position')
+console.log('✓ initiative uses real animation snapshots even when earlier enemy attacks project another displacement')

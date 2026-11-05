@@ -30,7 +30,11 @@ const server = await createServer({
         const mode = ${JSON.stringify(mode)}
         export function createGame(map) {
           let first = true
-          return realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 })
+          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 })
+          if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
+          if (mode === 'mission-clear') game.map[2][1].unit.health = 4
+          if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
+          return game
         }
         export function enemyTurnActions(game) {
           let first = true
@@ -54,10 +58,11 @@ const server = await createServer({
             map[0][11] = { groundTypeID: 2, buildingID: mode === 'mission-elimination' ? 1 : 2, unit: null }
             map[1][1].groundTypeID = 2
             unit(1, 1, 0, 0)
+            map[9][11].groundTypeID = 2
+            unit(9, 11, 3, 1)
             if (mode !== 'victory' && mode !== 'mission-25') {
               for (const [r, c] of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]]) map[r][c].groundTypeID = 2
-              map[9][11].groundTypeID = 2
-              unit(9, 11, 0, 1)
+
             }
           } else if (mode === 'elimination') {
             map[9][11].buildingID = 1
@@ -70,6 +75,18 @@ const server = await createServer({
             map[2][8].buildingID = 2
             if (mode === 'buildings') unit(2, 9, 0, 1)
             if (mode === 'pusher-building') unit(2, 9, 3, 1)
+          }
+          if (mode === 'mission-order') {
+            for (const row of map) for (const cell of row) { cell.groundTypeID = 2; cell.buildingID = 0; cell.unit = null }
+            map[9][11].buildingID = 2
+            unit(2, 1, 0, 1); unit(3, 2, 0, 1)
+            unit(2, 2, 0, 0); unit(4, 2, 0, 0); unit(1, 2, 0, 0)
+          }
+          if (mode === 'mission-clear') { map[9][11].unit = null; unit(2, 1, 0, 1) }
+          if (mode === 'mission-bonus') {
+            map[1][3].groundTypeID = 2
+            unit(1, 2, 0, 1)
+            unit(1, 3, 1, 0)
           }
           return map
         }

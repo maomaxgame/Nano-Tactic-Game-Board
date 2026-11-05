@@ -47,7 +47,7 @@ try {
   const clean = () => !get('[data-preview], .preview-badge, #preview-layer path')
   const health = (row, column, expected) => cell(row, column).getAttribute('aria-label').includes(expected)
 
-  check(doc.querySelectorAll('.piece-team-0').length === 4 && doc.querySelectorAll('.piece-team-1').length === 3, 'Pusher must supplement existing armies')
+  check(doc.querySelectorAll('#map-table .piece-team-0').length === 4 && doc.querySelectorAll('#map-table .piece-team-1').length === 3, 'Pusher must supplement existing armies')
   check(cell(6, 4).querySelector('.piece-unit-3') && health(6, 4, '12 of 12'), 'new Pusher needs distinct art and 12 health')
   report('Default match includes a distinct friendly Pusher without removing original pieces')
 
@@ -57,6 +57,9 @@ try {
   check(health(5, 4, '10 of 10'), 'preview must not damage the target')
   await act(5, 4)
   check(health(5, 4, '7 of 10') && !cell(5, 5).querySelector('.unit-group'), 'ranged victim must stay out of the water')
+  check(health(5, 2, 'Used') && !get('.tile--move'), 'successful player attack must consume unused movement')
+  cell(5, 3).click()
+  check(cell(5, 2).querySelector('.piece-team-0') && !cell(5, 3).querySelector('.unit-group'), 'board input cannot move unit after its attack')
   cell(6, 3).click(); hover(5, 4)
   check(text().includes('2 direct damage') && !get('#preview-layer path'), 'long-range unit also cannot push')
   await act(5, 4)
@@ -85,7 +88,7 @@ try {
   observer.disconnect()
   check(!stages.includes('hit') && !get('.effect-badge'), 'pure push must not show a damaging hit or stale effect')
   check(health(4, 4, '10 of 10') && !cell(5, 4).querySelector('.unit-group'), 'Pusher must move target without reducing health')
-  check(health(6, 4, 'Attack used'), 'push must consume normal attack allowance')
+  check(health(6, 4, 'Used'), 'push must consume attack and unused movement')
   report('Pusher keyboard reading, zero direct damage, action allowance and animation all match')
 
   reset(); cell(6, 3).click(); await act(4, 4)

@@ -20,11 +20,23 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .mission-panel { position: absolute; z-index: 30; top: 18px; left: 20px; width: 340px; max-width: calc(100% - 40px); padding: 10px 20px 10px 12px; border-left: 2px solid #c9d9a5; background: linear-gradient(90deg, #0b1715ed, #0b1715b8 80%, #0b171500); color: #f0f2e8; text-shadow: 0 1px 2px #000; pointer-events: none; }
 .mission-status { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 750; }
 .mission-objective { margin: 4px 0 0; color: #ccd6c7; font-size: 11px; line-height: 1.5; }
+.mission-secondary { margin: 4px 0 0; color: #d8d9ac; font-size: 11px; line-height: 1.5; }
+.mission-secondary[data-state='failed'] { color: #e6af9f; }
+.mission-secondary[data-state='complete'] { color: #d1eaa0; }
 .mission-countdowns { display: grid; gap: 4px; margin-top: 10px; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .mission-urgent { font-weight: 750; color: #ffe3a5; }
 .wave-announcement { margin: 8px 0 0; color: #ffe3a5; font-size: 11px; line-height: 1.5; }
 .game-controls { position: absolute; z-index: 30; right: 20px; bottom: 18px; display: flex; align-items: flex-end; gap: 8px; }
-.context-feedback { position: absolute; z-index: 30; left: 20px; bottom: 18px; max-width: min(460px, calc(100% - 260px)); }
+.context-feedback { position: absolute; z-index: 30; left: 20px; bottom: 82px; max-width: min(460px, calc(100% - 40px)); }
+.enemy-order { position: absolute; z-index: 30; left: 50%; bottom: 18px; max-width: calc(100% - 440px); transform: translateX(-50%); padding: 5px 8px; border-bottom: 1px solid #d8bd87; background: #0b1715e8; }
+.enemy-order ol { display: flex; gap: 5px; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+.enemy-turn-button { position: relative; display: block; width: 44px; height: 44px; padding: 0; border: 1px solid #8b6a56; border-radius: 2px; background: #50312b; }
+.enemy-order-piece { pointer-events: none; }
+.enemy-turn-number { position: absolute; z-index: 2; top: -1px; left: -1px; min-width: 15px; padding: 1px 3px; color: #231c12; background: #efdbb0; font: 800 10px/1.2 sans-serif; }
+.enemy-turn-button--resolved { opacity: .55; }
+.enemy-turn-button--active, .enemy-turn-button--focused { opacity: 1; outline: 2px solid #fff1bc; outline-offset: -2px; background: #77523a; }
+.tile--order-focus { z-index: 12; filter: brightness(1.2); }
+.tile--order-focus .tile-button { outline: 3px solid #fff1bc; outline-offset: -3px; box-shadow: 0 0 0 3px #e6b564; }
 .attack-preview, .wave-report, .action-feedback:not(.sr-only) { margin: 0; padding: 8px 10px; border-left: 2px solid #b9d8c3; color: #edf5e6; background: #0b1715ed; font-size: 12px; line-height: 1.5; }
 .attack-preview { border-color: #79e2eb; color: #dcfbff; }
 .wave-report summary { color: #c9d9a5; font-size: 11px; }
@@ -142,7 +154,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   .mission-panel { top: 12px; left: 12px; max-width: calc(100% - 24px); }
   .mission-status { font-size: 13px; }
   .game-controls { right: 12px; bottom: 12px; }
-  .context-feedback { left: 12px; bottom: 64px; max-width: calc(100% - 24px); }
+  .context-feedback { left: 12px; bottom: 132px; max-width: calc(100% - 24px); }
+  .enemy-order { left: 12px; bottom: 66px; max-width: calc(100% - 24px); transform: none; }
   .game-controls .button { padding-inline: 12px; }
 }
 
@@ -160,7 +173,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile--intent .target-marker { top: auto; bottom: 2px; }
 .tile--ruin .tile-building, .tile--ruin .tile-building-base { opacity: .25; filter: grayscale(1); }
 
-.board { position: relative; width: max-content; isolation: isolate; zoom: 1.5; }
+.board { position: relative; width: max-content; isolation: isolate; }
 .intent-paths { position: absolute; z-index: 20; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .intent-paths path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 .intent-paths marker path { fill: #ffcc86; vector-effect: none; }

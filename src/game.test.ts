@@ -115,7 +115,7 @@ test('Pusher moves and pushes once with zero direct damage and an immutable exac
   assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(outcome), 'push forecast must match actual result')
   assert(game.map[2][2].unit === null && game.map[2][3].unit?.health === 12, 'push must move the unharmed enemy one cell')
   assert(game.map[2][1].unit?.attacked === true && !attack(game, p(2, 1), p(2, 3)), 'one push consumes the normal attack action')
-  assert(moveUnit(game, p(2, 1), p(3, 1)) && !hasAvailableActions(game), 'movement remains independent of the used push')
+  assert(!moveUnit(game, p(2, 1), p(3, 1)) && !hasAvailableActions(game), 'push consumes any remaining player movement')
 })
 
 test('Pusher preserves blocked collisions, terrain deaths and safe bridges', () => {
@@ -192,7 +192,7 @@ test('water destroys pushed units while bridges safely support them', () => {
     assert(outcome?.remainingHealth === (bridge ? 8 : 0) && outcome.defeated === !bridge, 'forecast must distinguish bridge from open water')
     attack(game, p(2, 1), p(2, 2))
     assert(game.map[2][2].unit === null && (bridge ? game.map[2][3].unit?.health === 8 : game.map[2][3].unit === null), 'water/bridge result must match preview')
-    assert(game.winner === null, 'eliminating final enemy must not bypass defense rounds')
+    assert(game.winner === (bridge ? null : 0), 'eliminating final enemy must now win survival immediately')
   }
 })
 
@@ -252,7 +252,7 @@ test('mountains, open water and live buildings block paths; forest and bridges d
   assert(moves.includes('2,2') && moves.includes('2,3'), 'forest and bridge must be walkable')
 })
 
-test('unit ranges and one attack plus one movement in either order are preserved', () => {
+test('unit ranges and move-before-attack are preserved while attacks end player actions', () => {
   for (const [unitID, range] of [[0, 1], [1, 3], [2, 5], [3, 1]] as const) {
     for (const moveFirst of [false, true]) {
       const map = field(5, 10)
@@ -265,7 +265,7 @@ test('unit ranges and one attack plus one movement in either order are preserved
       if (moveFirst) assert(moveUnit(game, p(2, 1), p(1, 2)), 'move before attack must work')
       const from = moveFirst ? p(1, 2) : p(2, 1)
       assert(attack(game, from, p(2, 1 + range)), 'attack must remain available')
-      if (!moveFirst) assert(moveUnit(game, from, p(3, 1)), 'move after attack must work')
+      if (!moveFirst) assert(!moveUnit(game, from, p(3, 1)), 'move after attack must be rejected')
       assert(!hasAvailableActions(game), 'sole player must have no action after both budgets are spent')
     }
   }
@@ -308,7 +308,7 @@ test('pushing translates locked intent with attacker and death cancels it', () =
   const killed = createGame(field())
   killed.map[2][2].unit!.health = 4
   attack(killed, p(2, 1), p(2, 2))
-  assert(intentions(killed).length === 0 && killed.winner === null, 'dead attacker must cancel without granting early victory')
+  assert(intentions(killed).length === 0 && killed.winner === 0, 'final attacker death must cancel intent and win survival')
 })
 
 test('ordered preview simulates friendly fire and cancels an enemy killed before its attack', () => {
@@ -431,6 +431,44 @@ test('authored battle defense can protect western house through opening five rou
     runEnemyTurn(game)
   }
   assert(game.winner === null && game.playerTurn === 6 && hp(game, 4, 2) === 2, 'active opening must protect western house without early five-round victory')
+})
+
+test('enemy turn order follows the same living units through pushes and deaths without spending actions', () => {
+  const order = (engine as unknown as { enemyTurnOrder?: (game: Game) => { order: number, position: Position, unitID: number, resolved: boolean }[] }).enemyTurnOrder
+  assert(typeof order === 'function', 'game must expose current enemy initiative identities and positions')
+  const map = field()
+  map[4][6].unit = { unitID: 3, teamID: 1 }
+  const game = createGame(map)
+  const before = JSON.stringify(game)
+  assert(order(game).map(({ order, unitID }) => `${order}:${unitID}`).join(',') === '1:0,2:3', 'rail must follow actual engine attack order and unit types')
+  assert(JSON.stringify(game) === before, 'initiative inspection cannot change turn, selection or actions')
+  attack(game, p(2, 1), p(2, 2))
+  assert(order(game)[0].position.column === 3, 'pushed enemy must retain identity at its new position')
+  game.map[2][3].unit!.health = 4
+  game.map[2][1].unit!.attacked = false
+  game.map[2][1].unit!.moved = false
+  moveUnit(game, p(2, 1), p(2, 2))
+  attack(game, p(2, 2), p(2, 3))
+  assert(order(game).length === 1 && order(game)[0].order === 2, 'dead enemy disappears without relabelling remaining attack order')
+})
+
+test('player attacks consume unused movement, invalid attacks do not, and enemies still reposition', () => {
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const map = field()
+    map[2][1].unit!.unitID = unitID
+    const game = createGame(map)
+    assert(attack(game, p(2, 1), p(2, 2)), 'valid player attack must resolve')
+    assert(game.map[2][1].unit!.moved && game.map[2][1].unit!.attacked && reachableCells(game, p(2, 1)).length === 0, 'every player attack type must consume remaining movement')
+    assert(!moveUnit(game, p(2, 1), p(3, 1)), 'player may not move after attacking')
+    const moving = createGame(map)
+    assert(moveUnit(moving, p(2, 1), p(3, 2)) && attack(moving, p(3, 2), p(2, 2)), 'move then attack must remain legal')
+    const invalid = createGame(map)
+    assert(!attack(invalid, p(2, 1), p(0, 7)) && !invalid.map[2][1].unit!.moved && !invalid.map[2][1].unit!.attacked, 'failed attack cannot spend movement or attack')
+  }
+  const enemy = createGame(field())
+  endTurn(enemy)
+  const phases = Array.from(enemyTurnActions(enemy))
+  assert(phases.some(({ kind }) => kind === 'attack') && phases.some(({ kind }) => kind === 'move'), 'enemy attack then reposition must remain unchanged')
 })
 
 if (failures) throw new Error(`${failures} game checks failed`)

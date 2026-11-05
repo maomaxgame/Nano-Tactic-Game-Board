@@ -1,4 +1,4 @@
-import { attackOutcome, attackForecast, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -52,8 +52,15 @@ export function missionText(game: Game): string {
 }
 
 export function missionObjective(game: Game): string {
-  const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour'
+  const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
+}
+
+export function secondaryObjectiveInfo(game: Game) {
+  const objective = SECONDARY_OBJECTIVES.find(({ id }) => id === game.secondaryObjective.id)!
+  const state = game.secondaryObjective.failed ? 'failed' : game.winner === 0 ? 'complete' : game.winner === 1 ? 'incomplete' : 'active'
+  const status = { failed: 'Échoué', complete: 'Réussi', incomplete: 'Non accompli', active: 'En cours' }[state]
+  return { state, text: `Secondaire : ${objective.label} · ${status}` }
 }
 
 export function missionCountdowns(game: Game) {
@@ -65,7 +72,7 @@ export function missionCountdowns(game: Game) {
   const imminent = untilWave === 1 && count > 0
   return {
     end: `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
-    wave: untilWave === null ? 'Aucune autre vague prévue' : untilWave === 1
+    wave: untilWave === null ? 'Aucune autre vague prévue' : untilWave === 0 ? 'Vague en cours' : untilWave === 1
       ? (count ? 'Prochaine vague : au prochain tour' : 'Prochaine vague : aucune case disponible')
       : `Prochaine vague : dans ${untilWave} tours`,
     announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} HP.` : '',

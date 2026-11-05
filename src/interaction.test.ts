@@ -170,7 +170,7 @@ test('selecting a legal enemy attacks once and reports actual damage and defeat'
   game.map[0][3].unit!.health = 2
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
   assert(result.effect?.kind === 'attack' && result.effect.damage === 2 && result.effect.defeated, 'attack effect must report damage and defeat')
-  assert(game.map[0][3].unit === null && game.winner === null, 'attack should immediately defeat the target')
+  assert(game.map[0][3].unit === null && game.winner === 0, 'final enemy death should immediately win survival')
   assert(result.selected?.column === 0 && game.map[0][0].unit?.attacked === true, 'attacker stays selected and spends its attack')
 })
 
@@ -219,10 +219,10 @@ test('ordinary clicks still select other units and perform valid friendly action
   const game = match(3)
   let result = choose(game, { row: 0, column: 3 }, { row: 0, column: 0 }, false, true)
   assert(result.selected?.column === 0, 'a friendly unit must replace enemy inspection')
-  result = choose(game, result.selected, { row: 0, column: 3 }, false, true)
-  assert(result.effect?.kind === 'attack' && game.map[0][0].unit?.attacked === true, 'a legal attack must still take precedence')
   result = choose(game, result.selected, { row: 0, column: 1 }, false, true)
-  assert(result.effect?.kind === 'move' && result.selected?.column === 1, 'a legal friendly move must still work')
+  assert(result.effect?.kind === 'move' && result.selected?.column === 1, 'a legal friendly move before attacking must still work')
+  result = choose(game, result.selected, { row: 0, column: 3 }, false, true)
+  assert(result.effect?.kind === 'attack' && game.map[0][1].unit?.attacked === true, 'a legal attack must still take precedence after moving')
 
   const other = match(5)
   other.map[0][4].unit = { ...other.map[0][5].unit! }
@@ -230,15 +230,16 @@ test('ordinary clicks still select other units and perform valid friendly action
   assert(replacement.selected?.column === 4 && replacement.effect === null, 'another enemy must replace the inspected unit')
 })
 
-test('a friendly unit can move after attacking and select or deselect', () => {
+test('an attacking friendly cannot move afterward but can select or deselect', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(3)
   let result = choose(game, null, { row: 0, column: 0 })
   assert(result.selected?.column === 0, 'friendly choice must select unit')
   result = choose(game, result.selected, { row: 0, column: 3 })
   result = choose(game, result.selected, { row: 0, column: 1 })
-  assert(result.selected?.column === 1 && game.map[0][1].unit?.moved === true, 'attacker must be able to move')
-  result = choose(game, result.selected, { row: 0, column: 1 })
+  assert(result.effect === null && game.map[0][0].unit?.moved === true && game.map[0][1].unit === null, 'attacker cannot move after its attack')
+  result = choose(game, result.selected, { row: 0, column: 0 })
+  result = choose(game, result.selected, { row: 0, column: 0 })
   assert(result.selected === null, 'choosing selected friendly unit must deselect it')
 })
 
