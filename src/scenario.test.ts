@@ -1,0 +1,141 @@
+import * as maps from './map.js'
+import { createGame, reachableCells } from './game.js'
+import type { Cell } from './map.js'
+
+function assert(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+const api = maps as unknown as {
+  createScenario?: (rows?: number, columns?: number, previous?: Cell[][] | null, random?: () => number) => Cell[][]
+}
+assert(typeof api.createScenario === 'function', 'createScenario must generate playable randomized deployments')
+const createScenario = api.createScenario
+
+function seeded(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+function checkScenario(map: Cell[][], rows: number, columns: number) {
+  assert(map.length === rows && map.every((row) => row.length === columns), 'scenario dimensions must match the requested size')
+  const friendly: { row: number, column: number }[] = []
+  const enemy: { row: number, column: number }[] = []
+  const buildings: { row: number, column: number }[] = []
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    const cell = map[row][column]
+    assert(cell.groundTypeID >= 0 && cell.groundTypeID <= 4 && cell.buildingID >= 0 && cell.buildingID <= 3, 'use supported terrain and buildings')
+    if (cell.buildingID === 1 || cell.buildingID === 2) {
+      buildings.push({ row, column })
+      assert(cell.groundTypeID !== 1 && cell.groundTypeID !== 4 && cell.unit === null, 'protected buildings need usable ground without a starting unit')
+    }
+    if (!cell.unit) continue
+    assert(cell.unit.unitID >= 0 && cell.unit.unitID <= 3, 'enemy types must be supported')
+    assert(cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3), 'units must start on traversable terrain')
+    if (cell.unit.teamID === 0) friendly.push({ row, column })
+    else enemy.push({ row, column })
+    assert(cell.unit.teamID === 0 ? column < Math.ceil(columns / 4) : column >= Math.ceil(columns / 4), 'teams must respect the left deployment boundary')
+  }
+  assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort().join(',') === '0,1,2,3', 'preserve the four existing friendly types')
+  assert(enemy.length >= 2 && enemy.length <= 5, 'enemy count must stay in the inclusive 2–5 range')
+  assert(buildings.length === 3 && map.flat().filter((cell) => cell.buildingID === 2).length === 1, 'retain two houses and one fortress')
+  assert(buildings.every((building) => friendly.some((unit) => Math.abs(unit.row - building.row) + Math.abs(unit.column - building.column) <= 3)), 'every protected building must start within three orthogonal steps of the friendly squad')
+
+  for (const terrain of [1, 3, 4]) {
+    const cells = map.flatMap((row, r) => row.flatMap((cell, c) => cell.groundTypeID === terrain ? [{ row: r, column: c }] : []))
+    const remaining = new Set(cells.map(({ row, column }) => row * columns + column))
+    const sizes: number[] = []
+    while (remaining.size) {
+      const queue = [remaining.values().next().value!]
+      remaining.delete(queue[0])
+      for (let index = 0; index < queue.length; index++) {
+        const row = Math.floor(queue[index] / columns), column = queue[index] % columns
+        for (const [r, c] of [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]]) {
+          if (r < 0 || r >= rows || c < 0 || c >= columns || !remaining.delete(r * columns + c)) continue
+          queue.push(r * columns + c)
+        }
+      }
+      sizes.push(queue.length)
+    }
+    assert(sizes.length > 0 && sizes.length <= (terrain === 1 ? 1 : terrain === 3 ? 3 : 2), 'terrain must form a river, forest patches and mountain ranges rather than scattered noise')
+    assert(sizes.every((size) => size >= 2), 'forests and mountains must not leave isolated single-tile features')
+    if (terrain === 1) {
+      assert(cells.some(({ row }) => row === 0) && cells.some(({ row }) => row === rows - 1), 'the connected river must flow continuously from one map edge to the other')
+      const crossings = new Set(cells.filter(({ row, column }) => map[row][column].buildingID === 3).map(({ row }) => row))
+      assert(crossings.size >= 2 && [...crossings].every((row) => map[row].filter((cell) => cell.groundTypeID === 1).every((cell) => cell.buildingID === 3)), 'bridges must fully span the river at two distinct crossings')
+    }
+  }
+
+  const seen = new Set<string>()
+  const queue = [friendly[0]]
+  const key = (row: number, column: number) => `${row},${column}`
+  seen.add(key(queue[0].row, queue[0].column))
+  for (let index = 0; index < queue.length; index++) {
+    const { row, column } = queue[index]
+    for (const [r, c] of [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]]) {
+      const cell = map[r]?.[c]
+      if (!cell || seen.has(key(r, c)) || cell.groundTypeID === 4 || cell.groundTypeID === 1 && cell.buildingID !== 3 || cell.buildingID === 1 || cell.buildingID === 2) continue
+      seen.add(key(r, c))
+      queue.push({ row: r, column: c })
+    }
+  }
+  assert([...friendly, ...enemy].every(({ row, column }) => seen.has(key(row, column))), 'all units need routes into the same combat area')
+  assert(buildings.every(({ row, column }) => [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]].some(([r, c]) => seen.has(key(r, c)))), 'protected objectives need accessible approaches')
+  const game = createGame(map)
+  assert(game.winner === null && friendly.some((position) => reachableCells(game, position).length > 0), 'every scenario needs a legal opening move')
+}
+
+const fixed = JSON.stringify(maps.createExampleMap())
+const minimum = createScenario(10, 12, null, () => 0)
+const maximum = createScenario(10, 12, null, () => .999999)
+assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).length === 2, 'random lower limit must allow exactly two enemies')
+assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).length === 5, 'random upper limit must allow exactly five enemies')
+assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 0), 'enemy selection must allow repeated close-combat types')
+assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must include repeated Pushers')
+checkScenario(minimum, 10, 12)
+checkScenario(maximum, 10, 12)
+
+const layouts = new Set<string>(), terrains = new Set<string>(), objectives = new Set<string>(), deployments = new Set<string>(), types = new Set<number>(), counts = new Set<number>()
+for (let seed = 1; seed <= 40; seed++) {
+  const map = createScenario(10, 12, null, seeded(seed))
+  checkScenario(map, 10, 12)
+  layouts.add(JSON.stringify(map))
+  terrains.add(JSON.stringify(map.map((row) => row.map((cell) => cell.groundTypeID))))
+  objectives.add(JSON.stringify(map.map((row) => row.map((cell) => cell.buildingID))))
+  deployments.add(JSON.stringify(map.map((row) => row.map((cell) => cell.unit))))
+  const enemies = map.flat().filter((cell) => cell.unit?.teamID === 1)
+  enemies.forEach((cell) => types.add(cell.unit!.unitID))
+  counts.add(enemies.length)
+}
+assert(layouts.size === 40 && terrains.size > 1 && objectives.size > 1 && deployments.size > 1, 'randomness must vary terrain, objectives and tactical deployments')
+for (const expected of [2, 3, 4, 5]) {
+  let first = true
+  const random = seeded(expected)
+  const map = createScenario(10, 12, null, () => {
+    if (!first) return random()
+    first = false
+    return (expected - 2) / 4
+  })
+  const count = map.flat().filter((cell) => cell.unit?.teamID === 1).length
+  assert(count === expected, `controlled randomness must generate ${expected} enemies`)
+  counts.add(count)
+}
+assert(types.size === 4 && [...counts].sort().join(',') === '2,3,4,5', 'generation must exercise every existing enemy type and every allowed count')
+for (const [rows, columns] of [[11, 13], [20, 24], [100, 100]]) checkScenario(createScenario(rows, columns, null, seeded(rows)), rows, columns)
+for (let seed = 41; seed <= 200; seed++) checkScenario(createScenario(10, 12, null, seeded(seed * 7919)), 10, 12)
+
+const original = createScenario(10, 12, null, seeded(7))
+const saved = JSON.stringify(original)
+const next = createScenario(10, 12, original, seeded(7))
+assert(JSON.stringify(next) !== saved && JSON.stringify(original) === saved, 'identical random streams must still yield a new layout without mutating the previous map')
+assert(JSON.stringify(next.map((row) => row.map((cell) => cell.unit))) !== JSON.stringify(original.map((row) => row.map((cell) => cell.unit))), 'duplicate prevention must change a tactical deployment')
+checkScenario(next, 10, 12)
+assert(JSON.stringify(maps.createExampleMap()) === fixed, 'randomized scenarios must not alter the authored test fixture')
+for (const [rows, columns] of [[9, 12], [10, 11], [101, 100], [10.5, 12], [NaN, 12]]) {
+  let rejected = false
+  try { createScenario(rows, columns) } catch (error) { rejected = error instanceof RangeError }
+  assert(rejected, 'invalid dimensions must be rejected at generator entry')
+}
+console.log('✓ coherent rivers, crossings, forests and mountains keep nearby objectives, legal armies, routes, variety and immutable fixtures')

@@ -71,6 +71,117 @@ export function isValidDimensions(rows: number, columns: number): boolean {
     && rows <= MAX_DIMENSION && columns <= MAX_DIMENSION
 }
 
+export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_MAP_SIZE.columns, previous: Cell[][] | null = null, random: () => number = Math.random): Cell[][] {
+  if (!isValidDimensions(rows, columns)) throw new RangeError('Invalid map dimensions')
+
+  const deploymentWidth = Math.ceil(columns / 4)
+  const enemyCount = 2 + Math.floor(random() * 4)
+  const positions = Array.from({ length: rows * columns }, (_, index) => ({ row: Math.floor(index / columns), column: index % columns }))
+  const map: Cell[][] = Array.from({ length: rows }, () =>
+    Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })),
+  )
+  const take = (pool: typeof positions) => pool.splice(Math.floor(random() * pool.length), 1)[0]
+  const key = ({ row, column }: typeof positions[number]) => row * columns + column
+  const neighbors = ({ row, column }: typeof positions[number]) => [
+    { row: row - 1, column }, { row: row + 1, column }, { row, column: column - 1 }, { row, column: column + 1 },
+  ].filter((position) => position.row >= 0 && position.row < rows && position.column >= 0 && position.column < columns)
+
+  const riverWidth = 1 + Math.floor(random() * 2)
+  const riverMin = deploymentWidth + 1
+  const riverMax = columns - riverWidth - 2
+  let riverColumn = riverMin + Math.floor(random() * (riverMax - riverMin + 1))
+  for (let row = 0; row < rows; row++) {
+    const previousColumn = riverColumn
+    if (row > 0 && row % 2 === 0) riverColumn = Math.max(riverMin, Math.min(riverMax, riverColumn + Math.floor(random() * 3) - 1))
+    // Fill the bend as well as the channel so successive rows share an orthogonal water edge.
+    for (let column = Math.min(previousColumn, riverColumn); column < Math.max(previousColumn, riverColumn) + riverWidth; column++) map[row][column].groundTypeID = 1
+  }
+  const half = Math.floor(rows / 2)
+  const bridgeRows = new Set([1 + Math.floor(random() * (half - 1)), half + Math.floor(random() * (rows - half - 1))])
+  for (const row of bridgeRows) for (const cell of map[row]) if (cell.groundTypeID === 1) cell.buildingID = 3
+
+  function growPatch(terrain: 3 | 4, size: number) {
+    const eligible = ({ row, column }: typeof positions[number]) => map[row][column].groundTypeID === 2
+      && (terrain === 3 || column > deploymentWidth && column < columns - 1 && !bridgeRows.has(row))
+    const seeds = positions.filter((position) => eligible(position) && (terrain === 3 || position.row === 0 || position.row === rows - 1 || position.column === columns - 2))
+    while (seeds.length) {
+      const frontier = [take(seeds)]
+      const queued = new Set([key(frontier[0])])
+      const painted: typeof positions = []
+      while (frontier.length && painted.length < size) {
+        const position = take(frontier)
+        map[position.row][position.column].groundTypeID = terrain
+        painted.push(position)
+        for (const next of neighbors(position)) if (eligible(next) && !queued.has(key(next))) {
+          queued.add(key(next))
+          frontier.push(next)
+        }
+      }
+      if (painted.length >= 2) return
+      for (const position of painted) map[position.row][position.column].groundTypeID = 2
+    }
+  }
+  // Bridge rows and both banks retain routes; terrain grows in regions rather than isolated rolls.
+  for (let index = 0; index < 2; index++) growPatch(4, Math.max(4, Math.floor(rows * columns * (.025 + random() * .025))))
+  for (let index = 0; index < 3; index++) growPatch(3, Math.max(5, Math.floor(rows * columns * (.04 + random() * .04))))
+
+  const traversable = ({ row, column }: typeof positions[number]) => {
+    const cell = map[row][column]
+    return cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3) && (cell.buildingID === 0 || cell.buildingID === 3)
+  }
+  const reachable = (start: typeof positions[number]) => {
+    const queue = [start]
+    const seen = new Set([key(start)])
+    for (let index = 0; index < queue.length; index++) for (const next of neighbors(queue[index])) {
+      if (!traversable(next) || seen.has(key(next))) continue
+      seen.add(key(next))
+      queue.push(next)
+    }
+    return seen
+  }
+  let connected = reachable({ row: 0, column: 0 })
+  const friendly = positions.filter((position) => position.column < deploymentWidth && connected.has(key(position)))
+  const allies: typeof positions = []
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const position = take(friendly)
+    map[position.row][position.column].unit = { unitID, teamID: 0 }
+    allies.push(position)
+  }
+  const objectives = positions.filter((position) => connected.has(key(position)) && map[position.row][position.column].unit === null
+    && map[position.row][position.column].groundTypeID !== 1
+    && allies.some((ally) => Math.abs(ally.row - position.row) + Math.abs(ally.column - position.column) <= 3))
+  const protectedPositions: typeof positions = []
+  for (const buildingID of [1, 1, 2] as const) {
+    let placed = false
+    while (objectives.length) {
+      const position = take(objectives)
+      const cell = map[position.row][position.column]
+      cell.buildingID = buildingID
+      const next = reachable(allies[0])
+      if (next.size === connected.size - 1 && [...protectedPositions, position].every((objective) => neighbors(objective).some((neighbor) => next.has(key(neighbor))))) {
+        protectedPositions.push(position)
+        connected = next
+        placed = true
+        break
+      }
+      cell.buildingID = 0
+    }
+    if (!placed) throw new Error('Unable to place accessible defense objectives')
+  }
+  const enemies = positions.filter((position) => position.column >= deploymentWidth && connected.has(key(position)))
+  for (let index = 0; index < enemyCount; index++) {
+    const { row, column } = take(enemies)
+    map[row][column].unit = { unitID: Math.floor(random() * 4) as UnitID, teamID: 1 }
+  }
+  if (previous && JSON.stringify(map) === JSON.stringify(previous)) {
+    const from = positions.find(({ row, column }) => map[row][column].unit?.teamID === 1)!
+    const to = enemies[0]
+    map[to.row][to.column].unit = map[from.row][from.column].unit
+    map[from.row][from.column].unit = null
+  }
+  return map
+}
+
 export function resizeMap(map: Cell[][], rows: number, columns: number): Cell[][] {
   if (!isValidDimensions(rows, columns)) throw new RangeError('Invalid map dimensions')
 

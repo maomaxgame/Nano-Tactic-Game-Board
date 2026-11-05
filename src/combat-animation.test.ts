@@ -7,10 +7,11 @@ function assert(condition: boolean, message: string): asserts condition {
 }
 
 const api = animation as unknown as {
-  strikeSequence?: (outcome: AttackForecast) => { kind: string, effects: AttackForecast['effects'] }[]
+  strikeSequence?: (outcome: AttackForecast, targetPresent?: boolean) => { kind: string, effects: AttackForecast['effects'] }[]
   ActionPlayback?: new () => { readonly busy: boolean, play: (steps: { duration: number, show: () => void }[]) => Promise<boolean>, cancel: () => void }
   intentConnections?: (plans: ReturnType<typeof enemyAttackPreviews>) => { order: number, path: string, from: { x: number, y: number }, to: { x: number, y: number }, start: { x: number, y: number }, end: { x: number, y: number } }[]
   displayedIntents?: (current: ReturnType<typeof enemyAttackPreviews>, before: ReturnType<typeof enemyAttackPreviews> | null, stage: { kind: string, effects: AttackForecast['effects'] } | null) => ReturnType<typeof enemyAttackPreviews>
+  strikeFeedback?: (unitID: number, stage: { kind: string, effects: AttackForecast['effects'] }) => { cue: string | null, impact: string | null }
 }
 
 function field(team: 0 | 1 = 0): Game {
@@ -30,6 +31,21 @@ function resolved(game: Game, team: 0 | 1): AttackForecast {
 }
 
 assert(typeof api.strikeSequence === 'function', 'strikeSequence must expose ordered presentation stages')
+assert(typeof api.strikeFeedback === 'function', 'strikeFeedback must classify actual combat cues and impacts')
+const hit = resolved(field(), 0).effects.filter(({ cause }) => cause === 'hit')
+for (const unitID of [0, 1, 2, 3]) {
+  const melee = unitID === 0 || unitID === 3
+  assert(api.strikeFeedback(unitID, { kind: 'aim', effects: [] }).cue === null, 'aim must not fire the weapon early')
+  assert(api.strikeFeedback(unitID, { kind: 'travel', effects: [] }).cue === (melee ? 'strike' : 'shot'), 'weapon type determines launch sound even for adjacent ranged shots')
+  const feedback = api.strikeFeedback(unitID, { kind: 'hit', effects: hit })
+  assert(feedback.cue === (melee ? 'strike-impact' : 'shot-impact') && feedback.impact === (melee ? 'melee' : 'projectile'), 'actual contact must synchronize matching sound and visual impact')
+  const miss = api.strikeFeedback(unitID, { kind: 'hit', effects: [] })
+  assert(miss.cue === null && miss.impact === null, 'empty target must not produce impact feedback')
+  assert(api.strikeFeedback(unitID, { kind: 'death', effects: hit.map((effect) => ({ ...effect, defeated: true })) }).cue === null, 'ordinary destruction must not sound like drowning')
+  assert(api.strikeFeedback(unitID, { kind: 'death', effects: hit.map((effect) => ({ ...effect, cause: 'water', defeated: true })) }).cue === 'drown', 'resolved water destruction needs its own sound')
+}
+assert(api.strikeFeedback(3, { kind: 'contact', effects: [] }).impact === 'melee', 'zero-damage Pusher contact still needs visual contact feedback')
+assert(api.strikeFeedback(3, { kind: 'push', effects: [] }).cue === null, 'displacement must not replay contact sound')
 for (const team of [0, 1] as const) {
   for (const scenario of ['push', 'water', 'blocked', 'lethal', 'collateral unit', 'collateral building']) {
     const game = field(team)
@@ -65,9 +81,25 @@ for (const team of [0, 1] as const) for (const scenario of ['push', 'water', 'bl
   if (scenario === 'blocked') game.map[1][3].groundTypeID = 4
   if (team === 1) assert(enemyAttackPreviews(game)[0].status === 'attack', 'zero-hit push is a real enemy action, not a miss')
   const stages = api.strikeSequence(resolved(game, team))
-  assert(stages.map(({ kind }) => kind).join(',') === (scenario === 'push' ? 'aim,travel,push' : scenario === 'water' ? 'aim,travel,push,death' : 'aim,travel,collision'), 'Pusher animation must never include a damaging-hit stage')
+  assert(stages.map(({ kind }) => kind).join(',') === (scenario === 'push' ? 'aim,travel,contact,push' : scenario === 'water' ? 'aim,travel,contact,push,death' : 'aim,travel,contact,collision'), 'Pusher contact must precede displacement without a damaging-hit stage')
 }
 console.log('✓ both teams present push-only actions without fake hit or miss stages')
+
+{
+  const game = field(1)
+  game.map[1][1].unit!.unitID = 3
+  game.map[2][5].unit = { ...game.map[1][2].unit! }
+  game.map[1][2].unit = null
+  game.map[1][2].buildingID = 1
+  game.map[1][2].buildingHealth = 4
+  const outcome = resolved(game, 1)
+  assert(outcome.effects.length === 0 && outcome.push === null && game.map[1][2].buildingHealth === 4, 'Pusher contact must preserve a building without inventing damage or movement')
+  const stages = api.strikeSequence(outcome, true)
+  assert(stages.map(({ kind }) => kind).join(',') === 'aim,travel,contact', 'Pusher contact with an intact building must not be presented as a miss')
+  assert(api.strikeFeedback(3, stages[2]).cue === 'strike-impact', 'occupied zero-damage contact needs its impact cue')
+  assert(api.strikeSequence(outcome, false).at(-1)!.kind === 'hit', 'an empty locked target must remain a miss without a false contact')
+}
+console.log('✓ enemy Pusher contact with buildings stays distinct from empty-target misses')
 
 assert(typeof api.ActionPlayback === 'function', 'playback must own pending callbacks and input lock')
 const playback = new api.ActionPlayback()

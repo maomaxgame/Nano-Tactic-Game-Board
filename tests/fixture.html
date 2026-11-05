@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactical game test fixture</title>
+<div id="app"></div>
+<script type="module">
+import { SoundEffects } from '/src/sfx.ts'
+window.fixtureSounds = []
+window.fixtureAudioStates = []
+window.fixtureErrors = []
+window.fixtureEntrances = 0
+window.addEventListener('error', (event) => window.fixtureErrors.push(event.message))
+window.addEventListener('unhandledrejection', (event) => window.fixtureErrors.push(String(event.reason)))
+document.addEventListener('animationstart', (event) => {
+  if (event.target.id === 'result-label') window.fixtureEntrances++
+})
+const play = SoundEffects.prototype.play
+SoundEffects.prototype.play = function(cue) {
+  window.fixtureSounds.push({ cue, stage: document.querySelector('#map-table')?.dataset.stage })
+  return play.call(this, cue)
+}
+const query = new URLSearchParams(location.search)
+if (query.get('audio') === 'blocked') {
+  window.AudioContext = function() { throw new Error('Audio deliberately unavailable in browser test') }
+} else if (window.AudioContext) {
+  const create = AudioContext.prototype.createOscillator
+  AudioContext.prototype.createOscillator = function() {
+    window.fixtureAudioStates.push(this.state)
+    return create.call(this)
+  }
+}
+await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}`)
+</script>
+</html>

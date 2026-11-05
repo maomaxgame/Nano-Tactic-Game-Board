@@ -14,6 +14,12 @@ export function matchStatus(game: Game): string {
   return game.turn === 0 ? 'Your turn' : 'Enemy turn'
 }
 
+export function battleResult(game: Game, busy: boolean): { label: 'Victory' | 'Defeat', detail: string } | null {
+  if (busy || game.winner === null) return null
+  const label = game.winner === 0 ? 'Victory' : 'Defeat'
+  return { label, detail: matchStatus(game).replace(`${label} — `, '') }
+}
+
 function coordinates(position: Position): string {
   return `${position.row + 1},${position.column + 1}`
 }

@@ -1,11 +1,12 @@
 import './style.css'
-import { createExampleMap, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, resizeMap, type Cell } from './map'
+import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
 import { BUILDING_HEALTH, COLLISION_DAMAGE, createGame, DEFENSE_ROUNDS, endTurn, enemyAttackPreviews, enemyTurnActions, hasAvailableActions, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewTarget, chooseCell, describeStrike, enemyIntentText, liveFeedback, matchStatus, missionText, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewTarget, battleResult, chooseCell, describeStrike, enemyIntentText, liveFeedback, matchStatus, missionText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { selectionPreview } from './selection'
-import { ActionPlayback, displayedIntents, intentConnections, strikeSequence, type StrikeStage } from './combat-animation'
+import { ActionPlayback, displayedIntents, intentConnections, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
+import { SoundEffects } from './sfx'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -41,7 +42,6 @@ app.innerHTML = `
       </div>
       <div class="hud-actions">
         <button class="button button--primary" id="end-turn" type="button">End turn <span aria-hidden="true">↗</span></button>
-        <button class="button button--primary" id="new-match" type="button" hidden>New match</button>
         <details class="settings">
           <summary aria-label="Map settings" title="Map settings">⚙</summary>
           <div class="settings-menu">
@@ -56,6 +56,13 @@ app.innerHTML = `
         <div class="map-stage"><div class="board"><table class="map" id="map-table"></table><svg class="intent-paths" id="intent-paths" aria-hidden="true"></svg></div></div>
       </div>
       <div class="end-prompt" id="end-prompt" hidden><button class="button button--primary end-prompt-button" id="end-turn-center" type="button">No actions available · End turn ↗</button></div>
+      <section class="battle-result" id="battle-result" role="region" aria-labelledby="result-label" hidden>
+        <div class="battle-result-panel">
+          <span class="result-index">TACTICAL COMMAND / MISSION REPORT</span>
+          <div role="status" aria-live="polite" aria-atomic="true"><h1 id="result-label"></h1><p id="result-detail"></p></div>
+          <button class="button button--primary" id="new-match" type="button">New battle <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -70,7 +77,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Whole numbers only: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Resizing restarts the mission. The ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} layout cannot be cropped. New match and Restart match restore its original size.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. New battle and Restart match generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Blue units deploy on the left; 2–5 enemies deploy outside their starting zone.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Cancel</button><button class="button button--primary" type="submit">Apply changes <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -86,6 +93,9 @@ const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
 const centerEndTurnButton = document.querySelector<HTMLButtonElement>('#end-turn-center')!
 const endPrompt = document.querySelector<HTMLElement>('#end-prompt')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
+const resultPanel = document.querySelector<HTMLElement>('#battle-result')!
+const resultLabel = document.querySelector<HTMLElement>('#result-label')!
+const resultDetail = document.querySelector<HTMLElement>('#result-detail')!
 const settings = document.querySelector<HTMLDetailsElement>('.settings')!
 const turnStatus = document.querySelector<HTMLElement>('#turn-status')!
 const missionStatus = document.querySelector<HTMLElement>('#mission-status')!
@@ -100,7 +110,7 @@ const form = document.querySelector<HTMLFormElement>('#size-form')!
 const rowsInput = document.querySelector<HTMLInputElement>('#rows')!
 const columnsInput = document.querySelector<HTMLInputElement>('#columns')!
 const errorMessage = document.querySelector<HTMLElement>('#size-error')!
-let setupMap = createExampleMap()
+let setupMap = createScenario()
 let game = createGame(setupMap)
 let selected: Position | null = null
 let hoveredCell: Position | null = null
@@ -109,9 +119,13 @@ let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
 let strikeStage: StrikeStage | null = null
+let impact: 'projectile' | 'melee' | null = null
 let viewMap: GameCell[][] | null = null
 let viewPlans: EnemyAttackPreview[] | null = null
 const playback = new ActionPlayback()
+const sounds = new SoundEffects()
+document.addEventListener('pointerdown', () => sounds.unlock(), { capture: true })
+document.addEventListener('keydown', () => sounds.unlock(), { capture: true })
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 let zoom = 1
 let targetZoom = 1
@@ -143,15 +157,17 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const isRuin = cell.buildingHealth === 0
   const isSelected = selected !== null && positionKey(selected) === key
   const strike = visual?.kind === 'attack' ? visual : null
+  const impactOnTarget = impact && strike && positionKey(strike.position) === key
   const effects = strikeStage?.effects.filter(({ position }) => positionKey(position) === key) ?? []
   const moving = visual?.kind === 'move' && positionKey(visual.to) === key
     || strikeStage?.kind === 'push' && strike?.outcome.push && positionKey(strike.outcome.push.to) === key
-  const source = strikeStage && ['aim', 'travel', 'hit'].includes(strikeStage.kind) && strike && positionKey(strike.from) === key
+  const source = strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind) && strike && positionKey(strike.from) === key
   const blocked = strikeStage?.kind === 'collision' && strike?.outcome.push && [strike.outcome.push.from, strike.outcome.push.to].some((position) => positionKey(position) === key)
   let effectLabel = ''
   if (visual?.kind === 'move' && moving) effectLabel = `MOVE ${directionSymbol(visual.from, visual.to)}`
   if (visual?.kind === 'failure' && positionKey(visual.position) === key) effectLabel = 'INVALID'
   if (strikeStage?.kind === 'hit' && strike && positionKey(strike.position) === key) effectLabel = effects.length ? `HIT −${effects[0].damage}` : 'MISS'
+  if (strikeStage?.kind === 'contact' && strike && positionKey(strike.position) === key) effectLabel = 'CONTACT'
   if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `PUSH ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
   if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCK' : 'COLLISION'} −${effects[0].damage}`
   if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'SUNK' : effects[0].target === 'building' ? 'RUIN' : 'KO'
@@ -168,7 +184,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     isRuin ? 'tile--ruin' : '',
     moving ? 'tile--moving' : '',
     effectLabel || blocked ? 'tile--effect' : '',
-    effects.length && strikeStage?.kind === 'hit' ? 'tile--impact' : '',
+    impactOnTarget ? 'tile--impact' : '',
     blocked || strikeStage?.kind === 'collision' && effects.length ? 'tile--collision' : '',
     strikeStage?.kind === 'death' && effects.length ? (effects[0].cause === 'water' ? 'tile--sinking' : 'tile--dying') : '',
     source ? 'tile--attacker' : '',
@@ -190,7 +206,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}`
   const attackDirection = source ? ` style="--attack-x: ${Math.sign(strike!.position.column - column) * 12}%; --attack-y: ${Math.sign(strike!.position.row - row) * 12}%"` : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${objective}${intention}${badge}</button></td>`
+  const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(strike!.position.row - strike!.from.row, strike!.position.column - strike!.from.column) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}" title="${description}">${building}${unit}${marker}${objective}${intention}${badge}${hitEffect}</button></td>`
 }
 
 function renderAttackPreview() {
@@ -237,7 +254,7 @@ function renderConnections(plans: EnemyAttackPreview[]) {
   if (visual?.kind === 'move' || visual?.kind === 'attack' && strikeStage?.kind === 'push') {
     const movement = visual.kind === 'move' ? visual : { from: visual.outcome.push!.from, path: [visual.outcome.push!.to] }
     actionPath = [movement.from, ...movement.path].map((position, index) => `${index ? 'L' : 'M'} ${position.column * 100 + 50} ${position.row * 100 + 50}`).join(' ')
-  } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit'].includes(strikeStage.kind)) {
+  } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind)) {
     actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome }])[0]?.path ?? ''
   }
   intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#ffcc86" stroke="#231f19" stroke-width="3"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#efffff" stroke="#16333c" stroke-width="3"/></marker></defs>${paths}${actionPath ? `<g class="action-connection action-connection--${strikeStage?.kind ?? 'move'}"><path class="path-backing" d="${actionPath}"/><path class="action-line" pathLength="100" d="${actionPath}" marker-end="url(#action-arrow)"/></g>` : ''}<g id="preview-layer"></g>`
@@ -286,14 +303,23 @@ function renderMap(focus?: Position) {
   }
   endTurnButton.disabled = playback.busy || game.turn !== 0 || game.winner !== null
   endTurnButton.hidden = displayedGame.winner !== null
-  newMatchButton.hidden = displayedGame.winner === null
+  const outcome = battleResult(game, playback.busy)
+  const enteringResult = resultPanel.hidden && outcome !== null
+  resultPanel.hidden = outcome === null
+  mapScroll.inert = outcome !== null
+  if (enteringResult) {
+    resultPanel.dataset.outcome = outcome.label.toLowerCase()
+    resultLabel.textContent = outcome.label
+    resultDetail.textContent = outcome.detail
+    newMatchButton.focus({ preventScroll: true })
+  }
   endPrompt.hidden = playback.busy || game.winner !== null || game.turn !== 0 || hasAvailableActions(game)
   selectionStatus.textContent = displayedGame.winner !== null ? 'Start a new match to play again.' : game.turn === 1 ? 'Resolving locked attacks, then enemy repositioning.' : selectedUnit
     ? `${inspectingEnemy ? 'Enemy preview' : 'Selected'}: ${UNIT_STATS[selectedUnit.unitID].name} · ${selectedUnit.health}/${UNIT_STATS[selectedUnit.unitID].health} HP${inspectingEnemy ? ' · fresh turn' : ` · ${unitStatus(selectedUnit)}`}`
     : 'Select a friendly unit or inspect an enemy.'
   friendlyStatus.textContent = units.filter(({ unit }) => unit.teamID === 0).map(({ unit, row, column }) => `${UNIT_STATS[unit.unitID].name} ${row + 1},${column + 1}: ${unitStatus(unit)}`).join('  •  ')
   const stageMessage = visual?.kind === 'attack' && strikeStage
-    ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', push: 'Push', collision: 'Collision', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
+    ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
   const previewImage = selectionPreview(selected ? game.map[selected.row]?.[selected.column] ?? null : null)
@@ -310,10 +336,12 @@ function clearTimers() {
   zoomFrame = 0
   targetZoom = zoom
   playback.cancel()
+  sounds.clear()
   for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
   viewMap = null
   viewPlans = null
   strikeStage = null
+  impact = null
   visual = null
 }
 
@@ -333,11 +361,17 @@ async function presentAction(effect: NonNullable<typeof visual>, before: GameCel
   const currentGame = game
   const steps: { duration: number, show: () => void }[] = []
   if (effect.kind === 'attack') {
-    for (const stage of strikeSequence(effect.outcome)) {
+    const unitID = before[effect.from.row][effect.from.column].unit!.unitID
+    const target = before[effect.position.row]?.[effect.position.column]
+    const targetPresent = Boolean(target?.unit) || (target?.buildingHealth ?? 0) > 0
+    for (const stage of strikeSequence(effect.outcome, targetPresent)) {
       const duration = reducedMotion.matches ? (stage.kind === 'death' ? 450 : 250)
-        : { aim: 180, travel: 280, hit: 400, push: 360, collision: 420, death: 650 }[stage.kind]
+        : { aim: 180, travel: 280, hit: 400, contact: 220, push: 360, collision: 420, death: 650 }[stage.kind]
       steps.push({ duration, show: () => {
         strikeStage = stage
+        const feedback = strikeFeedback(unitID, stage)
+        impact = feedback.impact
+        if (feedback.cue) sounds.play(feedback.cue)
         for (const event of stage.effects) {
           const cell = viewMap![event.position.row][event.position.column]
           if (event.unit) cell.unit = { ...event.unit, health: event.remainingHealth }
@@ -356,6 +390,7 @@ async function presentAction(effect: NonNullable<typeof visual>, before: GameCel
     const duration = effect.kind === 'move' ? (reducedMotion.matches ? 350 : Math.max(360, effect.path.length * 200)) : 650
     steps.push({ duration, show: () => {
       if (effect.kind === 'move') {
+        sounds.play('move')
         viewMap![effect.to.row][effect.to.column].unit = game.map[effect.to.row][effect.to.column].unit
         viewMap![effect.from.row][effect.from.column].unit = null
       }
@@ -367,6 +402,7 @@ async function presentAction(effect: NonNullable<typeof visual>, before: GameCel
   if (!completed || game !== currentGame) return false
   visual = null
   strikeStage = null
+  impact = null
   viewMap = null
   viewPlans = null
   renderMap()
@@ -375,15 +411,22 @@ async function presentAction(effect: NonNullable<typeof visual>, before: GameCel
 
 function startMatch(map: Cell[][], message: string) {
   clearTimers()
+  finishPan()
+  dragged = false
   setupMap = map
   game = createGame(setupMap)
   selected = null
+  hoveredCell = null
+  previewedTarget = null
+  resultPanel.hidden = true
   activeCell = firstFriendlyCell(game.map)
   visual = null
   feedback = message
   settings.open = false
   renderMap()
   centerMap()
+  mapScroll.focus({ preventScroll: true })
+  sounds.play('confirm')
 }
 
 function clearError() {
@@ -400,10 +443,17 @@ document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click
   clearError()
   dialog.showModal()
   rowsInput.focus()
+  sounds.play('confirm')
 })
 
-document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('click', () => dialog.close())
-document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', () => dialog.close())
+function closeSize() {
+  dialog.close()
+  sounds.play('back')
+}
+document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('click', closeSize)
+document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', closeSize)
+dialog.addEventListener('cancel', () => sounds.play('back'))
+settings.querySelector('summary')!.addEventListener('click', () => sounds.play(settings.open ? 'back' : 'confirm'))
 rowsInput.addEventListener('input', clearError)
 columnsInput.addEventListener('input', clearError)
 
@@ -465,11 +515,15 @@ app.addEventListener('click', (event) => {
 
 app.addEventListener('contextmenu', (event) => {
   event.preventDefault()
-  if (dialog.open) dialog.close()
-  else if (settings.open) settings.open = false
+  if (dialog.open) closeSize()
+  else if (settings.open) {
+    settings.open = false
+    sounds.play('back')
+  }
   else if (selected && !playback.busy) {
     selected = null
     feedback = 'Unit deselected.'
+    sounds.play('back')
     renderMap()
   }
 })
@@ -485,6 +539,7 @@ app.addEventListener('click', (event) => {
   if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null
   feedback = 'Unit deselected.'
+  sounds.play('back')
   renderMap()
 })
 
@@ -496,13 +551,13 @@ form.addEventListener('submit', (event) => {
     const invalidRows = !isValidDimensions(rows, EXAMPLE_MAP_SIZE.columns)
     rowsInput.setAttribute('aria-invalid', String(invalidRows))
     columnsInput.setAttribute('aria-invalid', String(!isValidDimensions(EXAMPLE_MAP_SIZE.rows, columns)))
-    errorMessage.textContent = `Enter whole numbers: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}. The mission layout cannot be cropped.`
+    errorMessage.textContent = `Enter whole numbers: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.`
     errorMessage.hidden = false
     const invalidInput = invalidRows ? rowsInput : columnsInput
     invalidInput.focus()
     return
   }
-  startMatch(resizeMap(setupMap, rows, columns), 'Map resized and mission restarted. Restart restores the original mission size.')
+  startMatch(createScenario(rows, columns, setupMap), 'New scenario generated at the chosen size. Restart restores the default board dimensions.')
   dialog.close()
 })
 
@@ -528,6 +583,7 @@ attackPreview.addEventListener('focusout', () => {
 attackPreview.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     event.preventDefault()
+    sounds.play('back')
     table.querySelector<HTMLButtonElement>(`[data-row="${activeCell.row}"][data-column="${activeCell.column}"]`)?.focus()
   }
 })
@@ -583,6 +639,7 @@ table.addEventListener('click', (event) => {
 
 async function beginEnemyTurn() {
   if (playback.busy || !endTurn(game)) return
+  sounds.play('confirm')
   selected = null
   feedback = 'Resolving locked attacks, then enemy repositioning.'
   const currentGame = game
@@ -614,8 +671,11 @@ centerEndTurnButton.addEventListener('click', () => {
   mapScroll.focus({ preventScroll: true })
   beginEnemyTurn()
 })
-newMatchButton.addEventListener('click', () => startMatch(createExampleMap(), `New mission started. Defend at least one building for ${DEFENSE_ROUNDS} rounds.`))
-document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => startMatch(createExampleMap(), `New mission started. Defend at least one building for ${DEFENSE_ROUNDS} rounds.`))
+function newBattle() {
+  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), `New scenario generated. Defend at least one building for ${DEFENSE_ROUNDS} rounds.`)
+}
+newMatchButton.addEventListener('click', newBattle)
+document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)
 
 function fitMap() {
   const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, game.map.length, game.map[0].length)

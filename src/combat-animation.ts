@@ -1,4 +1,6 @@
 import type { AttackForecast, EnemyAttackPreview, StrikeEffect } from './game.js'
+import type { UnitID } from './map.js'
+import type { SoundCue } from './sfx.js'
 
 export function intentConnections(plans: EnemyAttackPreview[]) {
   return plans.flatMap((plan) => {
@@ -23,18 +25,28 @@ export function intentConnections(plans: EnemyAttackPreview[]) {
   })
 }
 
-export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
+export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
+
+export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: SoundCue | null, impact: 'projectile' | 'melee' | null } {
+  const melee = unitID === 0 || unitID === 3
+  if (stage.kind === 'travel') return { cue: melee ? 'strike' : 'shot', impact: null }
+  if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'hit') || stage.kind === 'contact') {
+    return { cue: melee ? 'strike-impact' : 'shot-impact', impact: melee ? 'melee' : 'projectile' }
+  }
+  return { cue: stage.kind === 'death' && stage.effects.some(({ cause, defeated }) => cause === 'water' && defeated) ? 'drown' : null, impact: null }
+}
 
 export function displayedIntents(current: EnemyAttackPreview[], before: EnemyAttackPreview[] | null, stage: StrikeStage | null): EnemyAttackPreview[] {
   if (before && (stage?.kind === 'aim' || stage?.kind === 'travel')) return before
-  if (stage?.kind !== 'hit' || !before) return current
+  if (stage?.kind !== 'hit' && stage?.kind !== 'contact' || !before) return current
   return current.map((plan) => before.find(({ order }) => order === plan.order) ?? plan)
 }
 
-export function strikeSequence(outcome: AttackForecast): StrikeStage[] {
+export function strikeSequence(outcome: AttackForecast, targetPresent = false): StrikeStage[] {
   const stages: StrikeStage[] = [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] }]
   const hits = outcome.effects.filter(({ cause }) => cause === 'hit')
-  if (hits.length || !outcome.push) stages.push({ kind: 'hit', effects: hits })
+  if (hits.length || !outcome.push && !targetPresent) stages.push({ kind: 'hit', effects: hits })
+  else stages.push({ kind: 'contact', effects: [] })
   if (outcome.push) stages.push({ kind: outcome.push.blocked ? 'collision' : 'push', effects: outcome.effects.filter(({ cause }) => cause === 'collision') })
   const deaths = outcome.effects.filter(({ defeated }) => defeated)
   if (deaths.length) stages.push({ kind: 'death', effects: deaths })

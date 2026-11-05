@@ -29,6 +29,20 @@ function match(distance: number): Game {
   return createGame(map)
 }
 
+test('battle result waits for playback and distinguishes victory and both defeats', () => {
+  const battleResult = (interactionExports as unknown as { battleResult?: (game: Game, busy: boolean) => { label: string, detail: string } | null }).battleResult
+  assert(typeof battleResult === 'function', 'battleResult must present terminal outcomes only after playback')
+  const game = match(2)
+  assert(battleResult(game, false) === null && battleResult(game, true) === null, 'active battles must hide the result panel')
+  for (const [winner, reason, label, detail] of [[0, 'defense', 'Victory', 'defended'], [1, 'buildings', 'Defeat', 'buildings destroyed'], [1, 'elimination', 'Defeat', 'friendly units lost']] as const) {
+    game.winner = winner
+    game.resultReason = reason
+    assert(battleResult(game, true) === null, 'terminal combat must finish presentation before the result is shown')
+    const result = battleResult(game, false)
+    assert(result?.label === label && result.detail.includes(detail), 'result label and explanation must match the resolved outcome')
+  }
+})
+
 type Preview = { label: string, text: string, outcome: import('./game.js').AttackForecast, marks: { position: Position, kind: string, text: string }[] }
 function boardPreview(game: Game, selected: Position | null, target: Position | null): Preview | null {
   const preview = (interactionExports as unknown as { attackPreview?: (game: Game, selected: Position | null, target: Position | null) => Preview | null }).attackPreview

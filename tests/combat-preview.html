@@ -11,7 +11,8 @@
 </style>
 <h1 id="status" role="status">Running combat preview checks…</h1>
 <ol id="results"></ol>
-<iframe title="Real tactical game" src="/"></iframe>
+<p>Run <code>pnpm test:browser</code> and open this page in Google Chrome. The UI uses the fixed authored map fixture.</p>
+<iframe title="Real tactical game" src="/tests/fixture.html"></iframe>
 <script type="module">
 const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
 let count = 0

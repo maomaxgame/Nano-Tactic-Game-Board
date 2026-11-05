@@ -105,6 +105,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .end-prompt { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .end-prompt-button { max-width: calc(100vw - 24px); min-height: 58px; padding-inline: 24px; border: 2px solid #fff9d5; box-shadow: 0 8px 32px #000b, 0 0 0 5px #172a20c9; font-size: 16px; text-align: center; white-space: normal; pointer-events: auto; }
 
+.battle-result { position: absolute; z-index: 26; inset: 0; display: grid; place-items: center; padding: 16px; background: #07100dbd; }
+.battle-result-panel { width: min(420px, 100%); max-height: 100%; overflow: auto; padding: 26px 22px; border: 2px solid #a5c77d; background: linear-gradient(180deg, #293b32, #17281f); box-shadow: inset 0 4px #bfdc8d, 0 12px 40px #0009; text-align: center; }
+.result-index { color: #adbfaf; font: 700 10px/1.4 'Courier New', monospace; letter-spacing: .08em; }
+#result-label { margin: 18px 0 10px; color: #d1eaa0; font: 900 clamp(32px, 6vw, 54px)/1 'Courier New', monospace; letter-spacing: .08em; text-transform: uppercase; animation: result-entrance 260ms ease-out both; }
+#result-detail { margin: 0 0 24px; color: #e2eadb; font-size: 13px; line-height: 1.4; }
+.battle-result #new-match { min-width: 170px; }
+.battle-result[data-outcome='defeat'] .battle-result-panel { border-color: #d18e78; box-shadow: inset 0 4px #ff9e8d, 0 12px 40px #0009; }
+.battle-result[data-outcome='defeat'] #result-label { color: #ffb29c; }
+@keyframes result-entrance { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+
 @keyframes effect-pop { from { transform: translate(-50%, -50%) scale(.6); } to { transform: translate(-50%, -50%) scale(1); } }
 
 .size-dialog { width: min(500px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 26px; border: 1px solid #67805d; background: #1c2c24; color: #edf3e8; box-shadow: 0 24px 90px rgba(0, 0, 0, .55); }
@@ -204,7 +214,18 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
 .map[data-stage='aim'] .tile--attacker .unit-group { animation: attack-reaction 180ms ease-out; }
 .tile--attacker .tile-unit-base { border-color: #fff9df; box-shadow: 0 0 0 2px #18201b; }
 .tile--impact .unit-group { animation: hit-reaction 400ms ease-out; }
+.tile--impact .tile-building { animation: hit-reaction 400ms ease-out; }
 .tile--impact .tile-button, .tile--collision .tile-button { box-shadow: inset 0 0 0 2px #17201c, inset 0 0 0 5px #fff1cb; }
+.combat-impact { position: absolute; z-index: 12; inset: 17%; pointer-events: none; }
+.combat-impact::before, .combat-impact::after { content: ''; position: absolute; }
+.combat-impact--projectile::before { inset: 0; background: #fff4cd; clip-path: polygon(50% 0, 60% 30%, 88% 12%, 70% 40%, 100% 50%, 70% 60%, 88% 88%, 60% 70%, 50% 100%, 40% 70%, 12% 88%, 30% 60%, 0 50%, 30% 40%, 12% 12%, 40% 30%); animation: impact-flash 280ms ease-out both; }
+.combat-impact--projectile::after { inset: 15%; border: 3px solid #f6ac62; animation: impact-ring 320ms ease-out both; }
+.combat-impact--melee { transform: rotate(var(--impact-angle)); }
+.combat-impact--melee::before { inset: 38% -8%; border: 1px solid #16333b; background: #dcffff; box-shadow: 0 3px #82cbd0, 0 -2px #fff4cd; clip-path: polygon(0 40%, 90% 0, 100% 50%, 90% 100%, 0 65%); animation: melee-contact 200ms ease-out both; }
+.combat-impact--melee::after { inset: 17% 8% 17% 45%; border: 3px solid #fff4cd; border-left-color: transparent; animation: impact-flash 240ms ease-out both; }
+@keyframes impact-flash { from { opacity: 0; transform: scale(.45); } 25% { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(1.15); } }
+@keyframes impact-ring { from { opacity: 1; transform: rotate(45deg) scale(.4); } to { opacity: 0; transform: rotate(45deg) scale(1.3); } }
+@keyframes melee-contact { from { opacity: 0; transform: translateX(-20%) scaleX(.4); } 35% { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12%); } }
 .tile--collision .unit-group { animation: collision-reaction 420ms ease-out; }
 .tile--collision .tile-button::before { content: '⊣'; position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; color: #fff4cf; text-shadow: 1px 1px 2px #111; font-size: calc(var(--tile-size) * .75); }
 .tile--dying .unit-group, .tile--dying .tile-building { animation: unit-death 650ms ease-in forwards; }
@@ -227,6 +248,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .hud-status:fo
   .action-connection--travel .action-line { animation: none; stroke-dasharray: none; }
   .map[data-stage='aim'] .tile--attacker .unit-group { animation: none; }
   .effect-badge, .tile--attacker .unit-group, .tile--impact .unit-group, .tile--collision .unit-group,
-  .tile--dying .unit-group, .tile--dying .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before { animation: none; }
+  .tile--dying .unit-group, .tile--dying .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before,
+  .tile--impact .tile-building, .combat-impact::before, .combat-impact::after, #result-label { animation: none; }
   .tile--dying .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }
 }

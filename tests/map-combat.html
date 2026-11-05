@@ -10,9 +10,9 @@
   .fail { color: #ffaaa0; }
 </style>
 <h1 id="status" role="status">Running map and combat checks…</h1>
-<p>Run with <code>pnpm dev --host 127.0.0.1</code>, then open this page in Google Chrome. Repeat with reduced motion emulated in DevTools.</p>
+<p>Run with <code>pnpm test:browser</code>, then open this page in Google Chrome. Repeat with reduced motion emulated in DevTools. The UI uses the fixed authored map fixture.</p>
 <ol id="results"></ol>
-<iframe id="game" src="/" title="Game under test"></iframe>
+<iframe id="game" src="/tests/fixture.html" title="Game under test"></iframe>
 <script type="module">
 const frame = document.querySelector('#game')
 const results = document.querySelector('#results')

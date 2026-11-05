@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle feedback browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  li { margin: 4px 0; }
+  button { padding: 10px 16px; }
+  iframe { display: block; width: 100%; height: 680px; margin-top: 16px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Battle feedback checks ready</h1>
+<p>Run <code>pnpm test:browser</code>, open in Google Chrome, then start checks to allow real audio. Repeat with reduced motion emulated in DevTools.</p>
+<button id="run">Run battle feedback checks</button>
+<ol id="results"></ol>
+<iframe title="Tactical game under test" src="/tests/fixture.html"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results'), run = document.querySelector('#run')
+function check(value, message) { if (!value) throw new Error(message) }
+async function until(predicate, message, timeout = 20000) {
+  const deadline = performance.now() + timeout
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const li = document.createElement('li')
+  li.textContent = `PASS: ${message}`
+  results.append(li)
+  status.textContent = `${results.children.length} battle feedback checks passed; running…`
+}
+async function load(mode, extra = '') {
+  frame.src = `/tests/fixture.html?fixture=${mode}&${extra}`
+  await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+  await until(() => frame.contentDocument.querySelector('.tile-unit'), `${mode} fixture loaded`)
+  return controls()
+}
+function controls() {
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = (selector) => doc.querySelector(selector)
+  return {
+    doc, win, get,
+    cell: (row, column) => get(`[data-row="${row}"][data-column="${column}"]`),
+    stage: () => get('#map-table').dataset.stage,
+    ready: () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled,
+    outcome: () => !get('#battle-result').hidden,
+    reset: () => get('#restart-match').click(),
+    count: (cue) => win.fixtureSounds.filter((event) => event.cue === cue).length,
+  }
+}
+run.addEventListener('click', async () => {
+  run.disabled = true
+  results.replaceChildren()
+  status.dataset.state = 'running'
+  try {
+    await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
+    let c = controls()
+    c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+    const quiet = c.win.fixtureSounds.length
+    c.cell(5, 2).click()
+    c.cell(5, 4).focus()
+    check(!c.get('#attack-preview').hidden && c.win.fixtureSounds.length === quiet, 'selection and keyboard previews must stay silent')
+    c.cell(5, 4).click()
+    await until(() => c.stage() === 'travel', 'projectile launch')
+    check(c.count('shot') === 1 && !c.get('.combat-impact'), 'shot sound belongs to travel, before target impact')
+    await until(() => c.stage() === 'hit', 'projectile impact')
+    check(c.cell(5, 4).querySelector('.combat-impact--projectile') && c.count('shot-impact') === 1, 'ranged impact and sound must identify the struck cell')
+    if (c.win.matchMedia('(prefers-reduced-motion: reduce)').matches) check(c.win.getComputedStyle(c.get('.combat-impact'), '::before').animationName === 'none', 'reduced motion must use static hit feedback')
+    c.cell(5, 4).click()
+    await until(c.ready, 'projectile completion')
+    check(c.count('shot') === 1 && c.count('shot-impact') === 1 && !c.get('.combat-impact'), 'busy input must not replay effects or sounds')
+    report('Ranged launch/impact synchronization, silent previews, busy-input protection and cleanup')
+
+    c.reset()
+    c.cell(3, 2).click(); c.cell(3, 3).click()
+    await until(() => c.stage() === 'hit', 'melee contact')
+    check(c.cell(3, 3).querySelector('.combat-impact--melee') && c.cell(3, 3).querySelector('.unit-group') && !c.cell(3, 4).querySelector('.unit-group'), 'melee impact must precede displacement at the struck target')
+    check(c.count('strike') === 1 && c.count('strike-impact') === 1, 'melee launch and contact need distinct cues')
+    await until(c.ready, 'melee completion')
+    report('Distinct melee contact on the target before its push')
+
+    c.reset()
+    c.cell(6, 4).click(); c.cell(5, 3).click()
+    await until(c.ready, 'Pusher movement')
+    check(c.count('move') === 1, 'one committed move needs one movement cue')
+    c.cell(5, 4).click()
+    await until(() => c.stage() === 'contact', 'Pusher contact')
+    check(c.cell(5, 4).querySelector('.combat-impact--melee') && !c.get('.effect-badge')?.textContent.includes('HIT'), 'Pusher must show contact without fake damage')
+    await until(() => c.stage() === 'death', 'drowning')
+    check(c.count('drown') === 1 && c.cell(5, 5).parentElement.classList.contains('tile--sinking'), 'water cue must coincide with resolved sinking')
+    await until(c.ready, 'drowning completion')
+    c.get('#open-size').click(); c.get('#cancel-size').click()
+    check(!c.get('#size-dialog').open && c.count('back') === 1, 'existing cancel action needs back feedback')
+    const cues = new Set(c.win.fixtureSounds.map((event) => event.cue))
+    check(['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back'].every((cue) => cues.has(cue)), 'all eight action cues must run through real UI flows')
+    check(c.win.fixtureAudioStates.length > 0 && c.win.fixtureAudioStates.every((state) => state === 'running'), 'real Web Audio voices must run after user input')
+    report('All eight SFX, actual running browser audio, zero-damage Pusher contact and drowning')
+
+    c.reset(); c.cell(3, 2).click(); c.cell(3, 3).click()
+    check(c.stage() === 'aim', 'cancellation fixture must be active')
+    c.reset()
+    const cancelled = c.win.fixtureSounds.length
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    check(c.ready() && !c.get('.combat-impact') && c.win.fixtureSounds.length === cancelled && c.get('#battle-result').hidden, 'restart must suppress old callbacks, sounds and result UI')
+    check(c.win.fixtureErrors.length === 0, `authored fixture errors: ${c.win.fixtureErrors}`)
+    report('Restart during combat cancels old callbacks and audiovisual feedback')
+
+    c = await load('pusher-building')
+    c.get('#end-turn').click()
+    await until(() => c.stage() === 'contact', 'enemy Pusher building contact')
+    check(c.cell(2, 8).querySelector('.combat-impact--melee') && c.count('strike-impact') === 1, 'harmless contact with a live building needs melee impact feedback')
+    check(c.cell(2, 8).getAttribute('aria-label').includes('4 of 4 health') && !c.get('.effect-badge').textContent.includes('MISS'), 'Pusher building contact must preserve HP without a false miss')
+    await until(c.ready, 'enemy Pusher contact completion')
+    report('Enemy Pusher contact with intact buildings has feedback without damage or a false miss')
+
+    c = await load('buildings')
+    c.get('#end-turn').click()
+    await until(() => c.stage() === 'hit', 'terminal building hit')
+    check(!c.outcome() && c.get('.combat-impact--melee'), 'terminal impact must finish before result display')
+    await until(() => c.stage() === 'death', 'terminal building destruction')
+    check(!c.outcome(), 'terminal destruction must finish before result display')
+    await until(c.outcome, 'building defeat')
+    check(c.get('#result-label').textContent === 'Defeat' && c.get('#result-detail').textContent.includes('buildings destroyed'), 'building defeat needs correct result')
+    check(c.doc.activeElement === c.get('#new-match'), 'result must focus the centered restart button')
+    await new Promise((resolve) => setTimeout(resolve, 320))
+    const reduced = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    check(c.win.fixtureEntrances === (reduced ? 0 : 1), 'result entrance must play once, or remain static under reduced motion')
+    check(c.count('strike') === 1 && c.count('strike-impact') === 1, 'enemy melee must use the same synchronized cues')
+    c.get('#new-match').click()
+    check(c.ready() && !c.outcome() && /Player 4 \/ Enemy [2-5]/.test(c.get('#unit-count').textContent), 'New battle must clear the result and generate a fresh playable scenario')
+    check(c.win.fixtureErrors.length === 0, `building fixture errors: ${c.win.fixtureErrors}`)
+    report('Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle')
+
+    c = await load('elimination')
+    c.get('#end-turn').click()
+    await until(c.outcome, 'squad defeat')
+    check(c.get('#result-label').textContent === 'Defeat' && c.get('#result-detail').textContent.includes('friendly units lost'), 'squad defeat needs its own explanation')
+    check(c.count('shot') === 3 && c.count('shot-impact') === 3, 'enemy ranged actions need one launch and impact per real hit')
+    check(c.win.fixtureErrors.length === 0, `elimination fixture errors: ${c.win.fixtureErrors}`)
+    report('Squad defeat and synchronized ranged SFX from the enemy team')
+
+    c = await load('victory')
+    for (let round = 0; round < 5; round++) {
+      c.get('#end-turn').click()
+      await until(() => c.ready() || c.outcome(), 'defense round')
+    }
+    check(c.outcome() && c.get('#result-label').textContent === 'Victory', 'five completed defense rounds must show victory')
+    frame.style.width = '360px'; frame.style.height = '520px'
+    await new Promise(requestAnimationFrame)
+    const panel = c.get('.map-area').getBoundingClientRect(), label = c.get('#result-label').getBoundingClientRect(), button = c.get('#new-match').getBoundingClientRect()
+    check(Math.abs(button.left + button.width / 2 - (panel.left + panel.width / 2)) < 2 && button.top > label.bottom, 'New battle must be centered below the label on a narrow viewport')
+    check(button.right <= 360 && button.bottom <= 520 && label.left >= 0, 'narrow result display must remain visible')
+    if (reduced) check(c.win.getComputedStyle(c.get('#result-label')).animationName === 'none', 'reduced motion must disable result entrance')
+    report('Defense victory and readable centered result/button on a 360px viewport')
+
+    frame.style.width = '100%'; frame.style.height = '680px'
+    c = await load('random')
+    const layouts = new Set()
+    for (let index = 0; index < 4; index++) {
+      const units = [...c.doc.querySelectorAll('.unit-group')]
+      const enemies = units.filter((unit) => unit.querySelector('.piece-team-1'))
+      check(enemies.length >= 2 && enemies.length <= 5, 'random start needs 2–5 enemies')
+      const allies = units.filter((unit) => unit.querySelector('.piece-team-0')).map((unit) => unit.closest('button'))
+      for (const building of c.doc.querySelectorAll('.tile-building')) {
+        const button = building.closest('button')
+        check(allies.some((ally) => Math.abs(Number(ally.dataset.row) - Number(button.dataset.row)) + Math.abs(Number(ally.dataset.column) - Number(button.dataset.column)) <= 3), 'protected buildings must start near the player squad')
+      }
+      for (const unit of units) {
+        const button = unit.closest('button'), column = Number(button.dataset.column), friendly = !!unit.querySelector('.piece-team-0')
+        check(friendly ? column < 3 : column >= 3, 'random starts must respect deployment zones')
+      }
+      layouts.add(units.map((unit) => `${unit.closest('button').dataset.row},${unit.closest('button').dataset.column}:${unit.querySelector('.tile-unit').className}`).join('|'))
+      c.reset()
+    }
+    check(layouts.size === 4, 'consecutive starts must produce varied tactical deployments')
+    c.get('#open-size').click()
+    c.get('#rows').value = '12'; c.get('#columns').value = '16'; c.get('#size-form').requestSubmit()
+    check(c.doc.querySelectorAll('#map-table tr').length === 12 && c.doc.querySelectorAll('#map-table tr')[0].children.length === 16, 'applying dimensions must generate a scenario at the requested size')
+    c.reset()
+    check(c.doc.querySelectorAll('#map-table tr').length === 10 && c.doc.querySelectorAll('#map-table tr')[0].children.length === 12, 'restart must restore default dimensions')
+    check(c.win.fixtureErrors.length === 0, `random fixture errors: ${c.win.fixtureErrors}`)
+    report('Random deployments, nearby objectives, team zones, custom dimensions and default-size reset')
+
+    c = await load('authored', 'audio=blocked')
+    c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+    c.cell(5, 2).click(); c.cell(5, 4).click()
+    await until(c.ready, 'combat without audio')
+    check(c.win.fixtureErrors.length === 0, `unavailable audio must not cause errors: ${c.win.fixtureErrors}`)
+    report('Unavailable audio leaves combat playable without errors or rejected promises')
+    status.dataset.state = 'passed'
+    status.textContent = `PASS — ${results.children.length} battle feedback checks${reduced ? ' (reduced motion)' : ''}`
+  } catch (error) {
+    status.dataset.state = 'failed'
+    status.textContent = `FAIL after ${results.children.length} checks: ${error.message}`
+    console.error(error)
+  } finally {
+    run.disabled = false
+  }
+})
+</script>
+</html>
