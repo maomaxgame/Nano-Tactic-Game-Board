@@ -36,11 +36,11 @@ const hit = resolved(field(), 0).effects.filter(({ cause }) => cause === 'hit')
 for (const unitID of [0, 1, 2, 3]) {
   const melee = unitID === 0 || unitID === 3
   assert(api.strikeFeedback(unitID, { kind: 'aim', effects: [] }).cue === null, 'aim must not fire the weapon early')
-  assert(api.strikeFeedback(unitID, { kind: 'travel', effects: [] }).cue === (melee ? 'strike' : 'shot'), 'weapon type determines launch sound even for adjacent ranged shots')
+  assert(api.strikeFeedback(unitID, { kind: 'travel', effects: [] }).cue === (unitID === 2 ? 'grenade-launch' : melee ? 'strike' : 'shot'), 'weapon type determines launch sound even for adjacent ranged shots')
   const feedback = api.strikeFeedback(unitID, { kind: 'hit', effects: hit })
-  assert(feedback.cue === (melee ? 'strike-impact' : 'shot-impact') && feedback.impact === (melee ? 'melee' : 'projectile'), 'actual contact must synchronize matching sound and visual impact')
+  assert(feedback.cue === (unitID === 2 ? 'grenade-impact' : melee ? 'strike-impact' : 'shot-impact') && feedback.impact === (unitID === 2 ? 'grenade' : melee ? 'melee' : 'projectile'), 'actual contact must synchronize matching sound and visual impact')
   const miss = api.strikeFeedback(unitID, { kind: 'hit', effects: [] })
-  assert(miss.cue === null && miss.impact === null, 'empty target must not produce impact feedback')
+  assert(unitID === 2 ? miss.cue === 'grenade-impact' && miss.impact === 'grenade' : miss.cue === null && miss.impact === null, 'grenades explode even on empty cells; other missed attacks have no impact')
   assert(api.strikeFeedback(unitID, { kind: 'death', effects: hit.map((effect) => ({ ...effect, defeated: true })) }).cue === null, 'ordinary destruction must not sound like drowning')
   assert(api.strikeFeedback(unitID, { kind: 'death', effects: hit.map((effect) => ({ ...effect, cause: 'water', defeated: true })) }).cue === 'drown', 'resolved water destruction needs its own sound')
 }
@@ -127,7 +127,7 @@ attackOutcome(killed, { row: 1, column: 1 }, { row: 1, column: 2 })
 assert(api.intentConnections(enemyAttackPreviews(killed)).length === 0, 'dead enemies must leave no warning connection')
 const sample = { order: 1, from: { row: 1, column: 1 }, to: { row: 1, column: 3 }, status: 'attack' as const, outcome: null, target: null }
 const overlap = api.intentConnections([sample, { ...sample, order: 2 }, { ...sample, order: 3, status: 'wait', to: null }, { ...sample, order: 4, status: 'off-map' }])
-assert(overlap.length === 2 && overlap[0].path !== overlap[1].path, 'shared threats need separate visible paths; waits and cancelled attacks need none')
+assert(overlap.length === 2, 'shared threats need separate connections; waits and cancelled attacks need none')
 assert(overlap[0].to.x === overlap[1].to.x && overlap[0].to.y === overlap[1].to.y, 'separating overlapping paths must preserve exact target cell')
 console.log('✓ warning connections follow shifted locked attacks and keep overlapping threats separate')
 
@@ -197,3 +197,17 @@ assert(aiming[1].position.row === 2 && aiming[1].position.column === 2, 'aim hig
 const pushed = displayOrder(enemyTurnOrder(initiativeGame), realOrder, visibleMap, { kind: 'push', effects: [] })
 assert(pushed[1].position.row === 3 && pushed[1].position.column === 2, 'after push, initiative highlight must follow actual new position')
 console.log('✓ initiative uses real animation snapshots even when earlier enemy attacks project another displacement')
+
+const hoveredConnections = animation.intentConnections as (plans: Parameters<typeof animation.intentConnections>[0], hovered: import('./game.js').Position | null) => ReturnType<typeof animation.intentConnections>
+assert(hoveredConnections([sample], null).length === 0, 'no hovered source or target must hide all warning arrows')
+assert(hoveredConnections([sample], sample.from).length === 1 && hoveredConnections([sample], sample.to).length === 1, 'hovering source or planned target must reveal its arrow')
+assert(hoveredConnections([sample], { row: 0, column: 0 }).length === 0, 'unrelated cells must not reveal warnings')
+assert(hoveredConnections([sample, { ...sample, order: 2, from: { row: 2, column: 3 } }], sample.to).length === 2, 'shared target hover must reveal every incoming arrow')
+const direct = animation.intentConnections([sample])[0]
+assert(direct.path.includes(' L ') && !direct.path.includes(' C '), 'direct-fire preview must be straight')
+const blast = [{ row: 1, column: 3 }]
+const grenade = animation.intentConnections([{ ...sample, outcome: { damage: 2, remainingHealth: 10, defeated: false, effects: [], push: null, impact: sample.to, blast } }])[0]
+assert(grenade.path.includes(' C ') && grenade.path !== direct.path, 'grenade preview must visibly arc')
+const intercepted = animation.intentConnections([{ ...sample, outcome: { damage: 3, remainingHealth: 9, defeated: false, effects: [], push: null, impact: { row: 1, column: 2 } } }])[0]
+assert(intercepted.to.x === 250, 'straight arrow must end on the real blocker, not the intended target')
+console.log('✓ hover filtering distinguishes straight, intercepted and arcing intentions')

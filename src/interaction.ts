@@ -71,10 +71,12 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
+  const damageDescription = preview.outcome.blast ? `${UNIT_STATS[2].damage} center damage · 1 adjacent damage` : `${directDamage} direct damage`
+  const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
   const targetName = preview.target?.unitID != null ? UNIT_STATS[preview.target.unitID].name
     : preview.target?.buildingID === 1 ? 'Maison' : preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
   return {
-    text: `${text}. ${directDamage} direct damage · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`,
+    text: `${text}. ${damageDescription} · ${totalDamage} damage total · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`,
     summary: `${targetName} ${compactAttackText(preview.outcome)}`,
   }
 }
@@ -119,25 +121,38 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
   if (!selected || !target || game.turn !== 0 || game.map[selected.row]?.[selected.column]?.unit?.teamID !== 0) return null
   const forecast = attackForecast(game, selected, target)
   if (!forecast) return null
-  const health = game.map[target.row][target.column].unit!.health
+  const impact = forecast.impact ?? target
+  const victim = game.map[impact.row]?.[impact.column]
+  const health = victim?.unit?.health ?? victim?.buildingHealth ?? 0
   const directDamage = forecast.effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
+  const damageDescription = forecast.blast ? `${UNIT_STATS[2].damage} center damage · 1 adjacent damage` : `${directDamage} direct damage`
+  const totalDamage = forecast.effects.reduce((total, effect) => total + effect.damage, 0)
   const push = forecast.push
-  const label = push ? (directDamage ? 'Damage + push' : 'Push only') : 'Damage only'
+  const label = forecast.blast ? 'Grenade blast' : push ? (directDamage ? 'Damage + push' : 'Push only') : 'Damage only'
   const marks: { position: Position, kind: 'target' | 'destination' | 'blocked' | 'death' | 'collateral', text: string }[] = [{
-    position: target,
+    position: impact,
     kind: push?.blocked ? 'blocked' : forecast.defeated && !push ? 'death' : 'target',
     text: push?.blocked ? `BLOCK\n−${forecast.damage} HP${forecast.defeated ? ' · KO' : ''}`
       : forecast.defeated && !push ? `KO\n−${directDamage} HP`
-        : directDamage ? `−${directDamage} HP${push ? '\n+ PUSH' : ''}` : 'PUSH\n0 DIRECT',
+        : directDamage ? `−${directDamage} HP${push ? '\n+ PUSH' : ''}` : push ? 'PUSH\n0 DIRECT' : 'BLOCKED\n0 HP',
   }]
   if (push && !push.blocked) marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? 'SINK' : 'LAND' })
   for (const effect of forecast.effects) {
     if (effect.cause !== 'collision' || effect.position.row === target.row && effect.position.column === target.column) continue
     marks.push({ position: effect.position, kind: effect.defeated ? 'death' : 'collateral', text: `${effect.defeated ? (effect.target === 'building' ? 'RUIN' : 'KO') : 'COLLISION'}\n−${effect.damage} HP` })
   }
+  if (forecast.blast) {
+    marks.length = 0
+    for (const position of forecast.blast) {
+      const effects = forecast.effects.filter((effect) => effect.position.row === position.row && effect.position.column === position.column)
+      if (!effects.length) continue
+      marks.push({ position, kind: effects.some(({ defeated }) => defeated) ? 'death' : 'collateral',
+        text: effects.map((effect) => `${effect.target === 'building' ? 'BUILDING' : effect.team === 0 ? 'ALLY' : 'ENEMY'} −${effect.damage} HP${effect.defeated ? ' · KO' : ''}`).join('\n') })
+    }
+  }
   return {
     outcome: forecast, label, marks,
-    text: `${label} · ${directDamage} direct damage · ${forecast.damage} damage total · HP ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Defeat' : ''}. ${strikeText(forecast)}`,
+    text: `${label} · ${damageDescription} · ${totalDamage} damage total · HP ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Defeat' : ''}. ${strikeText(forecast)}`,
   }
 }
 
@@ -173,7 +188,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
     const outcome = attackOutcome(game, selected!, position)!
     const message = describeStrike(0, selected!, position, outcome)
-    return result(selected, message, { kind: 'attack', from: selected!, position, damage: outcome.damage, defeated: outcome.defeated, attacker: 0, outcome })
+    return result(selected, message, { kind: 'attack', from: selected!, position: outcome.impact ?? position, damage: outcome.damage, defeated: outcome.defeated, attacker: 0, outcome })
   }
 
   if (cell?.unit?.teamID === 0) {

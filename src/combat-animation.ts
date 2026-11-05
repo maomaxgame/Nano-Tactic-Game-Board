@@ -1,34 +1,39 @@
-import type { AttackForecast, EnemyAttackPreview, StrikeEffect, GameCell, enemyTurnOrder } from './game.js'
+import type { AttackForecast, EnemyAttackPreview, StrikeEffect, GameCell, Position, enemyTurnOrder } from './game.js'
 import type { UnitID } from './map.js'
 import type { SoundCue } from './sfx.js'
 
-export function intentConnections(plans: EnemyAttackPreview[]) {
+export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null) {
   return plans.flatMap((plan) => {
     if (!plan.to || plan.status === 'wait' || plan.status === 'off-map') return []
+    if (hovered !== undefined && (!hovered || ![plan.from, plan.to].some(({ row, column }) => row === hovered.row && column === hovered.column))) return []
+    const target = plan.outcome?.impact ?? plan.to
     const from = { x: plan.from.column * 100 + 50, y: plan.from.row * 100 + 50 }
-    const to = { x: plan.to.column * 100 + 50, y: plan.to.row * 100 + 50 }
+    const to = { x: target.column * 100 + 50, y: target.row * 100 + 50 }
     const dx = to.x - from.x, dy = to.y - from.y
     const length = Math.hypot(dx, dy)
     if (length === 0) return []
     const direction = { x: dx / length, y: dy / length }
-    const side = plan.order % 2 ? 1 : -1
-    const bend = Math.min(28, length * .15) * side
+    const blast = plan.outcome?.blast ?? []
+    const bend = Math.min(100, length * .4) * (dx >= 0 ? -1 : 1)
     const normal = { x: -direction.y * bend, y: direction.x * bend }
     // Endpoints stay inside their own cells so adjacent targets cannot be mistaken for neighbors.
     const start = { x: from.x + direction.x * 30, y: from.y + direction.y * 30 }
     const end = { x: to.x - direction.x * 32, y: to.y - direction.y * 32 }
     const first = { x: start.x + dx * .2 + normal.x, y: start.y + dy * .2 + normal.y }
     const last = { x: end.x - dx * .2 + normal.x, y: end.y - dy * .2 + normal.y }
-    return [{ order: plan.order, from, to, start, end,
-      path: `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`,
+    return [{ order: plan.order, from, to, start, end, blast,
+      path: blast.length ? `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`
+        : `M ${start.x} ${start.y} L ${end.x} ${end.y}`,
     }]
   })
 }
 
 export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
 
-export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: SoundCue | null, impact: 'projectile' | 'melee' | null } {
+export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: SoundCue | null, impact: 'projectile' | 'melee' | 'grenade' | null } {
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'reinforcement')) return { cue: 'strike-impact', impact: 'melee' }
+  if (unitID === 2 && stage.kind === 'travel') return { cue: 'grenade-launch', impact: null }
+  if (unitID === 2 && stage.kind === 'hit') return { cue: 'grenade-impact', impact: 'grenade' }
   const melee = unitID === 0 || unitID === 3
   if (stage.kind === 'travel') return { cue: melee ? 'strike' : 'shot', impact: null }
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'hit') || stage.kind === 'contact') {

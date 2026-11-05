@@ -34,7 +34,7 @@ const server = await createServer({
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
-          if (mode === 'enemy-hover') window.fixtureGame = game
+          if (mode === 'enemy-hover' || mode === 'ranged') window.fixtureGame = game
           if (mode === 'unit-sizing') {
             for (let row = 0; row < 8; row++) for (const column of [4, 5]) game.map[row][column].buildingHealth = 0
             game.map[8][2].buildingHealth = 0
@@ -56,7 +56,7 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
           if (mode.startsWith('mission-') || mode === 'victory') {
@@ -106,6 +106,16 @@ const server = await createServer({
             unit(8, 1, 0, 0)
             map[8][2].buildingID = 1
             map[8][4].buildingID = 2
+          }
+          if (mode === 'ranged') {
+            for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
+            map[9][11].buildingID = 2
+            map[1][9].buildingID = 1
+            map[4][4].buildingID = 1
+            unit(5, 1, 2, 0); unit(5, 3, 0, 0); unit(4, 4, 0, 0)
+            unit(5, 4, 1, 1); unit(5, 5, 0, 1); unit(4, 5, 0, 1)
+            unit(2, 1, 1, 0); unit(2, 2, 0, 0); unit(2, 3, 0, 1); unit(2, 4, 0, 1)
+            unit(1, 7, 2, 1); unit(1, 10, 0, 1); unit(1, 11, 1, 1); unit(0, 9, 0, 0)
           }
           if (mode === 'enemy-hover') {
             for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranged combat browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  li { margin: 4px 0; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Running ranged combat checks…</h1>
+<button id="run" hidden>Run ranged combat audio checks</button>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=ranged" title="Ranged combat fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+let count = 0
+function check(condition, message) { if (!condition) throw new Error(message) }
+function report(message) { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item); count++ }
+async function until(predicate, message) {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+const requireAudio = new URLSearchParams(location.search).has('audio')
+if (requireAudio) {
+  const run = document.querySelector('#run')
+  run.hidden = false
+  status.textContent = 'Ranged combat audio checks ready'
+  await new Promise((resolve) => run.addEventListener('click', resolve, { once: true }))
+  run.remove()
+  status.textContent = 'Running ranged combat checks…'
+}
+try {
+  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = (selector) => doc.querySelector(selector)
+  const all = (selector) => [...doc.querySelectorAll(selector)]
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const hover = (row, column) => cell(row, column).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
+  check(!get('.warning-connection') && !get('.warning-source'), 'idle arrows and dotted halos must be absent')
+  const markerCount = all('.readiness-marker').length
+  check(markerCount > 0, 'ready enemies need discreet markers without hover')
+  const before = JSON.stringify(win.fixtureGame), silent = win.fixtureSounds.length
+  hover(1, 7)
+  check(all('.warning-connection').length === 1 && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover must show only its curved arrow')
+  check(all('[data-blast]').length === 5, 'enemy grenade hover must show its five-cell cross')
+  const line = get('.warning-line'), group = get('.warning-connection')
+  await paint()
+  const animation = line.getAnimations()[0]
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(animation && animation.effect.getTiming().iterations === 1 && animation.effect.getTiming().duration === 200, 'arrow reveal must run once in 200 ms')
+    await until(() => animation.playState === 'finished', 'arrow reveal finished')
+  } else check(!animation && win.getComputedStyle(line).strokeDashoffset === '0px', 'reduced motion must reveal arrow immediately')
+  cell(1, 7).querySelector('.tile-unit').dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(get('.warning-connection') === group && get('.warning-line') === line, 'hovering child artwork must retain arrow identity')
+  cell(5, 1).focus()
+  check(get('.warning-connection') === group && get('.warning-line') === line, 'keyboard focus changes must preserve a still-hovered arrow without restarting it')
+  cell(5, 1).click()
+  check(get('.warning-connection') === group && get('.warning-line') === line, 'selection rerender must preserve the same still-hovered arrow')
+  cell(5, 1).click()
+  if (animation) check(line.getAnimations()[0] === animation && animation.playState === 'finished', 'visible arrow animation must not restart')
+  cell(1, 7).dispatchEvent(new win.PointerEvent('pointerout', { bubbles: true, relatedTarget: cell(1, 9) }))
+  check(get('.warning-connection[data-order="1"]') === group, 'moving directly from enemy to its target must preserve the already visible arrow')
+  hover(1, 7)
+  hover(0, 0)
+  check(!get('.warning-connection') && !get('[data-blast]') && all('.readiness-marker').length === markerCount, 'leaving intent hides arrows and area, not readiness')
+  hover(1, 9)
+  check(all('.warning-connection').length === 3 && all('.warning-line').some((path) => path.getAttribute('d').includes(' L ')), 'shared target must reveal every direct, melee and lobbed attacker')
+  check(JSON.stringify(win.fixtureGame) === before && win.fixtureSounds.length === silent, 'hover must not mutate game or play sounds')
+  report('Enemy hover, shared targets, discreet readiness, one-shot reveal, and silent previews')
+
+  hover(0, 0)
+  cell(5, 1).click()
+  const selectedState = JSON.stringify(win.fixtureGame), selectedSounds = win.fixtureSounds.length
+  hover(5, 4)
+  check(all('[data-blast="player"]').length === 5, 'selected launcher must reveal full player explosion cross')
+  const playerArrow = get('.player-connection .player-line'), playerGroup = get('.player-connection')
+  check(playerArrow && playerArrow.getAttribute('d').includes(' C '), 'selected grenade launcher must show its curved shot trajectory')
+  check(win.getComputedStyle(playerArrow).stroke === 'rgb(102, 186, 255)', 'player trajectory must be blue, distinct from red enemy intentions')
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) check(playerArrow.getAnimations().length === 0, 'reduced motion must show completed blue arrows immediately')
+  cell(5, 4).querySelector('.tile-unit').dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(get('.player-connection') === playerGroup && get('.player-line') === playerArrow, 'player trajectory must retain its single reveal while target stays hovered')
+  check(cell(5, 3).parentElement.dataset.blast === 'player' && cell(4, 4).parentElement.dataset.blast === 'player', 'allies and stacked building must be visibly at risk')
+  check(cell(4, 4).querySelector('.preview-badge').textContent.includes('BUILDING'), 'stacked building damage must be readable')
+  check(!cell(4, 5).parentElement.dataset.blast, 'diagonal cells must not belong to explosion')
+  check(JSON.stringify(win.fixtureGame) === selectedState && win.fixtureSounds.length === selectedSounds, 'target preview must not consume actions or damage anything')
+  hover(4, 5)
+  check(cell(4, 5).parentElement.dataset.blast === 'player' && !cell(5, 3).parentElement.dataset.blast, 'cross must follow hovered enemy')
+  hover(0, 0)
+  check(!get('[data-blast="player"]') && !get('.player-connection'), 'out-of-range hover must clear player zone and trajectory')
+  cell(5, 1).click()
+  hover(5, 4)
+  check(!get('[data-blast="player"]') && !get('.player-connection'), 'deselected launcher must not show player zone or trajectory')
+  report('Player grenade target preview, exact cross, friendly/building risk, and cleanup')
+
+  cell(2, 1).click()
+  hover(2, 4)
+  check(!get('[data-blast="player"]') && cell(2, 2).querySelector('.preview-badge'), 'direct-fire preview must identify first allied blocker without a blast')
+  check(get('.player-line')?.getAttribute('d').includes(' L 218 250') && !get('.player-line').getAttribute('d').includes(' C '), 'blue direct-fire trajectory must stop at first blocker')
+  cell(2, 4).click()
+  await until(ready, 'direct shot finished')
+  check(win.fixtureGame.map[2][2].unit.health === 9 && win.fixtureGame.map[2][3].unit.health === 12 && win.fixtureGame.map[2][4].unit.health === 12, 'direct shot must hit only first unit')
+  check(win.fixtureSounds.filter(({ cue }) => cue === 'shot').length === 1 && win.fixtureSounds.filter(({ cue }) => cue === 'shot-impact').length === 1, 'direct shot must retain single synchronized sounds')
+  report('Direct-fire interception, no penetration, unchanged damage and feedback')
+
+  get('#restart-match').click()
+  await until(ready, 'reset for grenade shot')
+  doc.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }))
+  const grenadeSounds = win.fixtureSounds.length
+  cell(5, 1).click()
+  cell(5, 4).click()
+  await until(() => get('#map-table').dataset.stage === 'travel', 'grenade flight')
+  check(get('.grenade-projectile'), 'grenade must be visible during flight')
+  const motion = get('.grenade-projectile animateMotion')
+  check(win.matchMedia('(prefers-reduced-motion: reduce)').matches ? !motion : motion?.getAttribute('path').includes(' C '), 'grenade must follow an arc or simplify flight with reduced motion')
+  if (motion) {
+    const projectile = get('.grenade-projectile')
+    const start = projectile.getBoundingClientRect()
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const next = projectile.getBoundingClientRect(), source = cell(5, 1).getBoundingClientRect()
+    check(Math.hypot(next.x - start.x, next.y - start.y) > 3, `visible grenade must move: (${start.x},${start.y}) to (${next.x},${next.y})`)
+    check(next.top + next.height / 2 < source.top + source.height / 2 - 5, 'grenade must rise above the straight source-to-target line along its curve')
+  }
+  await until(() => get('#map-table').dataset.stage === 'hit', 'grenade impact')
+  check(all('.combat-impact--grenade').length === 5, 'explosion must show the same five-cell footprint as preview')
+  await until(ready, 'grenade finished')
+  const state = win.fixtureGame
+  check(state.map[5][4].unit.health === 8 && state.map[5][3].unit.health === 11 && state.map[5][5].unit.health === 11, 'center must take 2 damage, while neighboring allies and enemies take only 1')
+  check(state.map[4][4].unit.health === 11 && state.map[4][4].buildingHealth === 3 && state.map[4][5].unit.health === 12, 'adjacent stacked unit/building each take 1 damage while diagonal unit stays intact')
+  const cues = win.fixtureSounds.slice(grenadeSounds)
+  check(cues.filter(({ cue }) => cue === 'grenade-launch').length === 1 && cues.filter(({ cue }) => cue === 'grenade-impact').length === 1, 'one grenade must play one launch and one explosion, regardless of victim count')
+  check(cues.find(({ cue }) => cue === 'grenade-launch').stage === 'travel' && cues.find(({ cue }) => cue === 'grenade-impact').stage === 'hit', 'grenade sounds must synchronize with flight and impact')
+  await until(() => win.fixtureAudioElements.length === 10 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'all audio assets decoded')
+  report('Visible grenade flight, exact blast animation/damage, friendly fire, buildings, and decoded synchronized sounds')
+
+  get('#restart-match').click()
+  await until(ready, 'reset for building destruction')
+  win.fixtureGame.map[4][4].buildingHealth = 1
+  cell(5, 1).click()
+  cell(5, 4).click()
+  await until(() => get('#map-table').dataset.stage === 'death', 'building destruction')
+  const stacked = cell(4, 4).parentElement
+  check(stacked.classList.contains('tile--building-death') && !stacked.classList.contains('tile--unit-death'), 'destroyed building must not mark its surviving unit as dead')
+  check(!win.getComputedStyle(stacked.querySelector('.unit-group')).animationName.includes('unit-death'), 'surviving unit must not fade with the building')
+  await until(ready, 'building destruction finished')
+  check(win.fixtureGame.map[4][4].buildingHealth === 0 && win.fixtureGame.map[4][4].unit.health === 11, 'building becomes ruins while unit survives the weaker adjacent hit')
+  report('Independent building destruction and surviving unit presentation')
+
+  get('#restart-match').click()
+  await until(ready, 'reset for enemy grenade')
+  const enemySoundStart = win.fixtureSounds.length
+  get('#end-turn').click()
+  await until(() => get('#map-table').dataset.stage === 'travel', 'enemy grenade flight')
+  check(get('.grenade-projectile') && win.fixtureSounds.slice(enemySoundStart).some(({ cue }) => cue === 'grenade-launch'), 'enemy launcher must use the same grenade flight and launch sound')
+  get('#restart-match').click()
+  const fresh = win.fixtureGame
+  await new Promise((resolve) => setTimeout(resolve, 800))
+  check(ready() && win.fixtureGame === fresh && !get('.grenade-projectile'), 'restart must cancel old flight and enemy action sequence')
+  check(!win.fixtureSounds.slice(enemySoundStart).some(({ cue }) => cue === 'grenade-impact'), 'cancelled flight must not play a stale explosion')
+  check(win.fixtureAudioElements.filter((clip) => !/(confirm|back)\.mp3/.test(clip.src)).every((clip) => clip.paused && clip.currentTime === 0), 'restart must stop every pending combat sound while preserving its confirmation cue')
+  report('Enemy grenade presentation and restart cancellation without stale impact or sound')
+
+  if (requireAudio) {
+    check(['grenade-launch', 'grenade-impact'].every((name) => win.fixtureMediaPlays.some(({ source, volume }) => source.includes(name) && volume > 0 && volume <= .5)), 'both grenade sounds must actually play through native browser media at bounded volume')
+    report('Both original grenade MP3 effects play through native browser media at bounded volume')
+  }
+  cell(5, 1).click()
+  hover(5, 4)
+  check(win.fixtureErrors.length === 0, win.fixtureErrors.join('; '))
+  status.textContent = `${count} ranged combat checks passed${win.matchMedia('(prefers-reduced-motion: reduce)').matches ? ' (reduced motion)' : ''}`
+  document.body.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAILED: ${error.message}`
+  document.body.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

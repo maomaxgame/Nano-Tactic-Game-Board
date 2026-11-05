@@ -66,8 +66,8 @@ try {
 
   check(doc.querySelectorAll('.tile-health').length === 10, 'all seven units and three buildings need health bars')
   check(!board.querySelector('.intent-token, .intent-origin, .path-order, svg text'), 'map identification badges must be absent')
-  check(doc.querySelectorAll('.warning-connection').length === 3, 'all three locked attacks must be visible')
-  check(doc.querySelectorAll('.intent-target').length === 3, 'all three target cells need distinct brackets')
+  check(doc.querySelectorAll('.warning-connection').length === 0 && doc.querySelectorAll('.readiness-marker').length === 3, 'locked attacks need discreet readiness markers, with arrows hidden until hover')
+  check(doc.querySelectorAll('.intent-target').length === 0 && doc.querySelectorAll('.tile--intent').length === 3, 'target cells retain their backgrounds without foreground brackets')
   clickCell(3, 2)
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at the default 100% scale')
   restart()

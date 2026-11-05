@@ -176,10 +176,19 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .board { position: relative; width: max-content; isolation: isolate; }
 .intent-paths { position: absolute; z-index: 20; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .intent-paths path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
-.intent-paths marker path { fill: #ffcc86; vector-effect: none; }
+.intent-paths marker path { fill: #e96858; vector-effect: none; }
 .intent-paths #action-arrow path { fill: #efffff; }
+.intent-paths #player-arrow path { fill: #66baff; }
 .path-backing { stroke: #17201a; stroke-width: 6px; }
-.warning-line { stroke: #ffcc86; stroke-width: 2.5px; stroke-dasharray: var(--threat-dash); animation: intent-flow 2400ms linear infinite; }
+.warning-line { stroke: #e96858; stroke-width: 2.5px; }
+.player-line { stroke: #66baff; stroke-width: 2.5px; }
+.intent-connection .connection-line, .intent-connection .path-backing { stroke-dasharray: 100; animation: intent-reveal 200ms ease-out both; }
+.connection-head { stroke: none; animation: intent-head 200ms steps(1, end) both; }
+.readiness-marker { position: absolute; z-index: 7; top: 11%; right: 13%; width: 17%; height: 12%; background: #c9654d; clip-path: polygon(0 0, 50% 35%, 100% 0, 100% 55%, 50% 100%, 0 55%); filter: drop-shadow(0 1px #24251b); pointer-events: none; }
+.tile[data-blast] .tile-button::before { content: ''; position: absolute; z-index: 2; inset: 0; border: 2px solid #ffd082bc; background: #f4a5434d; pointer-events: none; }
+.tile[data-blast='enemy'] .tile-button::before, .tile[data-blast='both'] .tile-button::before { border-color: #f69b83cc; background: #ce473e4d; }
+@keyframes intent-reveal { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes intent-head { from { opacity: 0; } to { opacity: 1; } }
 .action-line { stroke: #efffff; stroke-width: 4px; }
 .preview-line { stroke: #82fff0; stroke-width: 4px; }
 .preview-line--blocked { stroke: #ffe49b; stroke-dasharray: 4 4; }
@@ -194,11 +203,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .action-connection--aim .action-line { stroke-dasharray: 3 7; opacity: .6; }
 .action-connection--travel .action-line { stroke-dasharray: 18 100; animation: attack-flight 280ms linear forwards; }
 @keyframes attack-flight { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -18; } }
-.warning-source { fill: none; stroke: #ffcc86; stroke-width: 1.5px; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; }
 .intent-paths:has(.warning-connection--focused) .warning-connection { opacity: .3; }
 .intent-paths .warning-connection--focused { opacity: 1 !important; }
 .warning-connection--focused .warning-line { stroke-width: 4px; }
-@keyframes intent-flow { to { stroke-dashoffset: -32; } }
 .tile--attacker { z-index: 10; }
 .map[data-stage='aim'] .tile--attacker .unit-group { animation: attack-reaction 180ms ease-out; }
 .tile--impact .unit-group { animation: hit-reaction 400ms ease-out; }
@@ -208,6 +215,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .combat-impact::before, .combat-impact::after { content: ''; position: absolute; }
 .combat-impact--projectile::before { inset: 0; background: #fff4cd; clip-path: polygon(50% 0, 60% 30%, 88% 12%, 70% 40%, 100% 50%, 70% 60%, 88% 88%, 60% 70%, 50% 100%, 40% 70%, 12% 88%, 30% 60%, 0 50%, 30% 40%, 12% 12%, 40% 30%); animation: impact-flash 280ms ease-out both; }
 .combat-impact--projectile::after { inset: 15%; border: 3px solid #f6ac62; animation: impact-ring 320ms ease-out both; }
+.combat-impact--grenade::before { inset: -8%; border-radius: 40%; background: radial-gradient(circle, #fff4bd 8%, #f6c168 28%, #d36c37 48%, #66533c80 68%, transparent 72%); animation: grenade-burst 400ms ease-out both; }
+.combat-impact--grenade::after { inset: 6%; border: 3px solid #f3c273; border-radius: 35%; box-shadow: 5px -6px #67574480, -6px 5px #67574460; animation: grenade-smoke 400ms ease-out both; }
+@keyframes grenade-burst { from { opacity: 0; transform: scale(.2); } 20% { opacity: 1; transform: scale(.9); } to { opacity: 0; transform: scale(1.1); } }
+@keyframes grenade-smoke { from { opacity: .9; transform: scale(.4) rotate(-15deg); } to { opacity: 0; transform: scale(1.2) rotate(15deg); } }
 .combat-impact--melee { transform: rotate(var(--impact-angle)); }
 .combat-impact--melee::before { inset: 38% -8%; border: 1px solid #16333b; background: #dcffff; box-shadow: 0 3px #82cbd0, 0 -2px #fff4cd; clip-path: polygon(0 40%, 90% 0, 100% 50%, 90% 100%, 0 65%); animation: melee-contact 200ms ease-out both; }
 .combat-impact--melee::after { inset: 17% 8% 17% 45%; border: 3px solid #fff4cd; border-left-color: transparent; animation: impact-flash 240ms ease-out both; }
@@ -216,7 +227,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 @keyframes melee-contact { from { opacity: 0; transform: translateX(-20%) scaleX(.4); } 35% { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12%); } }
 .tile--collision .unit-group { animation: collision-reaction 420ms ease-out; }
 .tile--collision .tile-button::before { content: '⊣'; position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; color: #fff4cf; text-shadow: 1px 1px 2px #111; font-size: calc(var(--tile-size) * .75); }
-.tile--dying .unit-group, .tile--dying .tile-building { animation: unit-death 650ms ease-in forwards; }
+.tile--dying.tile--unit-death .unit-group, .tile--building-death .tile-building { animation: unit-death 650ms ease-in forwards; }
 .tile--sinking .unit-group { animation: unit-sink 650ms ease-in forwards; }
 .tile--sinking .tile-button::before { content: ''; position: absolute; z-index: 6; inset: 12%; border: 3px double #e1fbff; border-radius: 50%; box-shadow: 0 0 0 2px #163b48; animation: water-ring 650ms ease-out forwards; }
 .effect-badge { top: 62%; padding: 3px; font-size: 11px; animation-duration: 180ms; }
@@ -232,11 +243,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 @keyframes water-ring { from { transform: scale(.65); } to { transform: scale(1.15); opacity: .3; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .warning-line { animation: none; }
+  .intent-connection .connection-line, .intent-connection .path-backing, .connection-head { animation: none; stroke-dashoffset: 0; }
   .action-connection--travel .action-line { animation: none; stroke-dasharray: none; }
   .map[data-stage='aim'] .tile--attacker .unit-group { animation: none; }
   .effect-badge, .tile--attacker .unit-group, .tile--impact .unit-group, .tile--collision .unit-group,
-  .tile--dying .unit-group, .tile--dying .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before,
+  .tile--dying.tile--unit-death .unit-group, .tile--building-death .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before,
   .tile--impact .tile-building, .combat-impact::before, .combat-impact::after, #result-label { animation: none; }
-  .tile--dying .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }
+  .tile--dying.tile--unit-death .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }
 }

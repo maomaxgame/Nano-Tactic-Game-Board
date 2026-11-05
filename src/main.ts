@@ -77,6 +77,13 @@ app.innerHTML = `
 
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const intentPaths = document.querySelector<SVGSVGElement>('#intent-paths')!
+intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#321e19" stroke-width="2"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#16333c" stroke-width="3"/></marker></defs><g id="warning-layer"></g><g id="action-layer"></g><g id="preview-layer"></g>`
+const warningLayer = intentPaths.querySelector<SVGGElement>('#warning-layer')!
+const playerLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+playerLayer.id = 'player-layer'
+warningLayer.after(playerLayer)
+intentPaths.querySelector('defs')!.insertAdjacentHTML('beforeend', '<marker id="player-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#19354c" stroke-width="2"/></marker>')
+const actionLayer = intentPaths.querySelector<SVGGElement>('#action-layer')!
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
@@ -113,11 +120,12 @@ let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
 let strikeStage: StrikeStage | null = null
-let impact: 'projectile' | 'melee' | null = null
+let impact: 'projectile' | 'melee' | 'grenade' | null = null
 let viewMap: GameCell[][] | null = null
 let viewSecondary: typeof game.secondaryObjective | null = null
 let viewEnemyOrder: ReturnType<typeof enemyTurnOrder> | null = null
 let viewPlans: EnemyAttackPreview[] | null = null
+let connectionPlans: EnemyAttackPreview[] = []
 const playback = new ActionPlayback()
 const sounds = new SoundEffects()
 document.addEventListener('pointerdown', () => sounds.unlock(), { capture: true })
@@ -194,7 +202,9 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const isSelected = selected !== null && positionKey(selected) === key
   const strike = visual?.kind === 'attack' ? visual : null
   const spawnBlock = strike?.outcome.effects.some(({ cause }) => cause === 'reinforcement')
-  const impactOnTarget = impact && strike && positionKey(strike.position) === key
+  const impactOnTarget = impact && strike && (impact === 'grenade'
+    ? strike.outcome.blast?.some((position) => positionKey(position) === key)
+    : positionKey(strike.position) === key)
   const effects = strikeStage?.effects.filter(({ position }) => positionKey(position) === key) ?? []
   const moving = visual?.kind === 'move' && positionKey(visual.to) === key
     || strikeStage?.kind === 'push' && strike?.outcome.push && positionKey(strike.outcome.push.to) === key
@@ -203,7 +213,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   let effectLabel = ''
   if (visual?.kind === 'move' && moving) effectLabel = `MOVE ${directionSymbol(visual.from, visual.to)}`
   if (visual?.kind === 'failure' && positionKey(visual.position) === key) effectLabel = 'INVALID'
-  if (strikeStage?.kind === 'hit' && strike && positionKey(strike.position) === key) effectLabel = effects.length ? `${spawnBlock ? 'BLOCAGE' : 'HIT'} −${effects[0].damage}` : 'MISS'
+  if (strikeStage?.kind === 'hit' && strike && (effects.length || positionKey(strike.position) === key)) effectLabel = effects.length
+    ? `${spawnBlock ? 'BLOCAGE' : 'HIT'} ${effects.map((effect) => `${effect.target === 'building' ? '⌂ ' : ''}−${effect.damage}`).join(' / ')}` : 'MISS'
   if (strikeStage?.kind === 'contact' && strike && positionKey(strike.position) === key) effectLabel = 'CONTACT'
   if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `PUSH ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
   if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCK' : 'COLLISION'} −${effects[0].damage}`
@@ -224,6 +235,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     impactOnTarget ? 'tile--impact' : '',
     blocked || strikeStage?.kind === 'collision' && effects.length ? 'tile--collision' : '',
     strikeStage?.kind === 'death' && effects.length ? (effects[0].cause === 'water' ? 'tile--sinking' : 'tile--dying') : '',
+    strikeStage?.kind === 'death' && effects.some((effect) => effect.target === 'unit' && effect.defeated) ? 'tile--unit-death' : '',
+    strikeStage?.kind === 'death' && effects.some((effect) => effect.target === 'building' && effect.defeated) ? 'tile--building-death' : '',
     source ? 'tile--attacker' : '',
   ].filter(Boolean).join(' ')
   const building = cell.buildingID === 3
@@ -244,7 +257,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const attackDirection = source ? ` style="--attack-x: ${Math.sign(strike!.position.column - column) * 12}%; --attack-y: ${Math.sign(strike!.position.row - row) * 12}%"` : ''
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(strike!.position.row - strike!.from.row, strike!.position.column - strike!.from.column) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${building}${unit}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</button></td>`
+  const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${building}${unit}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</button></td>`
 }
 
 function positionAttackPreview() {
@@ -290,7 +304,10 @@ function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
   previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, previewPanels.some((panel) => document.activeElement === panel))
   const suppressed = playback.busy || game.turn !== 0 || game.winner !== null || mapScroll.classList.contains('map-scroll--dragging')
+  const enemyBlast = renderWarningConnections(suppressed ? null : previewedTarget)
   const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
+  renderTargetConnections(playerLayer, preview && selected && previewedTarget
+    ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }]) : [], 'player')
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
   const buildingText = buildingHealth === null ? '' : `Building at ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · HP ${buildingHealth}/${BUILDING_HEALTH}`
@@ -306,6 +323,13 @@ function renderAttackPreview() {
   positionAttackPreview()
   for (const badge of table.querySelectorAll('.preview-badge')) badge.remove()
   for (const tile of table.querySelectorAll<HTMLElement>('[data-preview]')) delete tile.dataset.preview
+  for (const tile of table.querySelectorAll<HTMLElement>('[data-blast]')) delete tile.dataset.blast
+  for (const [area, kind] of [[enemyBlast, 'enemy'], [preview?.outcome.blast ?? [], 'player']] as const) {
+    for (const position of area) {
+      const tile = table.querySelector<HTMLElement>(`[data-row="${position.row}"][data-column="${position.column}"]`)?.parentElement
+      if (tile) tile.dataset.blast = tile.dataset.blast && tile.dataset.blast !== kind ? 'both' : kind
+    }
+  }
   const layer = intentPaths.querySelector<SVGGElement>('#preview-layer')!
   layer.replaceChildren()
   if (!preview) return
@@ -328,16 +352,37 @@ function renderAttackPreview() {
   }
 }
 
+function renderWarningConnections(hovered: Position | null): Position[] {
+  const sourceOrder = hovered && enemyTurnOrder(game).find(({ position }) => positionKey(position) === positionKey(hovered))?.order
+  const matching = hovered ? connectionPlans.filter((plan) => plan.order === sourceOrder
+    || [plan.from, plan.to].some((position) => position && positionKey(position) === positionKey(hovered))) : []
+  const warnings = intentConnections(matching)
+  renderTargetConnections(warningLayer, warnings, 'warning')
+  return warnings.flatMap(({ blast }) => blast)
+}
+
+function renderTargetConnections(layer: SVGGElement, lines: ReturnType<typeof intentConnections>, kind: 'warning' | 'player') {
+  const existing = new Map(Array.from(layer.children, (node) => [(node as SVGGElement).dataset.connection, node]))
+  for (const line of lines) {
+    const key = `${line.order}:${line.path}`
+    if (existing.has(key)) {
+      existing.delete(key)
+      continue
+    }
+    const group = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+    group.classList.add('intent-connection', `${kind}-connection`)
+    group.dataset.connection = key
+    group.dataset.order = String(line.order)
+    group.innerHTML = `<path class="path-backing" pathLength="100" d="${line.path}"/><path class="connection-line ${kind}-line" pathLength="100" d="${line.path}"/><path class="connection-head" d="${line.path}" marker-end="url(#${kind}-arrow)"/>`
+    layer.append(group)
+  }
+  for (const node of existing.values()) node.remove()
+}
+
 function renderConnections(plans: EnemyAttackPreview[]) {
+  connectionPlans = plans
   intentPaths.setAttribute('viewBox', `0 0 ${game.map[0].length * 100} ${game.map.length * 100}`)
   intentPaths.setAttribute('preserveAspectRatio', 'none')
-  const warnings = intentConnections(plans)
-  const selection = selected
-  const paths = warnings.map((line) => {
-    const focused = selection && [line.from, line.to].some((point) => point.x === selection.column * 100 + 50 && point.y === selection.row * 100 + 50)
-    const dash = ['7 7', '12 5', '3 5'][line.order % 3]
-    return `<g class="warning-connection${focused ? ' warning-connection--focused' : ''}" data-order="${line.order}" style="--threat-dash: ${dash}"><circle class="warning-source" cx="${line.from.x}" cy="${line.from.y}" r="38"/><path class="path-backing" d="${line.path}"/><path class="warning-line" d="${line.path}" marker-end="url(#warning-arrow)"/></g>`
-  }).join('')
   let actionPath = ''
   if (visual?.kind === 'move' || visual?.kind === 'attack' && strikeStage?.kind === 'push') {
     const movement = visual.kind === 'move' ? visual : { from: visual.outcome.push!.from, path: [visual.outcome.push!.to] }
@@ -345,11 +390,15 @@ function renderConnections(plans: EnemyAttackPreview[]) {
   } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind)) {
     actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }])[0]?.path ?? ''
   }
-  intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#ffcc86" stroke="#231f19" stroke-width="3"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" fill="#efffff" stroke="#16333c" stroke-width="3"/></marker></defs>${paths}${actionPath ? `<g class="action-connection action-connection--${strikeStage?.kind ?? 'move'}"><path class="path-backing" d="${actionPath}"/><path class="action-line" pathLength="100" d="${actionPath}" marker-end="url(#action-arrow)"/></g>` : ''}<g id="preview-layer"></g>`
+  if (visual?.kind === 'attack' && visual.outcome.blast) {
+    const endpoint = { x: visual.position.column * 100 + 50, y: visual.position.row * 100 + 50 }
+    actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="grenade-projectile"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><ellipse rx="9" ry="11" fill="#788248" stroke="#20271b" stroke-width="3"/><path d="M -7 -2 L 7 -2 M -5 5 L 5 5" stroke="#c4bc7c" stroke-width="2"/><rect x="-4" y="-14" width="8" height="5" rx="1" fill="#b6ad78"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
+    // Dynamically inserted motion must start on the current SVG timeline.
+    actionLayer.querySelector<SVGAnimationElement>('animateMotion')?.beginElement()
+  } else actionLayer.innerHTML = actionPath ? `<g class="action-connection action-connection--${strikeStage?.kind ?? 'move'}"><path class="path-backing" d="${actionPath}"/><path class="action-line" pathLength="100" d="${actionPath}" marker-end="url(#action-arrow)"/></g>` : ''
 }
 
 function renderMap(focus?: Position) {
-  hoveredCell = null
   fitMap()
   const scrollTop = mapScroll.scrollTop
   const scrollLeft = mapScroll.scrollLeft
@@ -463,7 +512,6 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
         strikeStage = stage
         const feedback = strikeFeedback(unitID, stage)
         impact = feedback.impact
-        if (feedback.cue) sounds.play(feedback.cue)
         for (const event of stage.effects) {
           const cell = viewMap![event.position.row][event.position.column]
           if (event.unit) cell.unit = { ...event.unit, health: event.remainingHealth }
@@ -475,6 +523,7 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
           viewMap![push.from.row][push.from.column].unit = null
         }
         renderMap(focus)
+        if (feedback.cue) sounds.play(feedback.cue)
         if (stage.kind === 'push' && push) animateMovement({ kind: 'move', from: push.from, to: push.to, path: [push.to] }, duration)
       } })
     }
@@ -658,7 +707,6 @@ form.addEventListener('submit', (event) => {
 table.addEventListener('focusin', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
-  hoveredCell = null
   table.querySelector<HTMLButtonElement>('.tile-button[tabindex="0"]')?.setAttribute('tabindex', '-1')
   button.tabIndex = 0
   activeCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
@@ -666,7 +714,6 @@ table.addEventListener('focusin', (event) => {
 })
 
 table.addEventListener('focusout', (event) => {
-  hoveredCell = null
   if (!previewPanels.some((panel) => event.relatedTarget === panel)) renderAttackPreview()
 })
 for (const panel of previewPanels) {
@@ -694,7 +741,8 @@ table.addEventListener('pointerover', (event) => {
 table.addEventListener('pointerout', (event) => {
   const button = (event.target as Element).closest('.tile-button')
   if (event.relatedTarget instanceof Node && button?.contains(event.relatedTarget)) return
-  hoveredCell = null
+  const next = event.relatedTarget instanceof Element ? event.relatedTarget.closest<HTMLButtonElement>('.tile-button') : null
+  hoveredCell = next ? { row: Number(next.dataset.row), column: Number(next.dataset.column) } : null
   renderAttackPreview()
 })
 

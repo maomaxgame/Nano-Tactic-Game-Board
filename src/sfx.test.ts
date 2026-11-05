@@ -19,16 +19,16 @@ const sounds = new api.SoundEffects((src) => {
   clips.push(clip)
   return clip as unknown as HTMLAudioElement
 })
-const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back']
+const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact']
 sounds.play('move')
 assert(clips.length === 0, 'SFX must wait for user activation')
 sounds.unlock()
-assert(Number(clips.length) === 8 && new Set(clips.map(({ src }) => src)).size === 8 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action must preload a distinct real MP3')
+assert(Number(clips.length) === 10 && new Set(clips.map(({ src }) => src)).size === 10 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action including grenade launch and impact must preload a distinct real MP3')
 assert(clips.every(({ muted, preload }) => muted && preload === 'auto'), 'unlock must prime native media silently inside input gesture')
 await Promise.resolve()
 assert(clips.every(({ muted, paused, volume }) => !muted && paused && volume > 0 && volume <= .5), 'primed clips must be paused, audible and bounded for gameplay')
 sounds.unlock()
-assert(Number(clips.length) === 8, 'later inputs must reuse cached clips')
+assert(Number(clips.length) === 10, 'later inputs must reuse cached clips')
 for (const cue of cues) sounds.play(cue)
 assert(clips.filter(({ paused }) => !paused).length === 4, 'SFX overlap must remain bounded to four voices')
 const back = clips.find(({ src }) => new URL(src).pathname.endsWith('/back.mp3'))!
@@ -61,4 +61,4 @@ const pending = new api.SoundEffects((src) => {
 pending.unlock()
 pending.clear()
 await Promise.resolve()
-console.log('✓ eight native MP3 clips prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
+console.log('✓ ten native MP3 clips including grenades prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')

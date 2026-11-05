@@ -188,12 +188,12 @@ function boardPreview(game: Game, selected: Position | null, target: Position | 
 }
 
 test('board preview distinguishes damage, damage-and-push and push-only without mutation', () => {
-  for (const [unitID, label, damage] of [[0, 'Damage + push', 4], [1, 'Damage only', 3], [2, 'Damage only', 2], [3, 'Push only', 0]] as const) {
+  for (const [unitID, label, damage] of [[0, 'Damage + push', 4], [1, 'Damage only', 3], [2, 'Grenade blast', 2], [3, 'Push only', 0]] as const) {
     const game = match(1)
     game.map[0][0].unit!.unitID = unitID
     const before = JSON.stringify(game)
     const preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
-    assert(preview.label === label && preview.text.includes(`${damage} direct damage`), 'unit capability must determine understandable outcome and direct damage')
+    assert(preview.label === label && preview.text.includes(`${damage} ${unitID === 2 ? 'center' : 'direct'} damage`), 'unit capability must determine understandable outcome and damage type')
     assert(preview.marks[0].position.column === 1, 'target mark must stay on the hovered enemy')
     const destination = preview.marks.find(({ kind }) => kind === 'destination')
     assert((unitID === 0 || unitID === 3) ? destination?.position.column === 2 : !destination && !preview.outcome.push, 'only displacing actions can promise a landing cell')
@@ -516,4 +516,37 @@ test('keyboard preview reading retains its target until focus leaves the preview
   assert(target(null, null, previous, false) === null, 'leaving both tile and preview must clear stale forecast')
   const next = { row: 1, column: 4 }
   assert(target(null, next, previous, false) === next && target(next, previous, null, false) === next, 'normal focus and pointer navigation must still update target')
+})
+
+test('direct-fire preview and committed presentation identify the real allied blocker', () => {
+  const game = match(3)
+  game.map[0][1].unit = { unitID: 0, teamID: 0, health: 5, moved: false, attacked: false }
+  const selected = { row: 0, column: 0 }, target = { row: 0, column: 3 }
+  const preview = interactionExports.attackPreview(game, selected, target)!
+  assert(preview.marks[0].position.column === 1 && preview.text.includes('HP 5 → 2'), 'preview must mark blocker and its actual health, not the unharmed target')
+  const result = interactionExports.chooseCell(game, selected, target)
+  assert(result.effect?.kind === 'attack' && result.effect.position.column === 1, 'presentation must stop at the real impact')
+})
+
+test('grenade player preview exposes the cross and all allied and building damage without mutation', () => {
+  const game = match(3)
+  game.map[0][0].unit!.unitID = 2
+  game.map[0][2].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  game.map[0][2].buildingID = 1
+  game.map[0][2].buildingHealth = 4
+  const before = JSON.stringify(game)
+  const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 3 })!
+  assert(preview.outcome.blast?.length === 4, 'board edge must clip actual preview area')
+  const collateral = preview.marks.find(({ position }) => position.column === 2)
+  assert(collateral !== undefined && collateral.text.includes('ALLY') && collateral.text.includes('BUILDING'), 'preview must reveal both allied and building damage on a stacked cell')
+  assert(preview.text.includes('4 damage total') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'grenade text must sum center and weaker adjacent hits without a separate direct hit')
+  assert(JSON.stringify(game) === before, 'preview must not consume actions or apply damage')
+  assert(interactionExports.attackPreview(game, null, { row: 0, column: 3 }) === null, 'no selected launcher means no player blast forecast')
+})
+
+test('enemy grenade text sums all blast victims without inventing direct damage', () => {
+  const game = enemyHoverMatch()
+  game.map[1][1].unit!.unitID = 2
+  const preview = interactionExports.enemyHoverPreview(game, { row: 1, column: 1 })!
+  assert(preview.text.includes('3 damage total') && preview.text.includes('2 center damage') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'enemy forecast must count full target damage and weaker nearby launcher damage')
 })

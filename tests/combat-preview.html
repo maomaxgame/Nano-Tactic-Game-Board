@@ -61,7 +61,7 @@ try {
   cell(5, 3).click()
   check(cell(5, 2).querySelector('.piece-team-0') && !cell(5, 3).querySelector('.unit-group'), 'board input cannot move unit after its attack')
   cell(6, 3).click(); hover(5, 4)
-  check(text().includes('2 direct damage') && !get('#preview-layer path'), 'long-range unit also cannot push')
+  check(text().includes('2 center damage') && text().includes('1 adjacent damage') && !get('#preview-layer path'), 'grenade launcher previews damage falloff without a push')
   await act(5, 4)
   check(health(5, 4, '5 of 10'), 'both ranged actions keep target on its cell')
   report('Both ranged types preview and apply damage without displacement or water effects')
@@ -118,7 +118,7 @@ try {
 
   reset(); cell(6, 4).click(); hover(5, 4)
   cell(5, 2).click()
-  check(clean(), 'changing selection must clear old push marks')
+  check(!get('#preview-layer path, [data-preview="destination"]') && text().includes('Damage only'), 'changing selection must remove old push marks and recompute the still-hovered target')
   hover(5, 4)
   check(text().includes('Damage only') && !get('#preview-layer path'), 'new selection must recalculate outcome')
   cell(5, 2).click()

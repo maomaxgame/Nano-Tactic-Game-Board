@@ -59,7 +59,7 @@ run.addEventListener('click', async () => {
     await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
     let c = controls()
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
-    await until(() => c.win.fixtureAudioElements.length === 8 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'eight native MP3 files decoded')
+    await until(() => c.win.fixtureAudioElements.length === 10 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'ten native MP3 files decoded, including grenade effects')
     const quiet = c.win.fixtureSounds.length
     c.cell(5, 2).click()
     c.cell(5, 4).focus()

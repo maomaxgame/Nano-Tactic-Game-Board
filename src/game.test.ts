@@ -69,8 +69,8 @@ test('diagonal ranged attacks deal damage without moving the target', () => {
   assert(game.map[3][2].unit?.health === 9 && game.map[3][3].unit === null, 'ranged shot must leave the survivor on its original cell')
 })
 
-test('both ranged types never push at any range or trigger collateral effects on either team', () => {
-  for (const team of [0, 1] as const) for (const unitID of [1, 2] as const) {
+test('direct-fire shooters never push at any range or damage cells behind the victim on either team', () => {
+  for (const team of [0, 1] as const) for (const unitID of [1] as const) {
     for (const distance of [1, unitID === 1 ? 3 : 5]) for (const behind of ['water', 'mountain', 'unit', 'building', 'edge']) {
       const map = field(5, behind === 'edge' ? distance + 2 : 9)
       map[2][2].unit = null
@@ -469,6 +469,130 @@ test('player attacks consume unused movement, invalid attacks do not, and enemie
   endTurn(enemy)
   const phases = Array.from(enemyTurnActions(enemy))
   assert(phases.some(({ kind }) => kind === 'attack') && phases.some(({ kind }) => kind === 'move'), 'enemy attack then reposition must remain unchanged')
+})
+
+test('direct fire hits only the first unit on its path, including allies, on both teams', () => {
+  for (const team of [0, 1] as const) {
+    const map = field()
+    map[2][1].unit = { unitID: 1, teamID: team }
+    map[2][2].unit = { unitID: 0, teamID: team }
+    map[2][3].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+    map[2][4].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+    const game = createGame(map)
+    game.turn = team
+    const before = JSON.stringify(game)
+    const forecast = attackForecast(game, p(2, 1), p(2, 4))!
+    assert(forecast.effects.length === 1 && forecast.effects[0].position.column === 2, 'nearest unit must intercept the shot')
+    assert(forecast.damage === 3 && forecast.push === null, 'direct shot keeps base damage without push')
+    assert(JSON.stringify(game) === before, 'interception forecast must be pure')
+    assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 4))) === JSON.stringify(forecast), 'interception forecast must equal actual shot')
+    assert(game.map[2][2].unit?.health === 9 && game.map[2][3].unit?.health === 12 && game.map[2][4].unit?.health === 12, 'only first unit takes damage')
+  }
+})
+
+test('direct shots stop at intact buildings and mountains, but pass ruins and nonblocking terrain', () => {
+  for (const obstacle of ['building', 'mountain', 'ruin', 'forest', 'water', 'bridge']) {
+    const map = field()
+    map[2][1].unit!.unitID = 1
+    map[2][2].unit = null
+    map[2][4].unit = { unitID: 0, teamID: 1 }
+    if (obstacle === 'building' || obstacle === 'ruin') map[2][2].buildingID = 1
+    if (obstacle === 'mountain') map[2][2].groundTypeID = 4
+    if (obstacle === 'forest') map[2][2].groundTypeID = 3
+    if (obstacle === 'water' || obstacle === 'bridge') map[2][2].groundTypeID = 1
+    if (obstacle === 'bridge') map[2][2].buildingID = 3
+    const game = createGame(map)
+    if (obstacle === 'ruin') game.map[2][2].buildingHealth = 0
+    const result = engine.attackOutcome(game, p(2, 1), p(2, 4))!
+    const blocked = obstacle === 'building' || obstacle === 'mountain'
+    assert(game.map[2][4].unit?.health === (blocked ? 12 : 9), `${obstacle}: target damage must reflect obstruction`)
+    assert(result.effects.length === (obstacle === 'mountain' ? 0 : 1), 'obstacles cannot create additional hits')
+    if (obstacle === 'building') assert(hp(game, 2, 2) === 1, 'building must receive the direct hit')
+  }
+})
+
+test('non-45-degree direct rays visit every crossed cell in both directions', () => {
+  for (const reverse of [false, true]) for (const blocker of [p(1, 2), p(2, 2)]) {
+    const map = field()
+    for (const row of map) for (const cell of row) cell.unit = null
+    const from = reverse ? p(2, 3) : p(1, 1), to = reverse ? p(1, 1) : p(2, 3)
+    map[from.row][from.column].unit = { unitID: 1, teamID: 0 }
+    map[to.row][to.column].unit = { unitID: 0, teamID: 1 }
+    map[blocker.row][blocker.column].unit = { unitID: 0, teamID: 0 }
+    const game = createGame(map)
+    const outcome = engine.attackOutcome(game, from, to)!
+    assert(outcome.effects.length === 1 && JSON.stringify(outcome.effects[0].position) === JSON.stringify(blocker), 'diagonal ray must not skip a crossed blocker')
+    assert(game.map[to.row][to.column].unit?.health === 12, 'target behind diagonal blocker stays intact')
+  }
+})
+
+test('grenades cross intervening units and damage the five-cell cross, allies and stacked buildings once', () => {
+  for (const team of [0, 1] as const) {
+    const map = field()
+    map[2][1].unit = { unitID: 2, teamID: team }
+    map[2][2].unit = { unitID: 1, teamID: team }
+    const cross = [p(2, 4), p(1, 4), p(3, 4), p(2, 3), p(2, 5)]
+    for (const [index, pos] of cross.entries()) map[pos.row][pos.column].unit = { unitID: 0, teamID: index % 2 === 0 ? (team === 0 ? 1 : 0) : team }
+    map[2][4].buildingID = 1
+    map[1][4].buildingID = 1
+    map[1][3].unit = { unitID: 0, teamID: team }
+    const game = createGame(map)
+    game.turn = team
+    game.secondaryObjective.id = 'perfect-buildings'
+    const before = JSON.stringify(game)
+    const forecast = attackForecast(game, p(2, 1), p(2, 4))!
+    assert(forecast.effects.length === 7 && forecast.effects.every(({ damage, position }) => damage === (position.row === 2 && position.column === 4 ? 2 : 1)), 'five units and two stacked buildings must each take one hit: 2 at center, 1 around it')
+    assert(JSON.stringify(game) === before, 'blast forecast must preserve all state and objectives')
+    assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 4))) === JSON.stringify(forecast), 'blast forecast must exactly equal actual outcome')
+    assert(cross.every(({ row, column }) => game.map[row][column].unit?.health === (row === 2 && column === 4 ? 10 : 11)), 'blast falloff must apply to both teams equally')
+    assert(hp(game, 2, 4) === 2 && hp(game, 1, 4) === 3 && game.secondaryObjective.failed, 'building hits must apply falloff and update mission objectives')
+    assert(game.map[2][2].unit?.health === 10 && game.map[1][3].unit?.health === 12, 'flight path and diagonals outside cross stay unaffected')
+  }
+})
+
+test('grenade cross clips at corners without diagonal damage or duplicate hits', () => {
+  const map = field()
+  map[2][1].unit = { unitID: 2, teamID: 0 }
+  map[2][2].unit = null
+  map[0][0].unit = { unitID: 0, teamID: 1 }
+  map[0][1].buildingID = 1
+  map[1][0].buildingID = 1
+  map[1][1].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  const outcome = engine.attackOutcome(game, p(2, 1), p(0, 0))!
+  assert(outcome.effects.length === 3 && hp(game, 0, 1) === 3 && hp(game, 1, 0) === 3, 'corner blast affects only three valid cells, with lower damage around center')
+  assert(game.map[1][1].unit?.health === 12 && game.map[0][0].unit?.health === 10, 'diagonal unit is safe and target takes damage only once')
+})
+
+test('ordered enemy previews and real attacks share intercepted and grenade impacts', () => {
+  for (const unitID of [1, 2] as const) {
+    const map = field()
+    map[2][1].unit = { unitID, teamID: 1 }
+    map[2][2].unit = { unitID: 0, teamID: 1 }
+    map[2][4].unit = { unitID: 0, teamID: 0 }
+    const game = createGame(map)
+    const before = JSON.stringify(game)
+    const plan = engine.enemyAttackPreviews(game)[0]
+    assert(plan.to?.column === 4 && plan.outcome?.impact?.column === (unitID === 1 ? 2 : 4), 'intent keeps planned cell and exposes resolved impact')
+    assert((plan.outcome?.blast?.length ?? 0) === (unitID === 2 ? 5 : 0), 'only grenades expose a five-cell blast')
+    assert(JSON.stringify(game) === before, 'ordered previews must not change live state')
+    endTurn(game)
+    const action = enemyTurnActions(game).next().value
+    assert(action?.kind === 'attack' && JSON.stringify(action.outcome) === JSON.stringify(plan.outcome), 'enemy preview and actual first attack must agree')
+    assert(action.to.column === plan.outcome!.impact!.column, 'enemy presentation must end at actual impact')
+  }
+})
+
+test('grenade self-damage can end a mission with the exact forecast effects', () => {
+  const map = field()
+  map[2][1].unit!.unitID = 2
+  const game = createGame(map)
+  game.map[2][1].unit!.health = 1
+  game.map[2][2].unit!.health = 2
+  const forecast = attackForecast(game, p(2, 1), p(2, 2))!
+  assert(forecast.effects.filter(({ defeated }) => defeated).length === 2, 'forecast must include both target and launcher death')
+  assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(forecast), 'terminal blast must resolve once as forecast')
+  assert(game.winner === 1 && game.map[2][1].unit === null, 'friendly-fire defeat must use existing mission result rules')
 })
 
 if (failures) throw new Error(`${failures} game checks failed`)

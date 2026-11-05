@@ -32,6 +32,8 @@ export type StrikeEffect = {
   defeated: boolean
 }
 export type AttackForecast = {
+  impact?: Position
+  blast?: Position[]
   damage: number
   remainingHealth: number
   defeated: boolean
@@ -250,10 +252,10 @@ export function attackableCells(game: Game, from: Position): Position[] {
   })
 }
 
-function damageAt(game: Game, position: Position, amount: number, cause: StrikeEffect['cause'], effects: StrikeEffect[]) {
+function damageAt(game: Game, position: Position, amount: number, cause: StrikeEffect['cause'], effects: StrikeEffect[], building = false) {
   const cell = game.map[position.row]?.[position.column]
   if (!cell || amount === 0) return
-  const unit = cell.unit
+  const unit = building ? null : cell.unit
   const health = unit?.health ?? (liveBuilding(cell) ? cell.buildingHealth! : 0)
   if (health === 0) return
   const damage = Math.min(amount, health)
@@ -268,15 +270,50 @@ function damageAt(game: Game, position: Position, amount: number, cause: StrikeE
   } else cell.buildingHealth = remainingHealth
 }
 
+function directImpact(game: Game, from: Position, to: Position): Position {
+  let { row, column } = from
+  const dx = Math.abs(to.column - column), dy = Math.abs(to.row - row)
+  const stepX = Math.sign(to.column - column), stepY = Math.sign(to.row - row)
+  let crossingX = 1, crossingY = 1
+  while (row !== to.row || column !== to.column) {
+    // Compare boundary times as integers; exact corner crossings enter the diagonal cell.
+    const nextX = dx ? crossingX * dy : Infinity
+    const nextY = dy ? crossingY * dx : Infinity
+    if (nextX <= nextY) {
+      column += stepX
+      crossingX += 2
+    }
+    if (nextY <= nextX) {
+      row += stepY
+      crossingY += 2
+    }
+    const cell = game.map[row]?.[column]
+    if (!cell || cell.unit || liveBuilding(cell) || cell.groundTypeID === 4) return { row, column }
+  }
+  return { ...to }
+}
+
 // Both live attacks and cloned-state previews use this exact resolution order.
 function resolveStrike(game: Game, from: Position, to: Position): AttackForecast {
   const attacker = game.map[from.row][from.column].unit!
+  if (attacker.unitID === 1) to = directImpact(game, from, to)
+  const blast = attacker.unitID === 2
+    ? [{ ...to }, ...neighbors(to)].filter(({ row, column }) => game.map[row]?.[column] !== undefined)
+    : undefined
   const cell = game.map[to.row]?.[to.column]
   const defender = cell?.unit ?? null
   const initialHealth = defender?.health ?? cell?.buildingHealth ?? 0
   const effects: StrikeEffect[] = []
   let push: AttackForecast['push'] = null
-  damageAt(game, to, UNIT_STATS[attacker.unitID].damage, 'hit', effects)
+  const damage = UNIT_STATS[attacker.unitID].damage
+  if (blast) {
+    for (const position of blast) {
+      const affected = game.map[position.row][position.column]
+      const blastDamage = position.row === to.row && position.column === to.column ? damage : 1
+      if (affected.unit) damageAt(game, position, blastDamage, 'hit', effects)
+      if (liveBuilding(affected)) damageAt(game, position, blastDamage, 'hit', effects, true)
+    }
+  } else damageAt(game, to, damage, 'hit', effects)
   if (defender && defender.health > 0 && UNIT_STATS[attacker.unitID].pushes) {
     const dr = to.row - from.row, dc = to.column - from.column
     const destination = Math.abs(dr) > Math.abs(dc)
@@ -295,7 +332,7 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     }
   }
   const remainingHealth = defender?.health ?? cell?.buildingHealth ?? 0
-  return { damage: initialHealth - remainingHealth, remainingHealth, defeated: initialHealth > 0 && remainingHealth === 0, effects, push }
+  return { impact: { ...to }, ...(blast ? { blast } : {}), damage: initialHealth - remainingHealth, remainingHealth, defeated: initialHealth > 0 && remainingHealth === 0, effects, push }
 }
 
 export function attackForecast(game: Game, from: Position, to: Position): AttackForecast | null {
@@ -306,9 +343,9 @@ export function attackForecast(game: Game, from: Position, to: Position): Attack
 export function attackOutcome(game: Game, from: Position, to: Position): AttackForecast | null {
   if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return null
   const attacker = game.map[from.row][from.column].unit!
+  const outcome = resolveStrike(game, from, to)
   attacker.attacked = true
   if (attacker.teamID === 0) attacker.moved = true
-  const outcome = resolveStrike(game, from, to)
   updateResult(game)
   return outcome
 }
@@ -392,7 +429,9 @@ function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | nu
   const to = { row: from.row + intent.offset.row, column: from.column + intent.offset.column }
   const cell = game.map[to.row]?.[to.column]
   if (!cell) return { order: intent.order, from, to, status: 'off-map', outcome: null, target: null }
-  const target = { unitID: cell.unit?.unitID ?? null, buildingID: cell.buildingID }
+  const impact = intent.attacker.unitID === 1 ? directImpact(game, from, to) : to
+  const victim = game.map[impact.row]?.[impact.column]
+  const target = { unitID: victim?.unit?.unitID ?? null, buildingID: victim?.buildingID ?? 0 }
   const outcome = resolveStrike(game, from, to)
   return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome, target }
 }
@@ -448,7 +487,7 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
     intent.resolved = true
     if (attack?.to && attack.outcome) {
       updateResult(game)
-      yield { kind: 'attack', from: attack.from, to: attack.to, damage: attack.outcome.damage, defeated: attack.outcome.defeated, outcome: attack.outcome }
+      yield { kind: 'attack', from: attack.from, to: attack.outcome.impact ?? attack.to, damage: attack.outcome.damage, defeated: attack.outcome.defeated, outcome: attack.outcome }
     }
   }
   if (game.turn !== 1 || game.winner !== null) return
