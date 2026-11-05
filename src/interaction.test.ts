@@ -38,11 +38,59 @@ function enemyHoverMatch(): Game {
   return createGame(map, () => 0)
 }
 
-function enemyHover(game: Game, position: Position | null = { row: 1, column: 1 }): string {
-  const preview = (interactionExports as unknown as { enemyHoverPreview?: (game: Game, position: Position | null) => string }).enemyHoverPreview
+function hoverModel(game: Game, position: Position | null = { row: 1, column: 1 }) {
+  const preview = (interactionExports as unknown as { enemyHoverPreview?: (game: Game, position: Position | null) => { text: string, summary: string } | null }).enemyHoverPreview
   assert(typeof preview === 'function', 'enemyHoverPreview must expose the hovered enemy outgoing forecast without friendly selection')
   return preview(game, position)
 }
+
+function enemyHover(game: Game, position: Position | null = { row: 1, column: 1 }): string {
+  return hoverModel(game, position)?.text ?? ''
+}
+
+test('compact forecasts show damage, push, blocked collisions and KO without paragraphs', () => {
+  const compact = (interactionExports as unknown as { compactAttackText?: (outcome: import('./game.js').AttackForecast) => string }).compactAttackText
+  assert(typeof compact === 'function', 'compactAttackText must provide short forecast badges')
+  const game = match(1), from = { row: 0, column: 0 }, to = { row: 0, column: 1 }
+  game.map[0][0].unit!.unitID = 0
+  assert(compact(boardPreview(game, from, to)!.outcome) === '−4 PV ↦', 'melee badge must show actual damage and push')
+  game.map[0][0].unit!.unitID = 3
+  assert(compact(boardPreview(game, from, to)!.outcome) === '0 PV ↦', 'pure push must not imply a damaging hit')
+  game.map[0][2].buildingID = 1
+  game.map[0][2].buildingHealth = 4
+  assert(compact(boardPreview(game, from, to)!.outcome) === '−1 PV ↦× ✹+1', 'blocked push must expose collateral damage separately')
+  game.map[0][0].unit!.unitID = 1
+  game.map[0][1].unit!.health = 2
+  assert(compact(boardPreview(game, from, to)!.outcome) === '−2 PV KO', 'lethal badge must use actual health loss, not base damage')
+})
+
+test('enemy compact summaries distinguish attack, miss, wait and cancellation', () => {
+  const game = enemyHoverMatch()
+  assert(hoverModel(game)?.summary === 'Close combat −4 PV ↦', 'enemy badge must name its target instead of its attacker')
+  game.map[1][2].unit = null
+  assert(hoverModel(game)?.summary === 'Raté', 'miss must have a short visible label')
+  game.enemyIntents[0].offset = null
+  assert(hoverModel(game)?.summary === 'Attente', 'waiting must not imply an attack')
+  game.enemyIntents[0].offset = { row: -2, column: 0 }
+  assert(hoverModel(game)?.summary === 'Hors carte', 'off-map attack must have a short visible label')
+  game.enemyIntents = []
+  assert(hoverModel(game)?.summary === 'Sans attaque', 'missing intentions must not retain stale damage')
+})
+
+test('enemy badge names building targets and a pure-push target introduced by an earlier attack', () => {
+  const game = enemyHoverMatch()
+  game.map[1][2].unit = null
+  game.map[1][2].buildingID = 1
+  game.map[1][2].buildingHealth = 4
+  assert(hoverModel(game)?.summary === 'Maison −4 PV KO', 'house target must be named with actual damage')
+  game.map[1][2].buildingID = 2
+  assert(hoverModel(game)?.summary === 'Forteresse −4 PV KO', 'fortress target must be distinguished from a house')
+  const pushed = enemyHoverMatch()
+  const later = { unitID: 3 as const, teamID: 1 as const, health: 12, moved: false, attacked: false }
+  pushed.map[0][3].unit = later
+  pushed.enemyIntents.push({ attacker: later, offset: { row: 1, column: 0 }, order: 2, resolved: false })
+  assert(hoverModel(pushed, { row: 0, column: 3 })?.summary === 'Close combat 0 PV ↦', 'target name must come from the ordered forecast even when the planned cell is currently empty')
+})
 
 test('enemy hover shows outgoing damage, target health and push without changing game state', () => {
   const game = enemyHoverMatch(), before = JSON.stringify(game)
@@ -413,7 +461,7 @@ test('enemy intent and mission text explain exact targets, order and survival ob
   const helpers = interactionExports as unknown as { enemyIntentText?: (preview: import('./game.js').EnemyAttackPreview) => string, missionText?: (game: Game) => string }
   assert(typeof helpers.enemyIntentText === 'function' && typeof helpers.missionText === 'function', 'HUD text helpers must expose intent and defense rules')
   const game = match(3)
-  const text = helpers.enemyIntentText({ order: 2, from: { row: 0, column: 3 }, to: { row: 0, column: 4 }, status: 'attack', outcome: {
+  const text = helpers.enemyIntentText({ order: 2, from: { row: 0, column: 3 }, to: { row: 0, column: 4 }, status: 'attack', target: { unitID: null, buildingID: 2 }, outcome: {
     damage: 4, remainingHealth: 2, defeated: false, push: null,
     effects: [{ position: { row: 0, column: 4 }, unit: null, target: 'building', team: null, cause: 'hit', damage: 4, remainingHealth: 2, defeated: false }],
   } })

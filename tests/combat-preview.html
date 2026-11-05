@@ -74,7 +74,7 @@ try {
   report('Melee damage, arrow and destination agree with the confirmed action')
 
   reset(); cell(6, 4).click(); cell(6, 4).focus(); key(cell(6, 4), 'ArrowUp')
-  check(doc.activeElement === cell(5, 4) && text().includes('Push only') && text().includes('0 direct damage'), 'keyboard focus must preview push-only')
+  check(doc.activeElement === cell(5, 4) && text().includes('Push only') && text().includes('0 direct damage'), `keyboard focus must preview push-only; text=${text()}; hidden=${get('#attack-preview').hidden}; dragging=${get('.map-scroll').className}; focused=${doc.activeElement?.dataset.row},${doc.activeElement?.dataset.column}`)
   key(cell(5, 4), 'p')
   check(doc.activeElement === get('#attack-preview') && cell(4, 4).parentElement.dataset.preview === 'destination', 'P must retain target while reading preview')
   key(get('#attack-preview'), 'Escape')

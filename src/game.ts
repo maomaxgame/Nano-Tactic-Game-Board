@@ -63,6 +63,7 @@ export type EnemyAttackPreview = {
   to: Position | null
   status: 'attack' | 'miss' | 'off-map' | 'wait'
   outcome: AttackForecast | null
+  target: { unitID: UnitID | null, buildingID: Cell['buildingID'] } | null
 }
 export type EnemyAction =
   | { kind: 'move', from: Position, to: Position, path: Position[] }
@@ -387,11 +388,13 @@ function planEnemyAttacks(game: Game) {
 function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | null {
   const from = unitPosition(game, intent.attacker)
   if (!from || intent.resolved) return null
-  if (!intent.offset) return { order: intent.order, from, to: null, status: 'wait', outcome: null }
+  if (!intent.offset) return { order: intent.order, from, to: null, status: 'wait', outcome: null, target: null }
   const to = { row: from.row + intent.offset.row, column: from.column + intent.offset.column }
-  if (!game.map[to.row]?.[to.column]) return { order: intent.order, from, to, status: 'off-map', outcome: null }
+  const cell = game.map[to.row]?.[to.column]
+  if (!cell) return { order: intent.order, from, to, status: 'off-map', outcome: null, target: null }
+  const target = { unitID: cell.unit?.unitID ?? null, buildingID: cell.buildingID }
   const outcome = resolveStrike(game, from, to)
-  return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome }
+  return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome, target }
 }
 
 export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {

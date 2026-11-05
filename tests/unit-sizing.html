@@ -34,7 +34,53 @@ try {
   const doc = frame.contentDocument, win = frame.contentWindow, game = win.fixtureGame
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
-  const selectors = ['.tile-unit', '.tile-unit-base', '.unit-group .tile-health']
+  const selectors = ['.tile-unit', '.unit-group .tile-health']
+  const atlas = new win.Image(), pushers = new win.Image()
+  atlas.src = '/src/assets/pieces-atlas.png'
+  pushers.src = '/src/assets/pusher-sprites.png'
+  await Promise.all([atlas.decode(), pushers.decode()])
+  function opaqueBottom(image, column, row, columns, rows) {
+    const canvas = doc.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const context = canvas.getContext('2d')
+    context.drawImage(image, column * image.width / columns, row * image.height / rows, image.width / columns, image.height / rows, 0, 0, 256, 256)
+    const pixels = context.getImageData(0, 0, 256, 256).data
+    for (let y = 255; y >= 0; y--) for (let x = 0; x < 256; x++) if (pixels[(y * 256 + x) * 4 + 3] > 64) return (y + 1) / 256
+    throw new Error('sprite must contain visible artwork')
+  }
+  const alignment = []
+  for (let row = 0; row < 8; row++) for (const column of [2, 3]) {
+    const button = cell(row, column), size = button.getBoundingClientRect().height
+    const unit = button.querySelector('.tile-unit'), building = button.querySelector('.tile-building')
+    const unitBottom = row % 4 === 3 ? opaqueBottom(pushers, Math.floor(row / 4), 0, 2, 1) : opaqueBottom(atlas, row % 4, 2 + Math.floor(row / 4), 4, 4)
+    const buildingBottom = opaqueBottom(atlas, column - 2, 1, 4, 4)
+    for (const [piece, bottom, health] of [[unit, unitBottom, button.querySelector('.unit-group .tile-health')], [building, buildingBottom, button.querySelector('.tile-health--building')]]) {
+      const rect = piece.getBoundingClientRect()
+      const gap = health.getBoundingClientRect().top - (rect.top + rect.height * bottom)
+      alignment.push({ row, column, kind: piece.classList.contains('tile-unit') ? 'unit' : 'building', gap: Number(gap.toFixed(2)), size })
+      const gutter = piece.matches('.piece-team-1, .piece-unit-3') ? 'inset(0%' : 'inset(14%'
+      check(win.getComputedStyle(piece, '::before').clipPath.startsWith(gutter), 'sprite-specific gutter crop must remove atlas fragments while keeping red helmets complete')
+    }
+    check(building.getBoundingClientRect().top < unit.getBoundingClientRect().top, 'occupied building must sit higher than the unit sharing its cell')
+  }
+  check(cell(8, 4).querySelector('.tile-building').getBoundingClientRect().top < cell(8, 4).getBoundingClientRect().top, 'standalone building artwork must be raised within its cell')
+  const misaligned = alignment.find(({ gap, size }) => gap < -2 || gap > size * .12)
+  check(!misaligned, `occupied artwork must align above its own health bar: ${JSON.stringify(misaligned)}`)
+  report('Occupied buildings and units align above their health bars without atlas fragments')
+  check(!doc.querySelector('.tile-unit-base'), 'all unit types and both teams must render without rectangular background plates')
+  check(!doc.querySelector('.tile-building-base'), 'houses and fortresses must render without rectangular background plates')
+  for (const piece of doc.querySelectorAll('.tile-unit, .tile-building, .tile-bridge')) {
+    const highlighted = piece.closest('.tile-button').matches(':hover, :focus-visible')
+    const filter = win.getComputedStyle(piece).filter
+    check(filter.includes(highlighted ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'), 'units, buildings and bridges must use black silhouette outlines normally and white when highlighted')
+  }
+  cell(0, 1).focus()
+  check(win.getComputedStyle(cell(0, 1).querySelector('.tile-unit')).filter.includes('rgb(255, 255, 255)'), 'keyboard focus must use the same white silhouette highlight as hover')
+  cell(0, 2).focus()
+  check(win.getComputedStyle(cell(0, 2).querySelector('.tile-building')).filter.includes('rgb(255, 255, 255)'), 'building focus must use a white silhouette outline')
+  cell(0, 6).focus()
+  check(win.getComputedStyle(cell(0, 6).querySelector('.tile-bridge')).filter.includes('rgb(255, 255, 255)'), 'bridge focus must use a white silhouette outline')
+  report('Units, houses, fortresses and bridges use transparent backgrounds with black/white silhouette outlines')
   function layout(button) {
     const origin = button.getBoundingClientRect()
     return selectors.map((selector) => {
@@ -67,7 +113,7 @@ try {
     check(cell(row, column).parentElement.classList.contains('tile--ruin'), 'destroyed building must remain visible as ruins')
     sameLayout(cell(row, column), references[row], `team ${Math.floor(row / 4)}, type ${row % 4}, ruined building ${column - 3}`)
   }
-  report('Ruined houses and fortresses match bare-cell sprite, base, and health-bar geometry for both teams and all four types')
+  report('Ruined houses and fortresses match bare-cell sprite and health-bar geometry for both teams and all four types')
 
   for (let row = 0; row < 8; row++) for (const column of [2, 3]) game.map[row][column].buildingHealth = 0
   cell(0, 1).click()

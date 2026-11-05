@@ -1,4 +1,4 @@
-import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -45,21 +45,38 @@ export function enemyIntentText(preview: EnemyAttackPreview): string {
   return `${origin} targets ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
 }
 
-export function enemyHoverPreview(game: Game, position: Position | null): string {
+export function compactAttackText(outcome: AttackForecast): string {
+  const collateral = outcome.effects.reduce((total, effect) => total + effect.damage, 0) - outcome.damage
+  return [
+    `${outcome.damage ? '−' : ''}${outcome.damage} PV`,
+    outcome.push ? (outcome.push.blocked ? '↦×' : '↦') : '',
+    collateral > 0 ? `✹+${collateral}` : '',
+    outcome.defeated ? 'KO' : '',
+  ].filter(Boolean).join(' ')
+}
+
+export function enemyHoverPreview(game: Game, position: Position | null): { text: string, summary: string } | null {
   const unit = position && game.map[position.row]?.[position.column]?.unit
-  if (!position || unit?.teamID !== 1 || game.turn !== 0 || game.winner !== null) return ''
+  if (!position || unit?.teamID !== 1 || game.turn !== 0 || game.winner !== null) return null
   const origin = `Enemy ${coordinates(position)}`
   const intent = game.enemyIntents.find(({ attacker }) => attacker === unit)
-  if (!intent || intent.resolved) return `${origin}: no planned attack.`
+  if (!intent || intent.resolved) return { text: `${origin}: no planned attack.`, summary: 'Sans attaque' }
   const preview = enemyAttackPreviews(game).find(({ order }) => order === intent.order)
-  if (!preview) return `${origin}: no attack — earlier attacks remove this enemy or end the battle.`
+  if (!preview) return { text: `${origin}: no attack — earlier attacks remove this enemy or end the battle.`, summary: 'Annulé' }
   const shiftedOrigin = preview.from.row !== position.row || preview.from.column !== position.column
     ? `${origin} now; attacks from ${coordinates(preview.from)} after earlier attacks. ` : ''
   const text = `Next enemy turn · ${shiftedOrigin}${enemyIntentText(preview)}`
-  if (preview.status !== 'attack' || !preview.outcome) return text
+  if (preview.status !== 'attack' || !preview.outcome) return {
+    text, summary: preview.status === 'wait' ? 'Attente' : preview.status === 'off-map' ? 'Hors carte' : 'Raté',
+  }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  return `${text}. ${directDamage} direct damage · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`
+  const targetName = preview.target?.unitID != null ? UNIT_STATS[preview.target.unitID].name
+    : preview.target?.buildingID === 1 ? 'Maison' : preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
+  return {
+    text: `${text}. ${directDamage} direct damage · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`,
+    summary: `${targetName} ${compactAttackText(preview.outcome)}`,
+  }
 }
 
 export function missionText(game: Game): string {

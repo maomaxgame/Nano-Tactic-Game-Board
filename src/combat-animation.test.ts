@@ -125,7 +125,7 @@ const killed = field()
 killed.map[1][2].unit!.health = 1
 attackOutcome(killed, { row: 1, column: 1 }, { row: 1, column: 2 })
 assert(api.intentConnections(enemyAttackPreviews(killed)).length === 0, 'dead enemies must leave no warning connection')
-const sample = { order: 1, from: { row: 1, column: 1 }, to: { row: 1, column: 3 }, status: 'attack' as const, outcome: null }
+const sample = { order: 1, from: { row: 1, column: 1 }, to: { row: 1, column: 3 }, status: 'attack' as const, outcome: null, target: null }
 const overlap = api.intentConnections([sample, { ...sample, order: 2 }, { ...sample, order: 3, status: 'wait', to: null }, { ...sample, order: 4, status: 'off-map' }])
 assert(overlap.length === 2 && overlap[0].path !== overlap[1].path, 'shared threats need separate visible paths; waits and cancelled attacks need none')
 assert(overlap[0].to.x === overlap[1].to.x && overlap[0].to.y === overlap[1].to.y, 'separating overlapping paths must preserve exact target cell')
