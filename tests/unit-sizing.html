@@ -35,38 +35,43 @@ try {
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
   const selectors = ['.tile-unit', '.unit-group .tile-health']
-  const atlas = new win.Image(), pushers = new win.Image()
+  const atlas = new win.Image(), units = new win.Image()
   atlas.src = '/src/assets/pieces-atlas.png'
-  pushers.src = '/src/assets/pusher-sprites.png'
-  await Promise.all([atlas.decode(), pushers.decode()])
-  function opaqueBottom(image, column, row, columns, rows) {
+  units.src = '/src/assets/unit-animations.png'
+  await Promise.all([atlas.decode(), units.decode()])
+  function opaqueBounds(image, column, row, columns, rows, topCrop = 0) {
     const canvas = doc.createElement('canvas')
     canvas.width = canvas.height = 256
     const context = canvas.getContext('2d')
     context.drawImage(image, column * image.width / columns, row * image.height / rows, image.width / columns, image.height / rows, 0, 0, 256, 256)
     const pixels = context.getImageData(0, 0, 256, 256).data
-    for (let y = 255; y >= 0; y--) for (let x = 0; x < 256; x++) if (pixels[(y * 256 + x) * 4 + 3] > 64) return (y + 1) / 256
+    let top = 256, bottom = 0
+    for (let y = Math.ceil(topCrop * 256); y < 256; y++) for (let x = 0; x < 256; x++) if (pixels[(y * 256 + x) * 4 + 3] > 64) { top = Math.min(top, y); bottom = Math.max(bottom, y + 1) }
+    if (bottom) return { top: top / 256, bottom: bottom / 256 }
     throw new Error('sprite must contain visible artwork')
   }
   const alignment = []
   for (let row = 0; row < 8; row++) for (const column of [2, 3]) {
     const button = cell(row, column), size = button.getBoundingClientRect().height
     const unit = button.querySelector('.tile-unit'), building = button.querySelector('.tile-building')
-    const unitBottom = row % 4 === 3 ? opaqueBottom(pushers, Math.floor(row / 4), 0, 2, 1) : opaqueBottom(atlas, row % 4, 2 + Math.floor(row / 4), 4, 4)
-    const buildingBottom = opaqueBottom(atlas, column - 2, 1, 4, 4)
-    for (const [piece, bottom, health] of [[unit, unitBottom, button.querySelector('.unit-group .tile-health')], [building, buildingBottom, button.querySelector('.tile-health--building')]]) {
+    const drawnFrame = Math.round(parseFloat(win.getComputedStyle(unit, '::before').backgroundPositionX) / 20)
+    const unitBounds = opaqueBounds(units, drawnFrame, row, 6, 8)
+    const buildingBounds = opaqueBounds(atlas, column - 2, 1, 4, 4, .14)
+    for (const [piece, opaque, health] of [[unit, unitBounds, button.querySelector('.unit-group .tile-health')], [building, buildingBounds, button.querySelector('.tile-health--building')]]) {
       const rect = piece.getBoundingClientRect()
-      const gap = health.getBoundingClientRect().top - (rect.top + rect.height * bottom)
+      const healthBox = health.getBoundingClientRect()
+      const glyphTop = rect.top + rect.height * opaque.top, glyphBottom = rect.top + rect.height * opaque.bottom
+      const gap = Math.max(glyphTop - healthBox.bottom, healthBox.top - glyphBottom)
       alignment.push({ row, column, kind: piece.classList.contains('tile-unit') ? 'unit' : 'building', gap: Number(gap.toFixed(2)), size })
-      const gutter = piece.matches('.piece-team-1, .piece-unit-3') ? 'inset(0%' : 'inset(14%'
+      const gutter = piece.classList.contains('tile-unit') ? 'inset(0%' : 'inset(14%'
       check(win.getComputedStyle(piece, '::before').clipPath.startsWith(gutter), 'sprite-specific gutter crop must remove atlas fragments while keeping red helmets complete')
     }
     check(building.getBoundingClientRect().top < unit.getBoundingClientRect().top, 'occupied building must sit higher than the unit sharing its cell')
   }
   check(cell(8, 4).querySelector('.tile-building').getBoundingClientRect().top < cell(8, 4).getBoundingClientRect().top, 'standalone building artwork must be raised within its cell')
   const misaligned = alignment.find(({ gap, size }) => gap < -2 || gap > size * .12)
-  check(!misaligned, `occupied artwork must align above its own health bar: ${JSON.stringify(misaligned)}`)
-  report('Occupied buildings and units align above their health bars without atlas fragments')
+  check(!misaligned, `occupied artwork must remain clearly associated with its own non-overlapping health bar: ${JSON.stringify(misaligned)}`)
+  report('Occupied buildings and units keep aligned, non-overlapping health bars without atlas fragments')
   check(!doc.querySelector('.tile-unit-base'), 'all unit types and both teams must render without rectangular background plates')
   check(!doc.querySelector('.tile-building-base'), 'houses and fortresses must render without rectangular background plates')
   for (const piece of doc.querySelectorAll('.tile-unit, .tile-building, .tile-bridge')) {

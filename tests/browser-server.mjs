@@ -35,6 +35,11 @@ const server = await createServer({
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
           if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
+          // Presentation scenarios keep authored shots independent of AI target ranking.
+          if (mode === 'ranged') for (const column of [7, 10, 11]) {
+            const intent = game.enemyIntents.find(({ attacker }) => attacker === game.map[1][column].unit)
+            intent.offset = { row: 0, column: 9 - column }
+          }
           if (mode === 'enemy-hover' || mode === 'ranged' || mode === 'enemy-ai') window.fixtureGame = game
           if (mode === 'unit-sizing') {
             for (let row = 0; row < 8; row++) for (const column of [4, 5]) game.map[row][column].buildingHealth = 0

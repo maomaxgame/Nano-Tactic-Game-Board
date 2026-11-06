@@ -1,0 +1,509 @@
+{
+  "path": "src/assets/unit-animations.png",
+  "size": [
+    1086,
+    1448
+  ],
+  "cell": [
+    181.0,
+    181.0
+  ],
+  "rows": [
+    [
+      {
+        "bbox": [
+          47,
+          51,
+          154,
+          169
+        ],
+        "opaquePixels": 6831,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          48,
+          51,
+          152,
+          169
+        ],
+        "opaquePixels": 6731,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          46,
+          51,
+          153,
+          169
+        ],
+        "opaquePixels": 6585,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          40,
+          62,
+          166,
+          169
+        ],
+        "opaquePixels": 6075,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          48,
+          52,
+          151,
+          170
+        ],
+        "opaquePixels": 6744,
+        "feetBottom": 170
+      },
+      {
+        "bbox": [
+          45,
+          52,
+          149,
+          170
+        ],
+        "opaquePixels": 6698,
+        "feetBottom": 170
+      }
+    ],
+    [
+      {
+        "bbox": [
+          45,
+          61,
+          151,
+          177
+        ],
+        "opaquePixels": 6775,
+        "feetBottom": 177
+      },
+      {
+        "bbox": [
+          45,
+          62,
+          152,
+          177
+        ],
+        "opaquePixels": 6671,
+        "feetBottom": 177
+      },
+      {
+        "bbox": [
+          44,
+          61,
+          153,
+          177
+        ],
+        "opaquePixels": 6689,
+        "feetBottom": 177
+      },
+      {
+        "bbox": [
+          39,
+          74,
+          155,
+          177
+        ],
+        "opaquePixels": 6541,
+        "feetBottom": 177
+      },
+      {
+        "bbox": [
+          41,
+          65,
+          152,
+          177
+        ],
+        "opaquePixels": 6899,
+        "feetBottom": 177
+      },
+      {
+        "bbox": [
+          45,
+          62,
+          151,
+          177
+        ],
+        "opaquePixels": 6701,
+        "feetBottom": 177
+      }
+    ],
+    [
+      {
+        "bbox": [
+          41,
+          74,
+          155,
+          169
+        ],
+        "opaquePixels": 6408,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          42,
+          75,
+          156,
+          168
+        ],
+        "opaquePixels": 6266,
+        "feetBottom": 168
+      },
+      {
+        "bbox": [
+          43,
+          77,
+          154,
+          168
+        ],
+        "opaquePixels": 5947,
+        "feetBottom": 168
+      },
+      {
+        "bbox": [
+          35,
+          80,
+          154,
+          168
+        ],
+        "opaquePixels": 5977,
+        "feetBottom": 168
+      },
+      {
+        "bbox": [
+          40,
+          73,
+          150,
+          169
+        ],
+        "opaquePixels": 6280,
+        "feetBottom": 169
+      },
+      {
+        "bbox": [
+          40,
+          76,
+          153,
+          169
+        ],
+        "opaquePixels": 6113,
+        "feetBottom": 169
+      }
+    ],
+    [
+      {
+        "bbox": [
+          44,
+          59,
+          145,
+          171
+        ],
+        "opaquePixels": 8089,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          44,
+          59,
+          145,
+          172
+        ],
+        "opaquePixels": 8033,
+        "feetBottom": 172
+      },
+      {
+        "bbox": [
+          44,
+          61,
+          143,
+          172
+        ],
+        "opaquePixels": 7780,
+        "feetBottom": 172
+      },
+      {
+        "bbox": [
+          38,
+          69,
+          147,
+          173
+        ],
+        "opaquePixels": 7667,
+        "feetBottom": 173
+      },
+      {
+        "bbox": [
+          43,
+          63,
+          146,
+          171
+        ],
+        "opaquePixels": 7759,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          43,
+          62,
+          144,
+          173
+        ],
+        "opaquePixels": 7787,
+        "feetBottom": 173
+      }
+    ],
+    [
+      {
+        "bbox": [
+          48,
+          55,
+          153,
+          171
+        ],
+        "opaquePixels": 6582,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          48,
+          56,
+          152,
+          171
+        ],
+        "opaquePixels": 6526,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          47,
+          56,
+          153,
+          171
+        ],
+        "opaquePixels": 6441,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          41,
+          65,
+          166,
+          171
+        ],
+        "opaquePixels": 6077,
+        "feetBottom": 171
+      },
+      {
+        "bbox": [
+          49,
+          56,
+          151,
+          172
+        ],
+        "opaquePixels": 6600,
+        "feetBottom": 172
+      },
+      {
+        "bbox": [
+          47,
+          56,
+          150,
+          172
+        ],
+        "opaquePixels": 6474,
+        "feetBottom": 172
+      }
+    ],
+    [
+      {
+        "bbox": [
+          46,
+          65,
+          150,
+          178
+        ],
+        "opaquePixels": 6544,
+        "feetBottom": 178
+      },
+      {
+        "bbox": [
+          46,
+          65,
+          151,
+          178
+        ],
+        "opaquePixels": 6473,
+        "feetBottom": 178
+      },
+      {
+        "bbox": [
+          45,
+          65,
+          153,
+          178
+        ],
+        "opaquePixels": 6420,
+        "feetBottom": 178
+      },
+      {
+        "bbox": [
+          38,
+          78,
+          154,
+          178
+        ],
+        "opaquePixels": 6335,
+        "feetBottom": 178
+      },
+      {
+        "bbox": [
+          43,
+          69,
+          152,
+          178
+        ],
+        "opaquePixels": 6693,
+        "feetBottom": 178
+      },
+      {
+        "bbox": [
+          46,
+          65,
+          151,
+          178
+        ],
+        "opaquePixels": 6477,
+        "feetBottom": 178
+      }
+    ],
+    [
+      {
+        "bbox": [
+          41,
+          66,
+          155,
+          158
+        ],
+        "opaquePixels": 6118,
+        "feetBottom": 158
+      },
+      {
+        "bbox": [
+          42,
+          67,
+          156,
+          158
+        ],
+        "opaquePixels": 6037,
+        "feetBottom": 158
+      },
+      {
+        "bbox": [
+          42,
+          67,
+          154,
+          157
+        ],
+        "opaquePixels": 5859,
+        "feetBottom": 157
+      },
+      {
+        "bbox": [
+          36,
+          71,
+          155,
+          157
+        ],
+        "opaquePixels": 5879,
+        "feetBottom": 157
+      },
+      {
+        "bbox": [
+          42,
+          66,
+          151,
+          158
+        ],
+        "opaquePixels": 5971,
+        "feetBottom": 158
+      },
+      {
+        "bbox": [
+          40,
+          67,
+          154,
+          158
+        ],
+        "opaquePixels": 6022,
+        "feetBottom": 158
+      }
+    ],
+    [
+      {
+        "bbox": [
+          45,
+          43,
+          145,
+          157
+        ],
+        "opaquePixels": 8211,
+        "feetBottom": 157
+      },
+      {
+        "bbox": [
+          45,
+          44,
+          147,
+          157
+        ],
+        "opaquePixels": 8192,
+        "feetBottom": 157
+      },
+      {
+        "bbox": [
+          45,
+          44,
+          146,
+          157
+        ],
+        "opaquePixels": 8109,
+        "feetBottom": 157
+      },
+      {
+        "bbox": [
+          37,
+          54,
+          147,
+          156
+        ],
+        "opaquePixels": 7751,
+        "feetBottom": 156
+      },
+      {
+        "bbox": [
+          43,
+          47,
+          148,
+          156
+        ],
+        "opaquePixels": 7941,
+        "feetBottom": 156
+      },
+      {
+        "bbox": [
+          43,
+          45,
+          145,
+          157
+        ],
+        "opaquePixels": 8045,
+        "feetBottom": 157
+      }
+    ]
+  ]
+}

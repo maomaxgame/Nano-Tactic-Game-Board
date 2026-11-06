@@ -117,10 +117,10 @@ console.log('✓ playback locks rapid input, settles cancellation and drops stal
 assert(typeof api.intentConnections === 'function', 'planning must expose visible directional connections')
 const intentions = field()
 const original = api.intentConnections(enemyAttackPreviews(intentions))
-assert(original.length === 1 && original[0].order === 1 && original[0].from.x === 250 && original[0].to.x === 150, 'warning endpoints and order must match the locked enemy attack')
+assert(original.length === 1 && original[0].order === 1 && original[0].from.x === 50 && original[0].to.x === 0 && original[0].from.y === 230, 'warning endpoints and order must match the locked enemy attack')
 attackOutcome(intentions, { row: 1, column: 1 }, { row: 1, column: 2 })
 const shifted = api.intentConnections(enemyAttackPreviews(intentions))
-assert(shifted[0].from.x === 350 && shifted[0].to.x === 250, 'pushing attacker must shift both locked endpoints')
+assert(shifted[0].from.x === 100 && shifted[0].to.x === 50, 'pushing attacker must shift both locked endpoints')
 const killed = field()
 killed.map[1][2].unit!.health = 1
 attackOutcome(killed, { row: 1, column: 1 }, { row: 1, column: 2 })
@@ -136,8 +136,8 @@ for (const [row, column] of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2,
   assert(line.start !== undefined && line.end !== undefined, 'adjacent warnings must expose visible source and arrow endpoints outside sprite centers')
   assert(!/NaN|Infinity/.test(line.path), 'adjacent route must remain finite in every direction')
   for (const [point, center] of [[line.start, line.from], [line.end, line.to]]) {
-    assert(Math.abs(point.x - center.x) <= 40 && Math.abs(point.y - center.y) <= 40, 'source and arrow endpoints must identify their actual cell, not a neighboring one')
-    assert(Math.hypot(point.x - center.x, point.y - center.y) >= 24, 'path endpoints must leave sprite centers readable')
+    assert(Math.abs(point.x - center.x) / 50 + Math.abs(point.y - center.y) / 37.5 <= 1, 'source and arrow endpoints must identify their actual cell, not a neighboring one')
+    assert(Math.hypot(point.x - center.x, point.y - center.y) >= Math.min(24, Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y) * .24) - 1e-9, 'path endpoints must leave sprite centers readable')
   }
   assert(Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y) >= 30, 'adjacent arrows must keep a visible directional span')
 }
@@ -149,7 +149,7 @@ const surrounding = api.intentConnections([[1, 1], [1, 2], [1, 3], [2, 1], [2, 3
   ...sample, order: index + 1, from: { row, column }, to: sharedTarget,
 })))
 assert(surrounding.length === 8 && new Set(surrounding.map(({ path }) => path)).size === 8, 'surrounding attackers must keep distinct connections to the shared target')
-assert(surrounding.every(({ to }) => to.x === 250 && to.y === 250), 'all shared-target paths must identify the same target center')
+assert(surrounding.every(({ to }) => to.x === 0 && to.y === 267.5), 'all shared-target paths must identify the same target center')
 console.log('✓ surrounding threats remain connected to their own source and shared target')
 
 assert(typeof api.displayedIntents === 'function', 'pending intentions must align with visible combat stages')
@@ -209,7 +209,7 @@ const blast = [{ row: 1, column: 3 }]
 const grenade = animation.intentConnections([{ ...sample, outcome: { damage: 2, remainingHealth: 10, defeated: false, effects: [], push: null, impact: sample.to, blast } }])[0]
 assert(grenade.path.includes(' C ') && grenade.path !== direct.path, 'grenade preview must visibly arc')
 const intercepted = animation.intentConnections([{ ...sample, outcome: { damage: 3, remainingHealth: 9, defeated: false, effects: [], push: null, impact: { row: 1, column: 2 } } }])[0]
-assert(intercepted.to.x === 250, 'straight arrow must end on the real blocker, not the intended target')
+assert(intercepted.to.x === 50, 'straight arrow must end on the real blocker, not the intended target')
 console.log('✓ hover filtering distinguishes straight, intercepted and arcing intentions')
 
 type BadgeBounds = { left: number, top: number, right: number, bottom: number }

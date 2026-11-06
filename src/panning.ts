@@ -1,3 +1,5 @@
+import { boardExtent } from './isometric.js'
+
 export function startPan(x: number, y: number, left: number, top: number) {
   let dragging = false
   return (currentX: number, currentY: number): { left: number, top: number } | null => {
@@ -11,7 +13,8 @@ export function startPan(x: number, y: number, left: number, top: number) {
 
 export function fitTileSize(width: number, height: number, rows: number, columns: number): number {
   // Reserve two tile widths of breathing room per edge.
-  return Math.max(28, Math.min(72, Math.floor(Math.min(width / (columns + 4), height / (rows + 4)))))
+  const extent = boardExtent(rows, columns, 1)
+  return Math.max(28, Math.min(72, Math.floor(Math.min(width / (extent.width + 4), height / (extent.height + 4)))))
 }
 
 export function wheelZoom(current: number, delta: number, mode: number, pageHeight: number): number {

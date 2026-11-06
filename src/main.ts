@@ -6,6 +6,8 @@ import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
+import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
+import { unitAnimationState, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -139,6 +141,7 @@ let targetZoom = 1
 let zoomFrame = 0
 let zoomTime = 0
 let zoomPointer = { x: 0, y: 0 }
+let zoomAnchor: DOMRect | null = null
 
 function firstFriendlyCell(map: GameCell[][]): Position {
   for (let row = 0; row < map.length; row++) {
@@ -192,8 +195,8 @@ enemyOrder.addEventListener('focusin', (event) => {
 enemyOrder.addEventListener('focusout', () => highlightEnemy(null))
 
 function directionSymbol(from: Position, to: Position): string {
-  const dr = to.row - from.row, dc = to.column - from.column
-  return dr === 0 ? (dc > 0 ? '→' : '←') : dc === 0 ? (dr > 0 ? '↓' : '↑') : dr > 0 ? (dc > 0 ? '↘' : '↙') : (dc > 0 ? '↗' : '↖')
+  const { x, y } = projectVector(from, to)
+  return y === 0 ? (x > 0 ? '→' : '←') : x === 0 ? (y > 0 ? '↓' : '↑') : y > 0 ? (x > 0 ? '↘' : '↙') : (x > 0 ? '↗' : '↖')
 }
 
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[]): string {
@@ -247,8 +250,13 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     : cell.buildingID !== 0
       ? `<span class="tile-piece tile-building piece-building-${cell.buildingID}" aria-hidden="true"></span>`
       : ''
+  const attackDelta = source ? projectVector(strike!.from, strike!.position) : { x: 0, y: 0 }
+  const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
+    effects: strikeStage && ['hit', 'collision'].includes(strikeStage.kind) ? effects : [] })
+  const frames = UNIT_ANIMATION_FRAMES[state]
+  const unitRow = cell.unit ? cell.unit.teamID * 4 + cell.unit.unitID : 0
   const unit = cell.unit !== null
-    ? `<span class="unit-group" aria-hidden="true"><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}"></span><span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group" aria-hidden="true"><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}" data-animation="${state}" style="--unit-row: ${unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * 20}%; --pose-b: ${frames[frames.length - 1] * 20}%; --idle-phase: ${-((performance.now() / 1000 + row * .17 + column * .11) % 1.2)}s"></span><span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
@@ -258,10 +266,14 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
-  const attackDirection = source ? ` style="--attack-x: ${Math.sign(strike!.position.column - column) * 12}%; --attack-y: ${Math.sign(strike!.position.row - row) * 12}%"` : ''
-  const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(strike!.position.row - strike!.from.row, strike!.position.column - strike!.from.column) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
+  const unitHead = (UNIT_SPRITE_TOPS[unitRow] + 169 - UNIT_SPRITE_BASELINES[unitRow]) / 181
+  const buildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
+  const attackDirection = ` style="--depth: ${row + column}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${attackDelta.x < 0 ? -1 : 1}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
+  const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
+  const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${building}${unit}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</button></td>`
+  const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}" aria-hidden="true"></span>` : ''
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
 }
 
 function positionDamagePreviews() {
@@ -269,7 +281,7 @@ function positionDamagePreviews() {
   const viewport = mapScroll.getBoundingClientRect()
   const badges = Array.from(table.querySelectorAll<HTMLElement>('.preview-badge')).filter((badge) => {
     badge.style.translate = 'none'
-    const cell = badge.parentElement!.getBoundingClientRect()
+    const cell = badge.closest('.tile-button')!.getBoundingClientRect()
     badge.hidden = cell.right <= viewport.left || cell.left >= viewport.right || cell.bottom <= viewport.top || cell.top >= viewport.bottom
     return !badge.hidden
   })
@@ -277,13 +289,14 @@ function positionDamagePreviews() {
   const obstacles = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .game-controls, .enemy-order:not([hidden])'), (panel) => panel.getBoundingClientRect())
   const positions = previewBadgePositions(boxes, { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, obstacles)
   const boardBounds = board.getBoundingClientRect()
-  const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * game.map[0].length * 100} ${(y - boardBounds.top) / boardBounds.height * game.map.length * 100}`
+  const extent = boardExtent(game.map.length, game.map[0].length)
+  const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * extent.width} ${(y - boardBounds.top) / boardBounds.height * extent.height}`
   badges.forEach((badge, index) => {
     const box = boxes[index], position = positions[index]
     const dx = position.left - box.left, dy = position.top - box.top
     badge.style.translate = `${dx}px ${dy}px`
     if (!dx && !dy) return
-    const cell = badge.parentElement!.getBoundingClientRect()
+    const cell = badge.closest('.tile-button')!.getBoundingClientRect()
     const edge = position.top >= cell.bottom ? position.top : position.top + box.height
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
     path.setAttribute('class', 'preview-tether')
@@ -340,7 +353,7 @@ function renderAttackPreview() {
   const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
   const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
-    ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }]) : [], 'player')
+    ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length) : [], 'player')
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
@@ -390,16 +403,17 @@ function renderAttackPreview() {
     badge.className = `preview-badge preview-badge--${mark.source === 'VOUS' ? 'player' : 'enemy'}`
     badge.setAttribute('aria-hidden', 'true')
     badge.textContent = group.map((mark) => `${group.length > 1 ? `${mark.source}\n` : ''}${mark.text}`).join('\n')
-    button.append(badge)
+    button.querySelector('.tile-content')!.append(badge)
   }
   positionAttackPreview()
   if (!preview) return
   const push = preview.outcome.push
   if (push) {
-    const x = push.from.column * 100 + 50, y = push.from.row * 100 + 50
-    const scale = push.blocked ? 40 : 100
-    const endX = x + (push.to.column - push.from.column) * scale
-    const endY = y + (push.to.row - push.from.row) * scale
+    const { x, y } = projectCell(push.from, game.map.length)
+    const delta = projectVector(push.from, push.to)
+    const scale = push.blocked ? .4 : 1
+    const endX = x + delta.x * scale
+    const endY = y + delta.y * scale
     layer.innerHTML = `<path class="path-backing" d="M ${x} ${y} L ${endX} ${endY}"/><path class="preview-line${push.blocked ? ' preview-line--blocked' : ''}" d="M ${x} ${y} L ${endX} ${endY}"${push.blocked ? '' : ' marker-end="url(#action-arrow)"'}/>${push.blocked ? `<path class="preview-block" d="M ${endX - 9} ${endY - 9} l 18 18 M ${endX + 9} ${endY - 9} l -18 18"/>` : ''}`
   }
 }
@@ -408,7 +422,7 @@ function renderWarningConnections(hovered: Position | null): EnemyAttackPreview[
   const sourceOrder = hovered && enemyTurnOrder(game).find(({ position }) => positionKey(position) === positionKey(hovered))?.order
   const matching = hovered ? connectionPlans.filter((plan) => plan.order === sourceOrder
     || [plan.from, plan.to].some((position) => position && positionKey(position) === positionKey(hovered))) : []
-  const warnings = intentConnections(matching)
+  const warnings = intentConnections(matching, undefined, game.map.length)
   renderTargetConnections(warningLayer, warnings, 'warning')
   return matching
 }
@@ -433,17 +447,21 @@ function renderTargetConnections(layer: SVGGElement, lines: ReturnType<typeof in
 
 function renderConnections(plans: EnemyAttackPreview[]) {
   connectionPlans = plans
-  intentPaths.setAttribute('viewBox', `0 0 ${game.map[0].length * 100} ${game.map.length * 100}`)
+  const extent = boardExtent(game.map.length, game.map[0].length)
+  intentPaths.setAttribute('viewBox', `0 0 ${extent.width} ${extent.height}`)
   intentPaths.setAttribute('preserveAspectRatio', 'none')
   let actionPath = ''
   if (visual?.kind === 'move' || visual?.kind === 'attack' && strikeStage?.kind === 'push') {
     const movement = visual.kind === 'move' ? visual : { from: visual.outcome.push!.from, path: [visual.outcome.push!.to] }
-    actionPath = [movement.from, ...movement.path].map((position, index) => `${index ? 'L' : 'M'} ${position.column * 100 + 50} ${position.row * 100 + 50}`).join(' ')
+    actionPath = [movement.from, ...movement.path].map((position, index) => {
+      const { x, y } = projectCell(position, game.map.length)
+      return `${index ? 'L' : 'M'} ${x} ${y}`
+    }).join(' ')
   } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind)) {
-    actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }])[0]?.path ?? ''
+    actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }], undefined, game.map.length)[0]?.path ?? ''
   }
   if (visual?.kind === 'attack' && visual.outcome.blast) {
-    const endpoint = { x: visual.position.column * 100 + 50, y: visual.position.row * 100 + 50 }
+    const endpoint = projectCell(visual.position, game.map.length)
     actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="grenade-projectile"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><ellipse rx="9" ry="11" fill="#788248" stroke="#20271b" stroke-width="3"/><path d="M -7 -2 L 7 -2 M -5 5 L 5 5" stroke="#c4bc7c" stroke-width="2"/><rect x="-4" y="-14" width="8" height="5" rx="1" fill="#b6ad78"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
     // Dynamically inserted motion must start on the current SVG timeline.
     actionLayer.querySelector<SVGAnimationElement>('animateMotion')?.beginElement()
@@ -520,6 +538,7 @@ function clearTimers() {
   cancelAnimationFrame(zoomFrame)
   zoomFrame = 0
   targetZoom = zoom
+  zoomAnchor = null
   playback.cancel()
   sounds.clear()
   for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
@@ -535,9 +554,10 @@ function clearTimers() {
 function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duration: number) {
   if (reducedMotion.matches) return
   const destination = table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)
-  const frames = [action.from, ...action.path].map((position) => ({
-    transform: `translate(calc(${position.column - action.to.column} * var(--tile-size)), calc(${position.row - action.to.row} * var(--tile-size)))`,
-  }))
+  const frames = [action.from, ...action.path].map((position) => {
+    const delta = projectVector(action.to, position, 1)
+    return { transform: `translate(calc(${delta.x} * var(--tile-size)), calc(${delta.y} * var(--tile-size)))` }
+  })
   destination?.querySelector('.unit-group')?.animate(frames, { duration, easing: 'cubic-bezier(.25, .1, .25, 1)' })
 }
 
@@ -872,12 +892,29 @@ newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)
 
 function fitMap() {
-  const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, game.map.length, game.map[0].length)
-  mapScroll.style.setProperty('--tile-size', `${size * zoom}px`)
+  const rows = game.map.length, columns = game.map[0].length
+  const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, rows, columns) * zoom
+  const extent = boardExtent(rows, columns, size)
+  mapScroll.style.setProperty('--tile-size', `${size}px`)
+  board.style.width = `${extent.width}px`
+  board.style.height = `${extent.height}px`
+  table.style.width = `${columns * size}px`
+  table.style.height = `${rows * size}px`
+  table.style.left = `${rows * size / 2}px`
+  table.style.top = `${size * SPRITE_HEADROOM}px`
+  for (const [name, value] of Object.entries({
+    'edge-left-y': (SPRITE_HEADROOM + rows * .375) * size,
+    'edge-right-y': (SPRITE_HEADROOM + columns * .375) * size,
+    'edge-bottom-y': (SPRITE_HEADROOM + (rows + columns) * .375) * size,
+    'edge-bottom-x': columns * size / 2,
+    'board-depth': size * BOARD_DEPTH,
+  })) board.style.setProperty(`--${name}`, `${value}px`)
 }
 
 function applyZoom(next: number) {
-  const before = board.getBoundingClientRect()
+  // Flush current layout before resizing and compensating the scroll position.
+  const currentBounds = board.getBoundingClientRect()
+  const before = zoomAnchor ?? currentBounds
   zoom = next
   fitMap()
   const offset = zoomScrollOffset(before, board.getBoundingClientRect(), zoomPointer.x, zoomPointer.y)
@@ -902,6 +939,8 @@ mapScroll.addEventListener('wheel', (event) => {
   event.preventDefault()
   finishPan()
   zoomPointer = { x: event.clientX, y: event.clientY }
+  // Reuse the gesture's anchor so native scroll rounding cannot accumulate drift.
+  zoomAnchor = board.getBoundingClientRect()
   targetZoom = wheelZoom(targetZoom, event.deltaY, event.deltaMode, mapScroll.clientHeight)
   if (reducedMotion.matches) {
     cancelAnimationFrame(zoomFrame)
@@ -920,6 +959,7 @@ function centerMap() {
 
 mapScroll.addEventListener('scroll', positionAttackPreview, { passive: true })
 new ResizeObserver(() => {
+  zoomAnchor = null
   fitMap()
   positionAttackPreview()
 }).observe(mapScroll)

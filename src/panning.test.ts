@@ -1,4 +1,5 @@
 import * as panning from './panning.js'
+import { boardExtent } from './isometric.js'
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -21,9 +22,11 @@ const fitTileSize = (panning as { fitTileSize?: (width: number, height: number, 
 assert(typeof fitTileSize === 'function', 'fitTileSize must fit rectangular boards and margins')
 for (const columns of [20, 30]) {
   const size = fitTileSize(1366, 650, 15, columns)
-  assert(size * (columns + 4) <= 1366, 'board and horizontal breathing room must fit')
-  assert(size * 19 <= 650, 'board and vertical breathing room must fit')
-  assert((size + 1) * (columns + 4) > 1366 || (size + 1) * 19 > 650, 'tiles must use available space without reserving coordinate headers')
+  const extent = boardExtent(15, columns, size)
+  const larger = boardExtent(15, columns, size + 1)
+  assert(extent.width + size * 4 <= 1366, 'projected board and horizontal breathing room must fit')
+  assert(extent.height + size * 4 <= 650, 'projected board and vertical breathing room must fit')
+  assert(larger.width + (size + 1) * 4 > 1366 || larger.height + (size + 1) * 4 > 650, 'projected tiles must use available space without reserving coordinate headers')
 }
 assert(fitTileSize(320, 200, 15, 20) === 28, 'small viewports must scroll instead of making unreadable tiles')
 assert(fitTileSize(10000, 10000, 15, 20) === 72, 'large viewports must cap tile size')

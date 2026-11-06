@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Isometric browser checks</title>
+<style>body{font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:1200px;height:760px;border:0}li{margin:6px 0}</style>
+<p id="status" role="status">Running isometric checks…</p>
+<ol id="results"></ol>
+<iframe id="game" src="/tests/fixture.html?fixture=unit-sizing" title="Isometric game fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('#game')
+const status = document.querySelector('#status')
+const results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+const until = async (condition, message) => {
+  const end = performance.now() + 5000
+  while (!condition()) {
+    check(performance.now() < end, `timeout: ${message}`)
+    await new Promise((resolve) => setTimeout(resolve, 16))
+  }
+}
+await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+try {
+  const doc = frame.contentDocument
+  const win = frame.contentWindow
+  for (let attempt = 0; attempt < 300 && !doc.querySelector('.tile-button'); attempt++) {
+    await new Promise((resolve) => win.requestAnimationFrame(resolve))
+  }
+  const table = doc.querySelector('#map-table')
+  check(table, 'game fixture must finish loading')
+  check(win.getComputedStyle(table).transform !== 'none', 'playable ground must use an isometric projection')
+  check(doc.querySelectorAll('.tile-content').length === doc.querySelectorAll('.tile-button').length, 'all tile objects need upright content')
+  check(win.getComputedStyle(doc.querySelector('.mission-panel')).transform === 'none', 'HUD must remain flat')
+  report('Projected map and upright tile objects coexist with a flat HUD')
+  const bridge = doc.querySelector('.tile-bridge').getBoundingClientRect()
+  check(Math.abs(bridge.width / bridge.height - 4 / 3) < .05, 'bridges must lie on the isometric ground plane')
+  report('Bridges follow the ground plane while soldiers and buildings stand upright')
+  const map = doc.querySelector('.map-scroll')
+  const board = doc.querySelector('.board')
+  for (const [row, column] of [[0, 0], [0, 11], [9, 0], [9, 11], [4, 6]]) {
+    const button = doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+    button.scrollIntoView({ block: 'center', inline: 'center' })
+    const box = button.getBoundingClientRect()
+    for (const [dx, dy] of [[0, 0], [-.38, 0], [.38, 0], [0, -.38], [0, .38]]) {
+      const hit = doc.elementFromPoint(box.left + box.width * (.5 + dx), box.top + box.height * (.5 + dy))?.closest('.tile-button')
+      check(hit === button, `diamond center/edge must identify ${row},${column}`)
+    }
+  }
+  report('All four corner diamonds and interior edges remain reachable and select the correct logical tile')
+  const sprites = [...doc.querySelectorAll('.tile-unit')]
+  check(new Set(sprites.map((sprite) => sprite.className.match(/piece-unit-\d/)[0] + sprite.className.match(/piece-team-\d/)[0])).size === 8, 'all eight unit/team variants must render')
+  check(sprites.every((sprite) => sprite.dataset.animation === 'idle'), 'all living waiting units must use idle frames')
+  check(sprites.every((sprite) => win.getComputedStyle(sprite, '::before').backgroundImage.includes('unit-animations')), 'every unit must use the drawn animation atlas')
+  const previousFrames = sprites.map((sprite) => win.getComputedStyle(sprite, '::before').backgroundPositionX)
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    await until(() => sprites.some((sprite, index) => win.getComputedStyle(sprite, '::before').backgroundPositionX !== previousFrames[index]), 'drawn idle frames change')
+  }
+  report('All eight variants use the new atlas and animate drawn idle poses')
+  const size = () => parseFloat(map.style.getPropertyValue('--tile-size'))
+  for (const fraction of [.3, .45, .6, .75]) {
+    const viewport = map.getBoundingClientRect()
+    const point = { x: viewport.left + viewport.width * fraction, y: viewport.top + viewport.height * .5 }
+    const before = board.getBoundingClientRect()
+    const anchor = { x: (point.x - before.left) / before.width, y: (point.y - before.top) / before.height }
+    const target = size() * Math.exp(.15)
+    map.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -100, clientX: point.x, clientY: point.y, bubbles: true, cancelable: true }))
+    await until(() => Math.abs(size() - target) < .00001, 'zoom settled')
+    const after = board.getBoundingClientRect()
+    const drift = { x: after.left + anchor.x * after.width - point.x, y: after.top + anchor.y * after.height - point.y }
+    check(Math.abs(drift.x) < 2 && Math.abs(drift.y) < 2, `repeated projected zoom must preserve its cursor anchor: ${JSON.stringify(drift)}`)
+  }
+  report('Repeated projected zoom preserves cursor anchors at different viewport positions')
+  const back = doc.querySelector('[data-row="0"][data-column="1"]').closest('.tile')
+  const front = doc.querySelector('[data-row="1"][data-column="1"]').closest('.tile')
+  back.classList.add('tile--attacker')
+  check(Number(win.getComputedStyle(back).zIndex) < Number(win.getComputedStyle(front).zIndex), 'a farther attacker ground tile must not cover a nearer unit')
+  back.classList.remove('tile--attacker')
+  report('Combat emphasis preserves the painter order of nearer units')
+  back.classList.add('tile--impact')
+  check(win.getComputedStyle(back.querySelector('.unit-group')).animationName === 'none', 'an impact without actual unit damage must not make a waiting unit flinch')
+  back.classList.remove('tile--impact')
+  report('Building-only or empty impacts do not animate a colocated unit as injured')
+  const origin = doc.querySelector('[data-row="0"][data-column="1"]')
+  origin.click()
+  doc.querySelector('[data-row="0"][data-column="0"]').click()
+  await until(() => table.dataset.stage === 'move', 'movement started')
+  const destination = doc.querySelector('[data-row="0"][data-column="0"]')
+  const moving = destination.querySelector('.unit-group')
+  const motion = moving.getAnimations()[0]
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(motion, 'movement must visibly follow the projected route')
+    motion.pause()
+    motion.currentTime = Number(motion.effect.getTiming().duration) / 2
+    const previousSize = size()
+    const position = (element) => { const box = element.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } }
+    const startUnit = position(moving), startTile = position(destination)
+    frame.style.width = '600px'
+    await until(() => size() !== previousSize, 'viewport resized during movement')
+    const endUnit = position(moving), endTile = position(destination)
+    const scale = size() / previousSize
+    check(Math.abs(endUnit.x - endTile.x - (startUnit.x - startTile.x) * scale) < 1.5
+      && Math.abs(endUnit.y - endTile.y - (startUnit.y - startTile.y) * scale) < 1.5, 'movement offset must scale with the projected map during viewport changes')
+    frame.style.width = '1200px'
+  }
+  report('In-flight movement stays attached to its projected route while the viewport changes')
+  await until(() => table.dataset.stage === 'planning', 'movement completed')
+  const game = win.fixtureGame
+  const template = { ...game.map[0][0].unit }
+  const { UNIT_STATS } = await import('/src/game.ts')
+  for (const unitID of [0, 1, 2, 3]) for (const [row, column, facing] of [[1, 0, -1], [0, 1, 1]]) {
+    for (const [r, c] of [[0, 1], [0, 2], [1, 0], [2, 0]]) Object.assign(game.map[r][c], { unit: null, buildingID: 0, buildingHealth: null, groundTypeID: 2 })
+    game.map[0][0].unit = { ...template, unitID, health: UNIT_STATS[unitID].health, moved: false, attacked: false }
+    game.map[row][column].unit = { ...template, teamID: 1, unitID: 0, health: 12, moved: false, attacked: false }
+    const source = doc.querySelector('[data-row="0"][data-column="0"]')
+    if (source.getAttribute('aria-pressed') === 'true') source.click()
+    doc.querySelector('[data-row="0"][data-column="0"]').click()
+    doc.querySelector(`[data-row="${row}"][data-column="${column}"]`).click()
+    check(table.dataset.stage === 'aim', `type ${unitID} must prepare a real attack`)
+    const attacker = doc.querySelector('[data-row="0"][data-column="0"] .tile-unit')
+    const matrix = new win.DOMMatrix(win.getComputedStyle(attacker, '::before').transform)
+    check(Math.sign(matrix.a) === facing, `type ${unitID} attack artwork must face its projected ${facing < 0 ? 'left' : 'right'} target`)
+    await until(() => table.dataset.stage === 'planning', 'attack completed')
+  }
+  report('Every weapon type faces both left and right projected targets during real attacks')
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const unit = doc.querySelector('.tile-unit'), tile = unit.closest('.tile'), group = unit.closest('.unit-group')
+    unit.dataset.animation = 'hurt'
+    for (const kind of ['impact', 'collision']) {
+      tile.classList.add(`tile--${kind}`)
+      check(win.getComputedStyle(group).animationName === 'none', `reduced motion must suppress the ${kind} flinch`)
+      tile.classList.remove(`tile--${kind}`)
+    }
+    unit.dataset.animation = 'idle'
+    report('Reduced motion freezes continuous poses and suppresses both damage flinch effects')
+  }
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} isometric browser checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+}
+</script>
+</html>

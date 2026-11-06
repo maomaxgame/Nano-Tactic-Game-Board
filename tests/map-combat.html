@@ -81,7 +81,7 @@ try {
   await until(() => Math.abs(tileSize() - enlarged) < .00001, 'smooth wheel zoom settled')
   const after = board.getBoundingClientRect()
   check(Math.abs(after.left + fraction.x * after.width - point.x) < 2
-    && Math.abs(after.top + fraction.y * after.height - point.y) < 2, 'cursor anchor drift must stay below two CSS pixels')
+    && Math.abs(after.top + fraction.y * after.height - point.y) < 2, `cursor anchor drift must stay below two CSS pixels: ${JSON.stringify({ before: { left: before.left, top: before.top, width: before.width, height: before.height }, after: { left: after.left, top: after.top, width: after.width, height: after.height }, point, fraction, scroll: { x: map.scrollLeft, y: map.scrollTop } })}`)
   report('Smooth wheel zoom preserves the point under the cursor')
 
   for (let index = 0; index < 30; index++) wheel(1000, point.x, point.y)
@@ -117,6 +117,7 @@ try {
 
   clickCell(3, 3)
   check(stage('aim') && health(3, 3) === 100, 'aim must keep target health unchanged')
+  check(cell(3, 2).querySelector('.tile-unit').dataset.animation === 'attack' && cell(3, 3).querySelector('.tile-unit').dataset.animation === 'idle', 'drawn attack preparation must not injure its target')
   await until(() => stage('travel'), 'attack travel')
   check(health(3, 3) === 100, 'travel must keep target health unchanged')
   if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -124,6 +125,7 @@ try {
   }
   await until(() => stage('hit'), 'attack impact')
   check(Math.abs(health(3, 3) - 200 / 3) < .001, 'impact must apply exactly four damage to the twelve-health target')
+  check(cell(3, 3).querySelector('.tile-unit').dataset.animation === 'hurt', 'actual impact must play the damaged unit drawn hurt poses')
   check(doc.querySelector('.action-connection--hit'), 'impact must connect to the attacker')
   await until(ready, 'player attack completed')
   check(cell(3, 4).getAttribute('aria-label').includes('8 of 12 health'), 'push must move the damaged target to the next cell')

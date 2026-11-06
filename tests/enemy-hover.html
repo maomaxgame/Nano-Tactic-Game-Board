@@ -67,7 +67,7 @@ try {
   check(details?.textContent.includes('HP 12 → 8') && details.getBoundingClientRect().width <= 1, 'full descriptions must remain accessible without contributing visible paragraphs')
   check(!get('.tile-button[title]'), 'native cell tooltips must not duplicate verbose descriptions')
   const targetStyle = win.getComputedStyle(cell(2, 2))
-  check(targetStyle.backgroundColor === 'rgba(220, 40, 40, 0.45)' && !get('.intent-target'), 'enemy target must use a red cell background without a foreground target symbol')
+  check(targetStyle.backgroundColor === 'rgba(201, 87, 69, 0.24)' && !get('.intent-target'), 'enemy target must use a red cell background without a foreground target symbol')
   nearCell(2, 1)
   check(!preview().hidden && text().includes('Enemy 3,2') && text().includes('targets 3,3'), 'hover without selection identifies outgoing enemy attack')
   check(text().includes('4 direct damage') && text().includes('HP 12 → 8') && text().includes('Push to 3,4'), 'enemy damage, target HP and push must match its next attack')

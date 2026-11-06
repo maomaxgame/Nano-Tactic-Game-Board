@@ -51,7 +51,7 @@ try {
   const before = JSON.stringify(win.fixtureGame), silent = win.fixtureSounds.length
   hover(1, 7)
   check(all('.warning-connection').length === 1 && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover must show only its curved arrow')
-  check(all('[data-blast]').length === 5, 'enemy grenade hover must show its five-cell cross')
+  check(all('[data-blast]').length === 5, `enemy grenade hover must show its five-cell cross: ${JSON.stringify(all('[data-blast]').map((tile) => ({ kind: tile.dataset.blast, row: tile.querySelector('[data-row]')?.dataset.row, column: tile.querySelector('[data-column]')?.dataset.column })))}`)
   check(cell(0, 9).querySelector('.preview-badge')?.textContent.includes('ALLY −1'), 'enemy blast must label allied splash damage')
   check(cell(1, 10).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'enemy blast must label its own friendly fire')
   check(cell(1, 9).querySelector('.preview-badge')?.textContent.includes('⌂ −2'), 'enemy blast must label building damage')
@@ -96,13 +96,14 @@ try {
   const sharedBadge = cell(4, 4).querySelector('.preview-badge')
   check(cell(4, 4).querySelectorAll('.preview-badge').length === 1 && sharedBadge.textContent.includes('#') && sharedBadge.textContent.includes('VOUS'), 'overlapping enemy and player forecasts must share one badge with distinct sources')
   check(cell(5, 4).querySelector('.preview-badge')?.textContent.includes('ENEMY −2') && cell(5, 3).querySelector('.preview-badge')?.textContent.includes('ALLY −1') && cell(5, 5).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'player blast must label every affected allied and enemy unit')
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
   const labelBounds = [3, 4, 5].map((column) => cell(5, column).querySelector('.preview-badge').getBoundingClientRect())
-  check(labelBounds[0].right <= labelBounds[1].left && labelBounds[1].right <= labelBounds[2].left, `adjacent damage labels must not overlap: ${labelBounds.map(({ left, right, width }) => [left, right, width].join(',')).join(' / ')}; tile=${cell(5, 4).getBoundingClientRect().width}`)
+  check(labelBounds.every((box, index) => labelBounds.slice(index + 1).every((other) => apart(box, other))), `adjacent damage labels must not overlap: ${labelBounds.map(({ left, right, width }) => [left, right, width].join(',')).join(' / ')}; tile=${cell(5, 4).getBoundingClientRect().width}`)
   const victim = win.fixtureGame.map[5][4].unit, health = victim.health
   victim.health = 1
   hover(5, 4)
   const lethal = cell(5, 4).querySelector('.preview-badge').getBoundingClientRect()
-  check(lethal.left >= cell(5, 3).querySelector('.preview-badge').getBoundingClientRect().right && lethal.right <= cell(5, 5).querySelector('.preview-badge').getBoundingClientRect().left, 'lethal damage labels must remain readable beside adjacent victims')
+  check([3, 5].every((column) => apart(lethal, cell(5, column).querySelector('.preview-badge').getBoundingClientRect())), 'lethal damage labels must remain readable beside adjacent victims')
   victim.health = health
   hover(5, 4)
   check(!cell(4, 5).parentElement.dataset.blast, 'diagonal cells must not belong to explosion')
@@ -119,7 +120,11 @@ try {
   cell(2, 1).click()
   hover(2, 4)
   check(!get('[data-blast="player"]') && cell(2, 2).querySelector('.preview-badge'), 'direct-fire preview must identify first allied blocker without a blast')
-  check(get('.player-line')?.getAttribute('d').includes(' L 218 250') && !get('.player-line').getAttribute('d').includes(' C '), 'blue direct-fire trajectory must stop at first blocker')
+  const directPath = get('.player-line')
+  const endpoint = directPath.getPointAtLength(directPath.getTotalLength()).matrixTransform(directPath.getScreenCTM())
+  const blockerBounds = cell(2, 2).getBoundingClientRect()
+  check(directPath.getAttribute('d').includes(' L ') && !directPath.getAttribute('d').includes(' C ')
+    && Math.abs(endpoint.x - blockerBounds.left - blockerBounds.width / 2) / (blockerBounds.width / 2) + Math.abs(endpoint.y - blockerBounds.top - blockerBounds.height / 2) / (blockerBounds.height / 2) <= 1, 'blue direct-fire trajectory must stop inside the real first blocker diamond')
   check(cell(2, 2).parentElement.hasAttribute('data-interception'), 'friendly blocker must be visually warned')
   check(win.getComputedStyle(get('.player-line')).stroke === 'rgb(255, 228, 155)', 'intercepted direct-shot path must turn yellow')
   check(!cell(2, 4).querySelector('.preview-badge'), 'unreached enemy must have no player damage badge')
@@ -157,7 +162,11 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 80))
     const next = projectile.getBoundingClientRect(), source = cell(5, 1).getBoundingClientRect()
     check(Math.hypot(next.x - start.x, next.y - start.y) > 3, `visible grenade must move: (${start.x},${start.y}) to (${next.x},${next.y})`)
-    check(next.top + next.height / 2 < source.top + source.height / 2 - 5, 'grenade must rise above the straight source-to-target line along its curve')
+    const target = cell(5, 4).getBoundingClientRect()
+    const centerX = next.left + next.width / 2
+    const progress = (centerX - source.left - source.width / 2) / (target.left + target.width / 2 - source.left - source.width / 2)
+    const lineY = source.top + source.height / 2 + progress * (target.top + target.height / 2 - source.top - source.height / 2)
+    check(next.top + next.height / 2 < lineY - 5, 'grenade must rise above the projected straight source-to-target line along its curve')
   }
   await until(() => get('#map-table').dataset.stage === 'hit', 'grenade impact')
   check(all('.combat-impact--grenade').length === 5, 'explosion must show the same five-cell footprint as preview')

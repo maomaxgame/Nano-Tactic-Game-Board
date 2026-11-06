@@ -1,26 +1,27 @@
 import type { AttackForecast, EnemyAttackPreview, StrikeEffect, GameCell, Position, enemyTurnOrder } from './game.js'
 import type { UnitID } from './map.js'
 import type { SoundCue } from './sfx.js'
+import { projectCell } from './isometric.js'
 
-export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null) {
+export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null, rows = 0) {
   return plans.flatMap((plan) => {
     if (!plan.to || plan.status === 'wait' || plan.status === 'off-map') return []
     if (hovered !== undefined && (!hovered || ![plan.from, plan.to].some(({ row, column }) => row === hovered.row && column === hovered.column))) return []
     const target = plan.outcome?.impact ?? plan.to
-    const from = { x: plan.from.column * 100 + 50, y: plan.from.row * 100 + 50 }
-    const to = { x: target.column * 100 + 50, y: target.row * 100 + 50 }
+    const from = projectCell(plan.from, rows)
+    const to = projectCell(target, rows)
     const dx = to.x - from.x, dy = to.y - from.y
     const length = Math.hypot(dx, dy)
     if (length === 0) return []
     const direction = { x: dx / length, y: dy / length }
     const blast = plan.outcome?.blast ?? []
-    const bend = Math.min(100, length * .4) * (dx >= 0 ? -1 : 1)
-    const normal = { x: -direction.y * bend, y: direction.x * bend }
+    const bend = Math.min(100, length * .4)
     // Endpoints stay inside their own cells so adjacent targets cannot be mistaken for neighbors.
-    const start = { x: from.x + direction.x * 30, y: from.y + direction.y * 30 }
-    const end = { x: to.x - direction.x * 32, y: to.y - direction.y * 32 }
-    const first = { x: start.x + dx * .2 + normal.x, y: start.y + dy * .2 + normal.y }
-    const last = { x: end.x - dx * .2 + normal.x, y: end.y - dy * .2 + normal.y }
+    const startTrim = Math.min(30, length * .24), endTrim = Math.min(32, length * .26)
+    const start = { x: from.x + direction.x * startTrim, y: from.y + direction.y * startTrim }
+    const end = { x: to.x - direction.x * endTrim, y: to.y - direction.y * endTrim }
+    const first = { x: start.x + dx * .2, y: start.y + dy * .2 - bend }
+    const last = { x: end.x - dx * .2, y: end.y - dy * .2 - bend }
     return [{ order: plan.order, from, to, start, end, blast,
       path: blast.length ? `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`
         : `M ${start.x} ${start.y} L ${end.x} ${end.y}`,
