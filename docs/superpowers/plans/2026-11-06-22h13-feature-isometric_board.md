@@ -96,10 +96,12 @@
 ## Task 6: Review and integrate
 
 - [x] Review the full branch against the spec and feature inventory using a fresh reviewer. Resolve substantive findings and rerun affected checks.
-- [ ] Commit implementation/evidence on the recorded plan branch, merge latest local main and resolve any conflicts without discarding work.
-- [ ] Squash merge into local main with subject `feat: add isometric board and unit animations`; retain the plan branch.
-- [ ] Verify final main with tests, lint, build and the affected Chrome checks; record the final SHA and audit every explicit spec deliverable before marking the goal complete.
+- [x] Commit implementation/evidence on the recorded plan branch, merge latest local main and resolve any conflicts without discarding work.
+- [x] Squash merge into local main with subject `feat: add isometric board and unit animations`; retain the plan branch.
+- [x] Verify final main with tests, lint, build and the affected Chrome checks; record the final SHA and audit every explicit spec deliverable before marking the goal complete.
 
 ## Execution evidence
 
 Implementation tasks were committed together in `107d206`; focused RED/GREEN checks are recorded in the execution ledger. Browser findings were corrected before final integration. See `docs/review/isometric/verification.md` for the full feature inventory, exact scenario counts, screenshots and actual in-game recording. No production game/AI/mission/sound rules changed.
+
+Local squash `4a2c2e37f03442d530dd64ced5ed7964d1bb0c23` verified: pnpm test33/33, lint/build pass; Chrome map-combat13/13 and isometric9/9. Final documentation update changes no runtime or test files. Plan branch retained; no push/deployment performed.

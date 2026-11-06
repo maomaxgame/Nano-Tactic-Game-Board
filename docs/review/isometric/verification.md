@@ -73,6 +73,11 @@ Other regressions found during integration were fixed at their shared source: gr
 | Accessible labels, graphical health, live announcements, focus/result controls | map-combat; enemy-hover; battle-feedback; missions |
 | Coherent drawn idle/attack/hurt, movement pause, damage priority, reset, reduced motion | Atlas inspection; unit-animation tests; isometric; combat and mission fixtures |
 
-## Remaining verification
+## Final integration and limits
 
-Local-main integration verification remains in progress. Chrome was tested on desktop and narrow iframe layouts; other browsers and physical mobile devices were not tested. The animation reference establishes idle behavior; brief attack/hurt poses and timing are implementation choices as specified in the request.
+- Implementation squash: `4a2c2e37f03442d530dd64ced5ed7964d1bb0c23`, local main. Tree identical to the reviewed feature branch before documentation closure.
+- Final main: `pnpm test`33/33,0fail,0skipped (65.32s); `pnpm lint` and `pnpm build` pass.
+- Chrome checks repeated after squash: map-combat13/13, isometric9/9. Final documentation closure changes no runtime or test files.
+- Plan branch retained. No push, publication or deployment performed.
+- Chrome was tested on desktop and narrow iframe layouts; other browsers and physical mobile devices were not tested. Automated tests cover the inventoried behaviors, not every possible play sequence.
+- The animation reference establishes idle behavior; brief attack/hurt poses and timing are implementation choices as specified in the request.
