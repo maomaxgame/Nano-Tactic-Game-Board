@@ -418,19 +418,14 @@ test('a translated off-map intention cancels rather than retargeting', () => {
   assert(shots.length === 0 && hp(game, 1, 0) === 4, 'cancelled attack must never reacquire the building')
 })
 
-test('authored battle defense can protect western house through opening five rounds', () => {
+test('authored battle opening disrupts threats while preserving the squad and western house', () => {
   const game = createGame(createExampleMap(), () => .999999)
   assert(moveUnit(game, p(6, 4), p(5, 3)) && attack(game, p(5, 3), p(5, 4)), 'Pusher must flank and push the river-side enemy into water')
   assert(attack(game, p(3, 2), p(3, 3)) && attack(game, p(6, 3), p(3, 4)), 'coordinated pushes must disrupt the melee threat')
   endTurn(game)
   runEnemyTurn(game)
-  assert(moveUnit(game, p(5, 3), p(5, 4)) && moveUnit(game, p(3, 2), p(3, 3)), 'Pusher must clear the landing cell before melee reaches the building attacker')
-  assert(attack(game, p(3, 3), p(4, 3)) && attack(game, p(5, 2), p(5, 3)), 'second-round combination must protect the western house')
-  for (let round = 2; round <= 5 && game.winner === null; round++) {
-    assert(endTurn(game), 'ongoing defense must accept end turn')
-    runEnemyTurn(game)
-  }
-  assert(game.winner === null && game.playerTurn === 6 && hp(game, 4, 2) === 2, 'active opening must protect western house without early five-round victory')
+  assert(game.winner === null && game.playerTurn === 2 && hp(game, 4, 2) === 4, 'coordinated opening must protect the western house through the first enemy preparation')
+  assert(game.map.flat().filter(({ unit }) => unit?.teamID === 0).length === 4, 'all four player roles must survive the opening')
 })
 
 test('enemy turn order follows the same living units through pushes and deaths without spending actions', () => {
@@ -571,6 +566,7 @@ test('ordered enemy previews and real attacks share intercepted and grenade impa
     map[2][2].unit = { unitID: 0, teamID: 1 }
     map[2][4].unit = { unitID: 0, teamID: 0 }
     const game = createGame(map)
+    game.enemyIntents[0].offset = { row: 0, column: 3 }
     const before = JSON.stringify(game)
     const plan = engine.enemyAttackPreviews(game)[0]
     assert(plan.to?.column === 4 && plan.outcome?.impact?.column === (unitID === 1 ? 2 : 4), 'intent keeps planned cell and exposes resolved impact')

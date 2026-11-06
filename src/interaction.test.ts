@@ -66,7 +66,7 @@ test('compact forecasts show damage, push, blocked collisions and KO without par
 
 test('enemy compact summaries distinguish attack, miss, wait and cancellation', () => {
   const game = enemyHoverMatch()
-  assert(hoverModel(game)?.summary === 'Close combat −4 PV ↦', 'enemy badge must name its target instead of its attacker')
+  assert(hoverModel(game)?.summary === 'Cutter −4 PV ↦', 'enemy badge must name its target instead of its attacker')
   game.map[1][2].unit = null
   assert(hoverModel(game)?.summary === 'Raté', 'miss must have a short visible label')
   game.enemyIntents[0].offset = null
@@ -89,7 +89,7 @@ test('enemy badge names building targets and a pure-push target introduced by an
   const later = { unitID: 3 as const, teamID: 1 as const, health: 12, moved: false, attacked: false }
   pushed.map[0][3].unit = later
   pushed.enemyIntents.push({ attacker: later, offset: { row: 1, column: 0 }, order: 2, resolved: false })
-  assert(hoverModel(pushed, { row: 0, column: 3 })?.summary === 'Close combat 0 PV ↦', 'target name must come from the ordered forecast even when the planned cell is currently empty')
+  assert(hoverModel(pushed, { row: 0, column: 3 })?.summary === 'Cutter 0 PV ↦', 'target name must come from the ordered forecast even when the planned cell is currently empty')
 })
 
 test('enemy hover shows outgoing damage, target health and push without changing game state', () => {

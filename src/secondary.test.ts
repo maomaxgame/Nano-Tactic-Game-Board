@@ -33,6 +33,7 @@ for (const [index, kind] of kinds.entries()) {
     map[2][3].unit!.unitID = 2
     const damaged = match(index, map)
     if (destroyed) damaged.map[2][4].buildingHealth = 2
+    damaged.enemyIntents[0].offset = { row: 0, column: 1 }
     endTurn(damaged)
     runEnemyTurn(damaged)
     assert(damaged.winner === null, 'losing bonus must not defeat primary mission while protected building and units remain')

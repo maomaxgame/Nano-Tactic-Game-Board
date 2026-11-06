@@ -1,0 +1,404 @@
+import { createGame, endTurn, enemyAttackPreviews, enemyTurnActions, UNIT_STATS } from './game.js'
+import type { Game, GameUnit } from './game.js'
+import type { Cell, TeamID, UnitID } from './map.js'
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+let failures = 0
+function test(name: string, run: () => void) {
+  try {
+    run()
+    console.log(`✓ ${name}`)
+  } catch (error) {
+    failures++
+    console.error(`✗ ${name}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function field(rows = 7, columns = 9): Cell[][] {
+  const map: Cell[][] = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[0][columns - 1].buildingID = 2
+  return map
+}
+
+function unit(map: Cell[][], row: number, column: number, unitID: UnitID, teamID: TeamID) {
+  map[row][column].unit = { unitID, teamID }
+}
+
+// Publish a fresh plan after arranging health, without consuming attacks or movement in the fixture.
+function replan(game: Game) {
+  for (const intent of game.enemyIntents) intent.offset = null
+  endTurn(game)
+  for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit.moved = true
+  Array.from(enemyTurnActions(game, () => 0))
+}
+
+function target(game: Game, row: number, column: number) {
+  return enemyAttackPreviews(game).find(({ from }) => from.row === row && from.column === column)
+}
+
+test('both melee roles choose drowning ahead of ordinary damage and non-winning building damage', () => {
+  for (const id of [0, 3] as const) {
+    const map = field()
+    unit(map, 3, 3, id, 1)
+    unit(map, 2, 3, 0, 0)
+    unit(map, 3, 4, 0, 0)
+    map[3][5].groundTypeID = 1
+    map[3][2].buildingID = 1
+    const game = createGame(map, () => 0)
+    const plan = target(game, 3, 3)
+    assert(plan?.to?.row === 3 && plan.to.column === 4, `${id}: choose the river-side player`)
+    assert(plan.outcome?.effects.some(({ cause, team }) => cause === 'water' && team === 0), 'chosen outcome must actually drown a player')
+  }
+})
+
+test('immediate building victory outranks drowning', () => {
+  const map = field()
+  map[0][8].buildingID = 0
+  map[3][2].buildingID = 1
+  unit(map, 3, 3, 0, 1)
+  unit(map, 3, 4, 0, 0)
+  unit(map, 6, 8, 0, 0)
+  map[3][5].groundTypeID = 1
+  const game = createGame(map, () => 0)
+  assert(target(game, 3, 3)?.to?.column === 2, 'last building must take priority over a non-winning drowning')
+  endTurn(game)
+  Array.from(enemyTurnActions(game, () => 0))
+  assert(game.winner === 1 && game.resultReason === 'buildings', 'winning plan must produce actual enemy victory')
+})
+
+test('Pusher can prefer immediate victory through indirect building collision', () => {
+  const map = field()
+  map[0][8].buildingID = 0
+  map[3][5].buildingID = 1
+  map[1][3].groundTypeID = 1
+  unit(map, 3, 3, 3, 1)
+  unit(map, 2, 3, 0, 0)
+  unit(map, 3, 4, 0, 0)
+  const game = createGame(map, () => 0)
+  game.map[3][5].buildingHealth = 1
+  replan(game)
+  assert(target(game, 3, 3)?.to?.column === 4, 'collision victory must outrank drowning another player')
+  endTurn(game)
+  Array.from(enemyTurnActions(game, () => 0))
+  assert(game.winner === 1 && game.map[3][5].buildingHealth === 0, 'indirect collision must win without directly targeting a building')
+})
+
+test('bridges and occupied water destinations are not scored as drowning', () => {
+  for (const obstacle of ['bridge', 'unit'] as const) {
+    const map = field()
+    unit(map, 3, 3, 3, 1)
+    unit(map, 2, 3, 0, 0)
+    unit(map, 3, 4, 0, 0)
+    map[1][3].groundTypeID = 1
+    if (obstacle === 'bridge') map[1][3].buildingID = 3
+    else unit(map, 1, 3, 0, 1)
+    map[3][5].groundTypeID = 1
+    const game = createGame(map, () => 0)
+    assert(target(game, 3, 3)?.to?.column === 4, `${obstacle}: only open unoccupied water is a drowning opportunity`)
+  }
+})
+
+test('Pusher values collision damage against obstacles, buildings and other player units', () => {
+  for (const obstacle of ['mountain', 'building', 'unit'] as const) {
+    const map = field()
+    unit(map, 3, 3, 3, 1)
+    unit(map, 2, 3, 0, 0)
+    unit(map, 3, 4, 0, 0)
+    if (obstacle === 'mountain') map[3][5].groundTypeID = 4
+    if (obstacle === 'building') map[3][5].buildingID = 1
+    if (obstacle === 'unit') unit(map, 3, 5, 0, 0)
+    const game = createGame(map, () => 0)
+    const plan = target(game, 3, 3)
+    assert(plan?.to?.column === 4 && plan.outcome?.push?.blocked, `${obstacle}: prefer damaging collision over a harmless push`)
+    assert(plan.outcome.effects.length === (obstacle === 'mountain' ? 1 : 2), 'all actual collision victims contribute to the forecast')
+  }
+})
+
+test('Pusher never announces a building-only attack', () => {
+  const map = field()
+  map[3][2].buildingID = 1
+  unit(map, 3, 3, 3, 1)
+  unit(map, 6, 8, 0, 0)
+  const game = createGame(map, () => 0)
+  assert(target(game, 3, 3)?.status === 'wait', 'a nearby building is not a Pusher target')
+})
+
+test('Rifle chooses the real useful hit instead of shooting its allied blocker', () => {
+  const map = field()
+  unit(map, 3, 3, 1, 1)
+  unit(map, 2, 3, 3, 1)
+  unit(map, 1, 3, 0, 0)
+  unit(map, 3, 6, 0, 0)
+  const game = createGame(map, () => 0)
+  assert(target(game, 3, 3)?.to?.column === 6, 'intercepted shot must not be scored as damage to the player behind it')
+})
+
+test('Grenade selects a mixed cluster using an empty center and full blast damage', () => {
+  const map = field()
+  unit(map, 5, 2, 2, 1)
+  unit(map, 2, 2, 0, 0)
+  unit(map, 2, 4, 0, 0)
+  map[1][3].buildingID = 1
+  unit(map, 5, 5, 0, 0)
+  const game = createGame(map, () => 0)
+  const plan = target(game, 5, 2)
+  assert(plan?.to?.row === 2 && plan.to.column === 3, 'three adjacent blast victims must beat an isolated direct hit')
+  assert(plan.outcome?.effects.reduce((sum, { damage }) => sum + damage, 0) === 3, 'empty-center splash must sum three actual health points')
+})
+
+test('Grenade maximizes actual health removed rather than victim count or overkill', () => {
+  const map = field()
+  unit(map, 5, 2, 2, 1)
+  unit(map, 2, 2, 0, 0)
+  unit(map, 2, 4, 0, 0)
+  map[1][3].buildingID = 1
+  unit(map, 5, 5, 0, 0)
+  map[5][5].buildingID = 1
+  const game = createGame(map, () => 0)
+  game.map[2][2].unit!.health = 1
+  game.map[2][4].unit!.health = 1
+  game.map[1][3].buildingHealth = 1
+  replan(game)
+  const plan = target(game, 5, 2)
+  assert(plan?.to?.row === 5 && plan.to.column === 5, 'a stacked unit and building losing four HP must beat three weak victims losing three HP')
+})
+
+test('Grenade penalizes friendly fire but accepts it for immediate enemy victory', () => {
+  const map = field()
+  unit(map, 0, 2, 2, 1)
+  unit(map, 2, 2, 0, 0)
+  unit(map, 2, 3, 0, 0)
+  unit(map, 3, 2, 0, 1)
+  unit(map, 3, 3, 0, 1)
+  unit(map, 0, 5, 0, 0)
+  const game = createGame(map, () => 0)
+  assert(target(game, 0, 2)?.to?.column === 5, 'safe damage must beat a similarly useful blast harming an ally')
+  const win = field()
+  win[0][8].buildingID = 0
+  win[3][4].buildingID = 1
+  unit(win, 3, 3, 2, 1)
+  unit(win, 6, 8, 0, 0)
+  const terminal = createGame(win, () => 0)
+  terminal.map[3][3].unit!.health = 1
+  terminal.map[3][4].buildingHealth = 2
+  replan(terminal)
+  assert(target(terminal, 3, 3)?.to?.column === 4, 'winning blast must be selected even when it kills the attacker')
+  endTurn(terminal)
+  Array.from(enemyTurnActions(terminal, () => 0))
+  assert(terminal.winner === 1 && terminal.resultReason === 'buildings', 'use actual mission priority when both last enemy and building die')
+})
+
+test('later attackers coordinate with an earlier push without changing initiative or live state', () => {
+  const map = field()
+  unit(map, 2, 2, 0, 1)
+  unit(map, 2, 3, 0, 0)
+  unit(map, 3, 3, 1, 1)
+  unit(map, 6, 8, 0, 0)
+  const source = JSON.stringify(map)
+  const game = createGame(map, () => 0)
+  assert(JSON.stringify(map) === source, 'candidate planning must not mutate the supplied map')
+  assert(game.map[2][3].unit?.health === 12 && game.map[2][4].unit === null && !game.secondaryObjective.failed, 'planning must not apply projected effects to live units or objectives')
+  const before = JSON.stringify(game)
+  const plans = enemyAttackPreviews(game)
+  assert(plans[1]?.from.row === 3 && plans[1].to?.row === 2 && plans[1].to.column === 4 && plans[1].outcome?.damage === 3, 'Rifle must aim at the projected pushed position')
+  assert(plans.map(({ order }) => order).join(',') === '1,2', 'coordination must keep original initiative')
+  assert(JSON.stringify(game) === before, 'ordered forecasts must leave live state unchanged')
+  assert(JSON.stringify(enemyAttackPreviews(createGame(map, () => 0))) === JSON.stringify(plans), 'equal inputs must produce identical plans')
+  endTurn(game)
+  const outcomes = Array.from(enemyTurnActions(game, () => 0)).flatMap((action) => action.kind === 'attack' ? [action.outcome] : [])
+  assert(JSON.stringify(outcomes) === JSON.stringify(plans.map(({ outcome }) => outcome)), 'ordered real strikes must match projected effects exactly')
+})
+
+test('later attackers avoid a target already eliminated by an earlier shot', () => {
+  const map = field()
+  unit(map, 1, 2, 1, 1)
+  unit(map, 2, 2, 0, 0)
+  unit(map, 3, 2, 1, 1)
+  unit(map, 3, 4, 0, 0)
+  const game = createGame(map, () => 0)
+  game.map[2][2].unit!.health = 3
+  replan(game)
+  assert(target(game, 1, 2)?.to?.row === 2, 'first attacker must secure the weak target')
+  assert(target(game, 3, 2)?.to?.column === 4, 'follow-up must not waste a shot on the eliminated player')
+})
+
+test('renamed roles retain IDs, stats and accessible descriptions through real game construction', () => {
+  const map = field()
+  for (const id of [0, 1, 2, 3] as const) unit(map, 6, id, id, 0)
+  unit(map, 0, 0, 3, 1)
+  const game = createGame(map, () => 0)
+  assert(UNIT_STATS.map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher', 'UI names must map to the original IDs')
+  assert([0, 1, 2, 3].map((column) => game.map[6][column].unit?.health).join(',') === '12,10,8,12', 'renaming must preserve existing map ID health values')
+})
+
+function prepareMovement(game: Game, stationary: GameUnit[] = []) {
+  for (const intent of game.enemyIntents) intent.offset = null
+  endTurn(game)
+  for (const unit of stationary) unit.moved = true
+  return Array.from(enemyTurnActions(game, () => 0)).filter((action) => action.kind === 'move')
+}
+
+test('Pusher pursues player units even with an adjacent intact building', () => {
+  const map = field()
+  map[3][2].buildingID = 1
+  unit(map, 3, 3, 3, 1)
+  unit(map, 3, 7, 0, 0)
+  const game = createGame(map, () => 0)
+  const moves = prepareMovement(game)
+  assert(moves[0]?.to.row === 3 && moves[0].to.column === 6, 'Pusher must approach the player rather than stop beside a useless building')
+  assert(target(game, 3, 6)?.to?.column === 7, 'new announced target must be the reachable player')
+})
+
+test('melee movement sets up drowning and collision attacks instead of a weaker approach', () => {
+  for (const id of [0, 3] as const) for (const obstacle of [1, 4] as const) {
+    const map = field()
+    unit(map, 4, 1, id, 1)
+    unit(map, 3, 4, 0, 0)
+    unit(map, 6, 8, 0, 0)
+    map[3][5].groundTypeID = obstacle
+    const game = createGame(map, () => 0)
+    const moves = prepareMovement(game)
+    assert(moves[0]?.to.row === 3 && moves[0].to.column === 3 && moves[0].path.length === 3, `${id}/${obstacle}: approach from the side that creates the useful push`)
+    const outcome = target(game, 3, 3)?.outcome
+    assert(outcome?.effects.some(({ cause }) => cause === (obstacle === 1 ? 'water' : 'collision')), 'next announced attack must expose the intended benefit')
+  }
+})
+
+test('Rifle and Grenade retreat while keeping useful damage in range', () => {
+  for (const [id, expectedDistance] of [[1, 3], [2, 4]] as const) {
+    const map = field()
+    map[0][8].buildingID = 0
+    unit(map, 3, 3, id, 1)
+    unit(map, 3, 4, 0, 0)
+    const game = createGame(map, () => 0)
+    const moves = prepareMovement(game)
+    const to = moves[0]?.to
+    assert(to && Math.abs(to.row - 3) + Math.abs(to.column - 4) === expectedDistance, `${id}: retreat to a useful distant firing position`)
+    const plan = target(game, to.row, to.column)
+    assert(plan?.outcome?.effects.some(({ team, damage }) => team === 0 && damage === (id === 1 ? 3 : 2)), 'retreat must retain full useful weapon damage')
+    assert(moves[0].path.length <= 3, 'retreat must keep the existing movement budget')
+  }
+})
+
+test('out-of-range ranged units advance rather than camping for support', () => {
+  for (const id of [1, 2] as const) {
+    const map = field()
+    unit(map, 6, 0, id, 1)
+    unit(map, 0, 8, 0, 0)
+    const game = createGame(map, () => 0)
+    const moves = prepareMovement(game)
+    const to = moves[0]?.to
+    assert(to && moves[0].path.length === 3 && to.row + 8 - to.column === 11, 'advance three steps along a shortest useful route when no shot is yet reachable')
+  }
+})
+
+test('Cutter reaches melee by a shortest legal route around an obstacle', () => {
+  const map = field()
+  unit(map, 3, 1, 0, 1)
+  unit(map, 3, 3, 0, 0)
+  map[3][2].groundTypeID = 4
+  const game = createGame(map, () => 0)
+  const moves = prepareMovement(game)
+  const move = moves[0]
+  assert(move && Math.abs(move.to.row - 3) + Math.abs(move.to.column - 3) === 1 && move.path.length === 3, 'use three legal steps to reach contact around the mountain')
+  assert(!move.path.some(({ row, column }) => row === 3 && column === 2), 'approach must not cross the obstacle')
+})
+
+test('equivalent melee positions prefer allied Rifle support without blocking its shot', () => {
+  const map = field()
+  unit(map, 3, 2, 0, 1)
+  unit(map, 1, 4, 1, 1)
+  unit(map, 3, 4, 0, 0)
+  map[3][3].groundTypeID = 4
+  const game = createGame(map, () => 0)
+  const moves = prepareMovement(game, [game.map[1][4].unit!])
+  const move = moves[0]
+  assert(move?.to.row === 4 && move.to.column === 4, 'lower approach leaves the supporting Rifle line clear; upper approach intercepts it')
+  assert(target(game, 1, 4)?.outcome?.effects.some(({ team }) => team === 0), 'supporting Rifle must retain a real useful shot')
+})
+
+test('isolated enemies wait deterministically without illegal movement', () => {
+  const map = field()
+  for (const row of map) for (const cell of row) cell.groundTypeID = 4
+  map[3][3].groundTypeID = 2
+  map[6][8].groundTypeID = 2
+  unit(map, 3, 3, 3, 1)
+  unit(map, 6, 8, 0, 0)
+  const game = createGame(map, () => 0)
+  assert(prepareMovement(game).length === 0 && target(game, 3, 3)?.status === 'wait', 'disconnected units must wait without inventing paths or attacks')
+})
+
+test('ranged positioning gives immediate victory priority over a safer non-winning shot', () => {
+  for (const [id, column, health] of [[1, 7, 3], [2, 9, 2]] as const) {
+    const map = field(7, 11)
+    map[0][10].buildingID = 0
+    map[3][column].buildingID = 1
+    unit(map, 3, 3, id, 1)
+    unit(map, 3, 4, 0, 0)
+    const game = createGame(map, () => 0)
+    game.map[3][column].buildingHealth = health
+    const moves = prepareMovement(game)
+    const to = moves[0]?.to
+    assert(to && target(game, to.row, to.column)?.outcome?.effects.some((effect) => effect.target === 'building' && effect.defeated), 'advance toward a winning shot instead of retreating toward ordinary damage')
+    endTurn(game)
+    Array.from(enemyTurnActions(game, () => 0))
+    assert(game.winner === 1 && game.resultReason === 'buildings', 'positioned winning intention must resolve to actual victory')
+  }
+})
+
+test('ranged retreat respects obstacles while retaining a useful firing path', () => {
+  for (const id of [1, 2] as const) {
+    const map = field()
+    map[0][8].buildingID = 0
+    unit(map, 3, 3, id, 1)
+    unit(map, 3, 4, 0, 0)
+    map[2][3].groundTypeID = 4
+    map[4][3].groundTypeID = 4
+    const game = createGame(map, () => 0)
+    const moves = prepareMovement(game)
+    assert(moves[0] && !moves[0].path.some(({ row, column }) => game.map[row][column].groundTypeID === 4), 'retreat must route around blocked neighbors')
+    const to = moves[0].to
+    assert(target(game, to.row, to.column)?.outcome?.effects.some(({ team }) => team === 0), 'retreat must preserve a real damaging attack')
+  }
+})
+
+test('planning and movement tolerate irregular map edges', () => {
+  const map = field()
+  map[1].length = 3
+  map[2].length = 4
+  unit(map, 4, 1, 2, 1)
+  unit(map, 3, 4, 0, 0)
+  const game = createGame(map, () => 0)
+  for (const move of prepareMovement(game)) {
+    assert(move.path.length <= 3 && move.path.every(({ row, column }) => game.map[row]?.[column]?.groundTypeID === 2), 'every step must exist on the irregular board and remain passable')
+  }
+})
+
+test('Rifle movement supports the next attack sequence instead of a player already forecast to die', () => {
+  const map = field(7, 10)
+  unit(map, 2, 2, 0, 1)
+  unit(map, 2, 3, 0, 0)
+  unit(map, 3, 2, 1, 1)
+  unit(map, 3, 7, 0, 0)
+  const game = createGame(map, () => 0)
+  game.map[2][3].unit!.health = 4
+  const moves = prepareMovement(game, [game.map[2][2].unit!])
+  const to = moves[0]?.to
+  assert(to && target(game, to.row, to.column)?.to?.row === 3 && target(game, to.row, to.column)?.to?.column === 7, 'move into range of the surviving player rather than retreat toward a doomed target and announce wait')
+})
+
+test('Pusher advances around allies when the shortest route offers no free three-step stopping cell', () => {
+  const map = field(7, 10)
+  for (const column of [0, 1, 2, 3]) unit(map, 3, column, 3, 1)
+  unit(map, 3, 8, 0, 0)
+  const game = createGame(map, () => 0)
+  const stationary = [1, 2, 3].map((column) => game.map[3][column].unit!)
+  const moves = prepareMovement(game, stationary)
+  assert(moves[0] && Math.abs(moves[0].to.row - 3) + Math.abs(moves[0].to.column - 8) < 8, 'choose a free advancing stop around the allied line instead of waiting')
+  assert(moves[0].path.length <= 3 && game.map[moves[0].to.row][moves[0].to.column].unit?.teamID === 1, 'advance must respect budget and retain unit identity')
+})
+
+if (failures) throw new Error(`${failures} enemy AI test(s) failed`)

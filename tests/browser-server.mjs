@@ -34,7 +34,8 @@ const server = await createServer({
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
-          if (mode === 'enemy-hover' || mode === 'ranged') window.fixtureGame = game
+          if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
+          if (mode === 'enemy-hover' || mode === 'ranged' || mode === 'enemy-ai') window.fixtureGame = game
           if (mode === 'unit-sizing') {
             for (let row = 0; row < 8; row++) for (const column of [4, 5]) game.map[row][column].buildingHealth = 0
             game.map[8][2].buildingHealth = 0
@@ -45,6 +46,8 @@ const server = await createServer({
         export function enemyTurnActions(game) {
           let first = true
           const announce = game.mission.nextWaveTurn === game.playerTurn + 2
+          // Mission fixtures isolate objectives and reinforcement playback from tactical repositioning.
+          if (mode.startsWith('mission-')) for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit.moved = true
           return realActions(game, () => { if (first && announce && mode.startsWith('mission-')) { first = false; return .999999 }; return 0 })
         }
       `
@@ -56,7 +59,7 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
           if (mode.startsWith('mission-') || mode === 'victory') {
@@ -123,6 +126,15 @@ const server = await createServer({
             unit(2, 1, 0, 1); unit(3, 2, 1, 1); unit(9, 0, 0, 1)
             unit(2, 2, 0, 0); unit(4, 2, 1, 0)
           }
+          if (mode === 'enemy-ai') {
+            for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
+            map[9][11].buildingID = 2
+            for (const id of [0, 1, 2, 3]) unit(id + 1, 1, id, 0)
+            unit(1, 7, 1, 1); unit(1, 8, 0, 0)
+            unit(3, 7, 0, 1); unit(3, 8, 0, 0)
+            unit(5, 7, 3, 1); unit(5, 8, 0, 0); map[5][9].groundTypeID = 4
+            unit(7, 7, 2, 1); unit(7, 8, 0, 0); unit(8, 8, 0, 0); map[8][9].buildingID = 1
+          }
           return map
         }
       `
@@ -131,4 +143,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html')
+console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html')

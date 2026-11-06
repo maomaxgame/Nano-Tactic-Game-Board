@@ -15,7 +15,7 @@ export const EXAMPLE_MAP_SIZE = { rows: 10, columns: 12 }
 export function describeCell(cell: Cell): string {
   const grounds = ['Empty ground', 'Water', 'Land', 'Forest', 'Mountain']
   const buildings = ['', 'house', 'fortress', 'bridge']
-  const units = ['close-combat soldier', 'medium-range soldier', 'long-range soldier', 'Pusher']
+  const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher']
   const teams = ['player', 'enemy AI']
   const description = [grounds[cell.groundTypeID]]
 

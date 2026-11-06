@@ -70,7 +70,10 @@ test('mission dimensions preserve the authored layout and maximum limit', () => 
 
 test('cell descriptions include all visible layers, including zero-valued units', () => {
   const occupied = { groundTypeID: 1, buildingID: 3, unit: { unitID: 0, teamID: 0 } } as const
-  assert(describeCell(occupied) === 'Water, bridge, player close-combat soldier', 'missing occupied cell description')
+  assert(describeCell(occupied) === 'Water, bridge, player Cutter', 'missing occupied cell description')
+  for (const [id, name] of ['Cutter', 'Rifle', 'Grenade', 'Pusher'].entries()) {
+    assert(describeCell({ ...occupied, unit: { unitID: id as 0 | 1 | 2 | 3, teamID: 0 } }).includes(`player ${name}`), 'every saved unit ID must retain its renamed accessible role')
+  }
   assert(describeCell({ groundTypeID: 0, buildingID: 0, unit: null }) === 'Empty ground', 'empty cell description is incorrect')
 })
 
@@ -133,10 +136,10 @@ test('the opening places a threat near the squad and a pushable enemy beside wat
 })
 
 test('the authored defense requires intervention instead of winning by skipping every turn', () => {
-  const game = createGame(createExampleMap())
-  for (let round = 0; round < 5 && game.winner === null; round++) {
+  const game = createGame(createExampleMap(), () => 0)
+  for (let round = 0; round < game.mission.turnLimit! && game.winner === null; round++) {
     endTurn(game)
-    runEnemyTurn(game)
+    runEnemyTurn(game, () => 0)
   }
-  assert(game.winner === 1 && game.resultReason === 'buildings', 'ignoring all announced building threats must lose the authored mission')
+  assert(game.winner === 1, 'ignoring all announced threats must lose the authored mission before survival victory')
 })

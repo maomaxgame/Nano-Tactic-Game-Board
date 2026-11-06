@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Enemy tactics browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #78916b; }
+</style>
+<h1 id="status" role="status">Running enemy tactics checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=enemy-ai" title="Enemy tactics fixture"></iframe>
+<script type="module">
+import { enemyAttackPreviews, UNIT_STATS } from '/src/game.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+let passed = 0
+function check(condition, message) { if (!condition) throw new Error(message) }
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+  passed++
+}
+async function until(predicate, message) {
+  const start = performance.now()
+  while (!predicate()) {
+    check(performance.now() - start < 30000, `Timed out: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await import('/src/enemy-ai.test.ts')
+  report('Full real-engine tactics regression suite runs in Chrome')
+  await until(() => frame.contentWindow.fixtureGame && frame.contentDocument.querySelector('.tile-health'), 'fixture loaded')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const errors = []
+  win.addEventListener('error', ({ message }) => errors.push(message))
+  win.addEventListener('unhandledrejection', ({ reason }) => errors.push(String(reason)))
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const before = JSON.stringify(game)
+  const plans = enemyAttackPreviews(game)
+  check(JSON.stringify(game) === before, 'rendered forecasts must not mutate live game')
+  for (const [id, name] of ['Cutter', 'Rifle', 'Grenade', 'Pusher'].entries()) {
+    check(cell(id + 1, 1).getAttribute('aria-label').includes(`player ${name}`), `${name} must be named accessibly`)
+  }
+  report('All four renamed roles appear in accessible cell descriptions')
+  const pusher = plans.find(({ from }) => from.row === 5 && from.column === 7)
+  check(pusher?.outcome?.effects.some(({ cause, damage }) => cause === 'collision' && damage === 1), 'Pusher must announce real collision damage')
+  const grenade = plans.find(({ from }) => from.row === 7 && from.column === 7)
+  check(grenade?.outcome?.effects.filter(({ team }) => team !== 1).reduce((sum, { damage }) => sum + damage, 0) === 4, 'Grenade must announce full mixed-cluster damage')
+  report('Pusher collision and Grenade group damage appear in real announced forecasts')
+  const ranged = [game.map[1][7].unit, game.map[7][7].unit]
+  doc.querySelector('#end-turn').click()
+  await until(() => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled && game.playerTurn === 2, 'attacks and movement complete')
+  check(game.map[5][8].unit?.health === 11, 'announced Pusher collision must actually remove one HP')
+  for (const attacker of ranged) {
+    let from
+    game.map.forEach((cells, row) => cells.forEach((cell, column) => { if (cell.unit === attacker) from = { row, column } }))
+    check(from, 'ranged attacker must survive its prepared turn')
+    const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
+    check(Math.min(...players.map((to) => Math.abs(from.row - to.row) + Math.abs(from.column - to.column))) > 1, 'ranged attackers must reposition away from melee')
+    const plan = enemyAttackPreviews(game).find((plan) => plan.from.row === from.row && plan.from.column === from.column)
+    check(plan?.to && Math.abs(from.row - plan.to.row) + Math.abs(from.column - plan.to.column) <= UNIT_STATS[attacker.unitID].range, 'repositioned attacker must retain a legal announced shot')
+    check(cell(from.row, from.column).getAttribute('aria-label').includes(UNIT_STATS[attacker.unitID].name), 'rendered identity must follow the moved unit')
+  }
+  check(errors.length === 0, `browser errors: ${errors.join('; ')}`)
+  report('Real playback applies collision, then ranged units retreat and publish useful next attacks without browser errors')
+  status.textContent = `PASS — ${passed} enemy tactics browser checks`
+} catch (error) {
+  status.textContent = `FAIL after ${passed} checks: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>
