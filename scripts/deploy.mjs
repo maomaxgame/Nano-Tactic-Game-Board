@@ -1,9 +1,10 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 const expectedOrigin = 'git@github-maomax:maomaxgame/Nano-Tactic-Game-Board.git'
 const deployRef = 'refs/heads/deploy'
+const notices = ['README.md', 'LICENSE.md']
 const git = (args, options = {}) => execFileSync('git', args, { encoding: 'utf8', ...options }).trim()
 
 function configValues(key) {
@@ -65,8 +66,8 @@ try {
     // A clean tip is insufficient: pushing also publishes every ancestor's files.
     for (const tree of new Set(git(['log', '--format=%T', previous]).split('\n'))) {
       const paths = git(['ls-tree', '-r', '--name-only', tree]).split('\n')
-      if (!paths.includes('docs/index.html') || paths.some((path) => !path.startsWith('docs/'))) {
-        throw new Error('Historique deploy incompatible : seuls les builds dans docs/ sont autorisés, à chaque commit.')
+      if (!paths.includes('docs/index.html') || paths.some((path) => !path.startsWith('docs/') && !notices.includes(path))) {
+        throw new Error('Historique deploy incompatible : seuls les builds dans docs/ et README.md/LICENSE.md à la racine sont autorisés, à chaque commit.')
       }
     }
   }
@@ -86,11 +87,15 @@ try {
   await run('pnpm', ['--ignore-workspace', 'build', '--base=/Nano-Tactic-Game-Board/'], checkout)
   if (!existsSync(join(checkout, 'dist/index.html'))) throw new Error('Build incomplet : dist/index.html absent.')
   cpSync(join(checkout, 'dist'), join(publication, 'docs'), { recursive: true })
+  for (const name of notices) {
+    const notice = join(publication, 'docs', name)
+    if (existsSync(notice)) renameSync(notice, join(publication, name))
+  }
 
   // A separate index and work tree leave the user's staged and working files untouched.
   const env = { ...process.env, GIT_INDEX_FILE: join(temporary, 'index'), GIT_WORK_TREE: publication }
   git(['read-tree', '--empty'], { env })
-  git(['add', '--force', '--all', '--', 'docs'], { env })
+  git(['add', '--force', '--all'], { env })
   const tree = git(['write-tree'], { env })
   let prepared = previous
   if (!previous || tree !== git(['rev-parse', `${previous}^{tree}`])) {

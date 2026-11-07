@@ -187,7 +187,7 @@ test('push rejection returns failure, preserves work, and an identical retry pub
   assert.equal(f.remoteRefs(), 'refs/heads/deploy')
 })
 
-test('deploy replaces remote-only metadata commits with the local build and preserves the checkout', (t) => {
+test('deploy publishes notices at the repository root, preserves the checkout, and accepts that history on retry', (t) => {
   const f = fixture(t)
   succeeds(f.deploy())
   const published = f.git('rev-parse', 'deploy')
@@ -206,11 +206,15 @@ test('deploy replaces remote-only metadata commits with the local build and pres
   succeeds(f.deploy())
   assert.deepEqual(f.snapshot(), before)
   assert.equal(f.git('rev-parse', 'deploy^'), published)
-  assert.equal(f.git('ls-tree', '-r', '--name-only', 'deploy'), 'docs/LICENSE.md\ndocs/README.md\ndocs/assets/second.js\ndocs/index.html')
-  assert.equal(f.git('show', 'deploy:docs/README.md'), 'Hosted game')
-  assert.equal(f.git('show', 'deploy:docs/LICENSE.md'), 'License notice')
+  assert.equal(f.git('ls-tree', '-r', '--name-only', 'deploy'), 'LICENSE.md\nREADME.md\ndocs/assets/second.js\ndocs/index.html')
+  assert.equal(f.git('show', 'deploy:README.md'), 'Hosted game')
+  assert.equal(f.git('show', 'deploy:LICENSE.md'), 'License notice')
   assert.equal(f.git('--git-dir', f.remote, 'rev-parse', 'deploy'), f.git('rev-parse', 'deploy'))
   assert.equal(f.remoteRefs(), 'refs/heads/deploy')
+  const deployed = f.git('rev-parse', 'deploy')
+  succeeds(f.deploy())
+  assert.equal(f.git('rev-parse', 'deploy'), deployed)
+  assert.deepEqual(f.snapshot(), before)
 })
 
 test('a remote deploy changed during the build is never overwritten, even if its tracking ref is refreshed', (t) => {

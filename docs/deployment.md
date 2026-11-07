@@ -32,19 +32,19 @@ Dans un répertoire temporaire privé sous le répertoire Git, il extrait ce com
 
 Si `main`, le remote ou le build sont invalides, le script termine avec une erreur avant de modifier `deploy` ou de pousser. Une branche `deploy` ouverte dans un worktree doit être libérée avant publication.
 
-Un ancien `deploy` partageant des ancêtres avec `main`, ou contenant des fichiers hors de `docs/` dans son historique, est refusé. Un dernier commit propre ne suffit pas : le push publierait aussi les anciens commits. Le script ne réécrit pas cet historique automatiquement.
+Un ancien `deploy` partageant des ancêtres avec `main`, ou contenant des fichiers hors de `docs/` autres que `README.md` et `LICENSE.md` à la racine dans son historique, est refusé. Un dernier commit propre ne suffit pas : le push publierait aussi les anciens commits. Le script ne réécrit pas cet historique automatiquement.
 
 La branche `deploy` commence par un commit sans parent, sans historique de développement. Son arbre contient uniquement :
 
 ```text
+README.md
+LICENSE.md
 docs/
-  README.md
-  LICENSE.md
   index.html
   assets/...
 ```
 
-Le contenu de `dist/` est directement placé dans `docs/`, sans niveau `dist/` supplémentaire. Les fichiers `public/README.md` et `public/LICENSE.md`, conservés dans `main`, sont copiés par Vite à la racine de `dist/`, puis publiés dans `docs/`. Modifier ces fichiers en local plutôt que sur la branche distante générée. Chaque mise à jour remplace l'arbre publié : les anciens assets disparaissent, l'historique local propre à `deploy` reste conservé. Le script ne change ni la branche courante, ni les fichiers de travail, ni l'index, ni les fichiers non suivis. Il n'utilise pas de stash, reset, clean ou checkout pour publier.
+Le contenu de `dist/` est directement placé dans `docs/`, sans niveau `dist/` supplémentaire. Les fichiers `public/README.md` et `public/LICENSE.md`, conservés dans `main`, sont copiés par Vite à la racine de `dist/`. Le script de déploiement les déplace ensuite à la racine de la branche `deploy` : aucune copie ne reste dans `docs/`. Modifier ces fichiers en local plutôt que sur la branche distante générée. Chaque mise à jour remplace l'arbre publié : les anciens assets disparaissent, l'historique local propre à `deploy` reste conservé. Le script ne change ni la branche courante, ni les fichiers de travail, ni l'index, ni les fichiers non suivis. Il n'utilise pas de stash, reset, clean ou checkout pour publier.
 
 ## Push et reprise
 
@@ -83,4 +83,4 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` inclut les tests du déploiement ; `pnpm test:deploy` les lance seuls. Ils utilisent des dépôts temporaires et un remote local, sans accéder au dépôt GitHub : premier déploiement, mise à jour, assets obsolètes, contenu identique, source `main` isolée, état local préservé, remplacement de commits distants avec publication des notices dans `docs/`, refus des changements distants concurrents, erreurs de build/remote/push, reprise et exclusion des branches et tags privés.
+`pnpm test` inclut les tests du déploiement ; `pnpm test:deploy` les lance seuls. Ils utilisent des dépôts temporaires et un remote local, sans accéder au dépôt GitHub : premier déploiement, mise à jour, assets obsolètes, contenu identique, source `main` isolée, état local préservé, remplacement de commits distants avec publication des notices à la racine de `deploy` et reprise avec cet historique, refus des changements distants concurrents, erreurs de build/remote/push, reprise et exclusion des branches et tags privés.
