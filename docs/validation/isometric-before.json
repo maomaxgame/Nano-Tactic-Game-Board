@@ -1,0 +1,44 @@
+{
+  "machine": "Apple M2, 24 GiB, macOS 15.7.5",
+  "chrome": "157.0.8103.38",
+  "viewport": [
+    1200,
+    760
+  ],
+  "devicePixelRatio": 2,
+  "map": [
+    10,
+    12
+  ],
+  "initialUnits": 7,
+  "zoom": 1,
+  "durationMs": 25211,
+  "actions": 17,
+  "all": {
+    "frames": 1494,
+    "fps": 59.34,
+    "medianMs": 16.7,
+    "p95Ms": 17.5,
+    "maxMs": 34.2,
+    "above33ms": 8,
+    "above50ms": 0
+  },
+  "active": {
+    "frames": 1431,
+    "fps": 59.31,
+    "medianMs": 16.7,
+    "p95Ms": 17.5,
+    "maxMs": 34.2,
+    "above33ms": 8,
+    "above50ms": 0
+  },
+  "renders": {
+    "calls": 118,
+    "medianMs": 8,
+    "p95Ms": 14.9,
+    "maxMs": 16.2
+  },
+  "removedTiles": 14160,
+  "longFrames": [],
+  "revision": "e2cb8b1 (bridge fix only; same unoptimized renderer as base)"
+}

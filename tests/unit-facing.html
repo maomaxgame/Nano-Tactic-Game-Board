@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Unit facing browser checks</title>
+<style>body{font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:1200px;height:760px;border:0}li{margin:6px}</style>
+<p id="status" role="status">Running unit facing checks…</p>
+<ol id="results"></ol>
+<iframe title="Unit facing fixture" aria-hidden="true"></iframe>
+<script type="module">
+import { UNIT_STATS, endTurn, enemyTurnActions, enemyAttackPreviews } from '/src/game.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const capture = new URLSearchParams(location.search).get('capture')
+frame.src = `/tests/fixture.html?fixture=authored${capture ? `&capture=${encodeURIComponent(capture)}` : ''}`
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; document.querySelector('#results').append(item) }
+const until = async (predicate, message) => {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const table = doc.querySelector('#map-table'), reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => table.dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
+  const facing = (sprite) => Math.sign(new win.DOMMatrix(win.getComputedStyle(sprite, '::before').transform).a)
+  const unit = (unitID, teamID, moved = false) => ({ unitID, teamID, health: UNIT_STATS[unitID].health, moved, attacked: false })
+  function reset() {
+    for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
+    Object.assign(game, { turn: 0, winner: null, playerTurn: 1, completedRounds: 0, enemyIntents: [] })
+    Object.assign(game.mission, { kind: 'survival', turnLimit: 25, nextWaveTurn: null, spawns: [] })
+    Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
+  }
+  for (const id of capture === 'attack' ? [] : [0, 1, 2, 3]) {
+    reset()
+    game.map[2][2].unit = unit(id, 0)
+    game.map[9][10].unit = unit(0, 1)
+    game.map[3][2].groundTypeID = 4
+    for (const [r, c] of [[2, 3], [3, 3]]) Object.assign(game.map[r][c], { groundTypeID: 1, buildingID: 3 })
+    cell(2, 2).click(); cell(3, 3).click()
+    check(table.dataset.stage === 'move', `type ${id} must follow the bent bridge route`)
+    const destination = cell(3, 3), sprite = doc.querySelector('.map-movement .tile-unit') ?? destination.querySelector('.tile-unit')
+    check(sprite, 'moving unit must render on its destination bridge')
+    const content = destination.querySelector('.tile-content'), deck = destination.querySelector('.tile-bridge')
+    check(Number(win.getComputedStyle(content).zIndex) > Number(win.getComputedStyle(deck).zIndex), 'moving unit must remain above its bridge')
+    if (!reduced) {
+      const turn = sprite.getAnimations().find((animation) => animation.effect.getKeyframes()[0]['--unit-facing'])
+      check(turn, 'movement must animate sprite facing separately from health and translation')
+      const keys = turn.effect.getKeyframes()
+      check(keys[0]['--unit-facing'] === '1' && keys[1]['--unit-facing'] === '-1', 'bent route must face right then left at the path turn')
+      turn.pause(); turn.currentTime = 0
+      check(facing(sprite) === 1, 'first bridge segment must face right')
+      turn.currentTime = Number(turn.effect.getTiming().duration) - .1
+      check(facing(sprite) === -1, 'last bridge segment must face left')
+      if (capture === 'movement') {
+        const travel = sprite.closest('.unit-group').getAnimations()[0]
+        travel.pause(); travel.currentTime = Number(travel.effect.getTiming().duration) * .55
+      }
+      const depth = sprite.closest('.tile').getAnimations().find((animation) => animation.effect.getKeyframes()[0].zIndex !== undefined)
+      check(depth && depth.effect.getKeyframes().map((key) => key.zIndex).join() === '9,11,13', 'moving sprite depth must track the traversed cells independently of stationary tiles')
+      check(destination.closest('.tile').getAnimations().length === 0, 'destination bridge and ground must keep their stationary painter depth')
+    } else check(facing(sprite) === -1, 'reduced motion must immediately show final travel direction')
+    if (capture === 'movement') {
+      status.textContent = 'CAPTURE — bent bridge movement'
+      await new Promise(() => {})
+    }
+    await until(ready, 'bridge move finished')
+    game.map[3][3].unit.moved = false
+    if (cell(3, 3).getAttribute('aria-pressed') !== 'true') cell(3, 3).click()
+    cell(3, 4).click()
+    await until(ready, 'unit leaves bridge')
+    check(game.map[3][4].unit?.unitID === id, 'unit must be able to leave the bridge')
+  }
+  if (!capture) report('Every player type turns along a bent bridge route, tracks depth, and exits onto land')
+  for (const id of capture === 'attack' ? [] : [0, 1, 2, 3]) for (const direction of [-1, 1]) {
+    reset()
+    const from = { row: 2, column: direction === 1 ? 2 : 9 }, to = { row: 2, column: direction === 1 ? 9 : 2 }
+    game.map[from.row][from.column].unit = unit(id, 1)
+    game.map[to.row][to.column].unit = unit(0, 0)
+    game.enemyIntents = [{ attacker: game.map[from.row][from.column].unit, offset: null, order: 1, resolved: false }]
+    const probe = structuredClone(game)
+    endTurn(probe)
+    const action = [...enemyTurnActions(probe, () => 0)].find((action) => action.kind === 'move')
+    check(action, 'authored enemy must have a real movement route')
+    doc.querySelector('#end-turn').click()
+    await until(() => table.dataset.stage === 'move', 'enemy movement')
+    const sprite = doc.querySelector('.map-movement .tile-unit') ?? cell(action.to.row, action.to.column).querySelector('.tile-unit')
+    const segment = reduced ? action.path.at(-2) ?? action.from : action.from
+    const endpoint = reduced ? action.to : action.path[0]
+    const x = endpoint.column - segment.column - endpoint.row + segment.row
+    check(facing(sprite) === (x < 0 ? -1 : x > 0 ? 1 : -1), 'every enemy type must face its actual travel segment')
+    await until(ready, 'enemy movement finished')
+    const plan = enemyAttackPreviews(game).find((plan) => plan.from.row === action.to.row && plan.from.column === action.to.column)
+    const targetX = plan?.to ? plan.to.column - action.to.column - plan.to.row + action.to.row : 0
+    check(facing(cell(action.to.row, action.to.column).querySelector('.tile-unit')) === (targetX > 0 ? 1 : -1), 'resting enemy must face its newly planned target')
+  }
+  if (!capture) report('Every enemy type moves in both screen directions and faces its existing target at rest')
+  for (const id of [0, 1, 2, 3]) for (const [row, column, direction] of [[3, 2, -1], [2, 3, 1]]) {
+    reset()
+    const attacker = unit(id, 1, true)
+    game.map[2][2].unit = attacker
+    game.map[row][column].unit = unit(0, 0)
+    game.enemyIntents = [{ attacker, offset: { row: row - 2, column: column - 2 }, order: 1, resolved: false }]
+    doc.querySelector('#end-turn').click()
+    await until(() => table.dataset.stage === 'aim', 'enemy attack')
+    check(facing(cell(2, 2).querySelector('.tile-unit')) === direction, 'every enemy weapon must face its attacked target')
+    if (capture === 'attack') {
+      status.textContent = 'CAPTURE — enemy facing its attack target'
+      await new Promise(() => {})
+    }
+    await until(ready, 'enemy attack finished')
+  }
+  report('Every enemy weapon faces left and right targets during real combat')
+  check(win.fixtureErrors.length === 0, `Browser errors: ${win.fixtureErrors.join('; ')}`)
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${document.querySelector('#results').children.length} unit facing browser checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+}
+</script>
+</html>

@@ -7,7 +7,7 @@ import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
-import { unitAnimationState, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
+import { unitAnimationState, unitFacing, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -130,6 +130,7 @@ let viewMap: GameCell[][] | null = null
 let viewSecondary: typeof game.secondaryObjective | null = null
 let viewEnemyOrder: ReturnType<typeof enemyTurnOrder> | null = null
 let viewPlans: EnemyAttackPreview[] | null = null
+let renderedCells: string[][] = []
 let connectionPlans: EnemyAttackPreview[] = []
 const playback = new ActionPlayback()
 const sounds = new SoundEffects()
@@ -251,12 +252,17 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
       ? `<span class="tile-piece tile-building piece-building-${cell.buildingID}" aria-hidden="true"></span>`
       : ''
   const attackDelta = source ? projectVector(strike!.from, strike!.position) : { x: 0, y: 0 }
+  const movement = visual?.kind === 'move' && moving ? visual : null
+  const facingFrom = movement ? (reducedMotion.matches ? movement.path.at(-2) ?? movement.from : movement.from) : { row, column }
+  const facingTarget = movement ? (reducedMotion.matches ? movement.to : movement.path[0] ?? movement.to)
+    : source ? strike!.position : outgoing.find((plan) => plan.to)?.to
+  const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget) : 1
   const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
     effects: strikeStage && ['hit', 'collision'].includes(strikeStage.kind) ? effects : [] })
   const frames = UNIT_ANIMATION_FRAMES[state]
   const unitRow = cell.unit ? cell.unit.teamID * 4 + cell.unit.unitID : 0
   const unit = cell.unit !== null
-    ? `<span class="unit-group" aria-hidden="true"><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}" data-animation="${state}" style="--unit-row: ${unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * 20}%; --pose-b: ${frames[frames.length - 1] * 20}%; --idle-phase: ${-((performance.now() / 1000 + row * .17 + column * .11) % 1.2)}s"></span><span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group" aria-hidden="true"><span class="tile-piece tile-unit piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}" data-animation="${state}" style="--unit-row: ${unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * 20}%; --pose-b: ${frames[frames.length - 1] * 20}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span><span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
@@ -268,7 +274,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = (UNIT_SPRITE_TOPS[unitRow] + 169 - UNIT_SPRITE_BASELINES[unitRow]) / 181
   const buildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
-  const attackDirection = ` style="--depth: ${row + column}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${attackDelta.x < 0 ? -1 : 1}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
+  const attackDirection = ` style="--depth: ${(row + column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
   const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
@@ -469,6 +475,7 @@ function renderConnections(plans: EnemyAttackPreview[]) {
 }
 
 function renderMap(focus?: Position) {
+  table.querySelector('.map-movement')?.remove()
   fitMap()
   const scrollTop = mapScroll.scrollTop
   const scrollLeft = mapScroll.scrollLeft
@@ -484,9 +491,27 @@ function renderMap(focus?: Position) {
   const range = new Set(preview.range.map(positionKey))
   const targets = new Set(preview.targets.map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
-  const rows = displayedMap.map((cells, row) => `<tr>${cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans)).join('')}</tr>`).join('')
+  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans)))
 
-  table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${rows}</tbody>`
+  if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
+    table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
+  } else {
+    const parser = document.createElement('tr')
+    cells.forEach((row, rowIndex) => row.forEach((markup, column) => {
+      if (markup === renderedCells[rowIndex][column]) return
+      parser.innerHTML = markup
+      const next = parser.firstElementChild as HTMLTableCellElement
+      const current = table.tBodies[0].rows[rowIndex].cells[column]
+      if (current.className !== next.className) current.className = next.className
+      if (current.style.cssText !== next.style.cssText) current.style.cssText = next.style.cssText
+      const button = current.firstElementChild!, nextButton = next.firstElementChild!
+      for (const { name, value } of nextButton.attributes) {
+        if (button.getAttribute(name) !== value) button.setAttribute(name, value)
+      }
+      if (button.innerHTML !== nextButton.innerHTML) button.replaceChildren(...nextButton.childNodes)
+    }))
+  }
+  renderedCells = cells
   table.dataset.stage = strikeStage?.kind ?? visual?.kind ?? 'planning'
   table.setAttribute('aria-busy', String(playback.busy))
   renderConnections(plans)
@@ -534,6 +559,7 @@ function renderMap(focus?: Position) {
 }
 
 function clearTimers() {
+  renderedCells = []
   highlightedEnemyOrder = null
   cancelAnimationFrame(zoomFrame)
   zoomFrame = 0
@@ -551,14 +577,44 @@ function clearTimers() {
   visual = null
 }
 
-function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duration: number) {
+function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duration: number, faceMovement = true) {
   if (reducedMotion.matches) return
   const destination = table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)
-  const frames = [action.from, ...action.path].map((position) => {
+  const group = destination?.querySelector('.unit-group')
+  if (!destination || !group) return
+  const layer = document.createElement('tbody')
+  layer.className = 'map-movement'
+  layer.setAttribute('aria-hidden', 'true')
+  const mover = layer.insertRow().insertCell()
+  mover.className = 'tile tile-mover'
+  mover.style.cssText = destination.closest<HTMLElement>('.tile')!.style.cssText
+  mover.style.left = `calc(${action.to.column} * var(--tile-size))`
+  mover.style.top = `calc(${action.to.row} * var(--tile-size))`
+  const content = document.createElement('span')
+  content.className = 'tile-content'
+  content.append(group)
+  mover.append(content)
+  table.append(layer)
+  const route = [action.from, ...action.path]
+  const frames = route.map((position) => {
     const delta = projectVector(action.to, position, 1)
     return { transform: `translate(calc(${delta.x} * var(--tile-size)), calc(${delta.y} * var(--tile-size)))` }
   })
-  destination?.querySelector('.unit-group')?.animate(frames, { duration, easing: 'cubic-bezier(.25, .1, .25, 1)' })
+  const timing = { duration, easing: 'cubic-bezier(.25, .1, .25, 1)' }
+  group.animate(frames, timing)
+  // Odd depths keep the moving sprite above its support tile, below nearer rows.
+  mover.animate(route.map(({ row, column }) => ({ zIndex: (row + column) * 2 + 1 })), timing)
+  const sprite = group.querySelector<HTMLElement>('.tile-unit')
+  if (faceMovement && sprite && action.path.length) {
+    const teamID = sprite.classList.contains('piece-team-1') ? 1 : 0
+    const facings = action.path.map((to, index) => ({
+      offset: index / action.path.length,
+      '--unit-facing': String(unitFacing(teamID, route[index], to)),
+      easing: 'step-end',
+    }))
+    facings.push({ ...facings[facings.length - 1], offset: 1 })
+    sprite.animate(facings, timing)
+  }
 }
 
 function actionSnapshot() {
@@ -596,7 +652,7 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
         }
         renderMap(focus)
         if (feedback.cue) sounds.play(feedback.cue)
-        if (stage.kind === 'push' && push) animateMovement({ kind: 'move', from: push.from, to: push.to, path: [push.to] }, duration)
+        if (stage.kind === 'push' && push) animateMovement({ kind: 'move', from: push.from, to: push.to, path: [push.to] }, duration, false)
       } })
     }
   } else {

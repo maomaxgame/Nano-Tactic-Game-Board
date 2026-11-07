@@ -18,7 +18,17 @@ const server = await createServer({
       const mode = new URLSearchParams(query).get('fixture') ?? 'authored'
       if (path.endsWith('/game-main.ts')) {
         this.addWatchFile(`${root}src/main.ts`)
-        const source = await readFile(`${root}src/main.ts`, 'utf8')
+        const source = await readFile(`${root}src/main.ts`, 'utf8') + `
+          if (new URLSearchParams(location.search).has('profile')) {
+            window.fixtureRenderTimes = []
+            const originalRender = renderMap
+            renderMap = (...args) => {
+              const start = performance.now()
+              try { return originalRender(...args) }
+              finally { window.fixtureRenderTimes.push(performance.now() - start) }
+            }
+          }
+        `
         return source.replaceAll("from './", "from '/src/")
           .replace("import './style.css'", "import '/src/style.css'")
           .replace("from '/src/map'", `from '/tests/map-fixture.ts?fixture=${encodeURIComponent(mode)}'`)
@@ -40,7 +50,7 @@ const server = await createServer({
             const intent = game.enemyIntents.find(({ attacker }) => attacker === game.map[1][column].unit)
             intent.offset = { row: 0, column: 9 - column }
           }
-          if (mode === 'enemy-hover' || mode === 'ranged' || mode === 'enemy-ai') window.fixtureGame = game
+          window.fixtureGame = game
           if (mode === 'unit-sizing') {
             for (let row = 0; row < 8; row++) for (const column of [4, 5]) game.map[row][column].buildingHealth = 0
             game.map[8][2].buildingHealth = 0

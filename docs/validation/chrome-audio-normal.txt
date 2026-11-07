@@ -1,0 +1,11 @@
+						18 texte PASS — 10 battle feedback checks
+								25 texte PASS: Ranged launch/impact synchronization, silent previews, busy-input protection and cleanup
+								28 texte PASS: Distinct melee contact on the target before its push
+								31 texte PASS: All eight original MP3 files decode and play through native browser media with bounded volume
+								34 texte PASS: Restart during combat cancels old callbacks and audiovisual feedback
+								37 texte PASS: Enemy Pusher contact with intact buildings has feedback without damage or a false miss
+								40 texte PASS: Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle
+								43 texte PASS: Squad defeat and synchronized ranged SFX from the enemy team
+								46 texte PASS: Defense victory and readable centered result/button on a 360px viewport
+								49 texte PASS: Random deployments, nearby objectives, team zones, custom dimensions and default-size reset
+								52 texte PASS: Unavailable audio leaves combat playable without errors or rejected promises

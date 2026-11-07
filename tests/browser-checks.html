@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Browser regression suite</title>
+<style>body{margin:8px;font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:100%;height:900px;border:0}li{margin:4px}</style>
+<p id="status" role="status">Browser regression suite ready</p>
+<button id="run">Run browser scenarios</button>
+<ol id="results"></ol>
+<iframe title="Current browser scenario" aria-hidden="true"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+await new Promise((resolve) => document.querySelector('#run').addEventListener('click', resolve, { once: true }))
+document.querySelector('#run').remove()
+status.textContent = `Running browser regression suite (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)…`
+const scenarios = ['isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'enemy-ai', 'missions']
+let failures = 0
+for (const name of scenarios) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/${name}.html${reduced ? '?reduced' : ''}`
+  await loaded
+  const deadline = performance.now() + 150000
+  let result
+  while (!result) {
+    const doc = frame.contentDocument, node = doc?.querySelector('#status')
+    const text = node?.textContent ?? ''
+    const state = node?.dataset.state ?? doc?.body?.dataset.state
+    if (state === 'passed') result = `PASS — ${text}`
+    else if (state === 'failed' || /^(PASS|FAIL)/.test(text)) result = text
+    if (performance.now() > deadline) result = 'FAIL: scenario timeout'
+    if (!result) await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  if (result.startsWith('FAIL')) failures++
+  const item = document.createElement('li')
+  item.textContent = `${name}: ${result}`
+  document.querySelector('#results').append(item)
+}
+status.dataset.state = failures ? 'failed' : 'passed'
+status.textContent = `${failures ? 'FAIL' : 'PASS'} — ${scenarios.length - failures}/${scenarios.length} browser scenarios (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)`
+</script>
+</html>

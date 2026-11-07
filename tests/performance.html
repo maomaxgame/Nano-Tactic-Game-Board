@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Active isometric performance</title>
+<style>body{margin:8px;font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:1200px;height:760px;border:0}pre{white-space:pre-wrap}</style>
+<p id="status" role="status">Profiling movement and combat…</p>
+<pre id="results"></pre>
+<iframe src="/tests/fixture.html?fixture=authored&profile=1" title="Active gameplay benchmark" aria-hidden="true"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const { previewUnit } = await import('/src/game.ts')
+const until = async (predicate, label) => {
+  const deadline = performance.now() + 90000
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error(`Timeout: ${label}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureRenderTimes && frame.contentDocument?.querySelector('.tile-unit'), 'fixture')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) throw new Error('Benchmark requires normal motion')
+  const table = doc.querySelector('#map-table')
+  const cell = ({ row, column }) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => table.dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  const samples = [], longFrames = [], removed = []
+  let running = true, previous = win.performance.now(), previousStage = 'planning', actions = 0
+  const started = previous
+  const sample = (now) => {
+    if (!running) return
+    const stage = table.dataset.stage
+    samples.push({ ms: now - previous, active: stage !== 'planning' || previousStage !== 'planning' })
+    previous = now; previousStage = stage
+    if (running) win.requestAnimationFrame(sample)
+  }
+  const observer = new win.MutationObserver((records) => {
+    for (const record of records) for (const node of record.removedNodes) {
+      if (node.nodeType === 1) removed.push(node.matches('.tile:not(.tile-mover)') ? 1 : node.querySelectorAll('.tile:not(.tile-mover)').length)
+    }
+  })
+  observer.observe(table, { childList: true, subtree: true })
+  const loaf = new win.PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) longFrames.push({ duration: entry.duration, blocking: entry.blockingDuration,
+      scripts: entry.scripts.map((script) => ({ function: script.sourceFunctionName, duration: script.duration, forcedLayout: script.forcedStyleAndLayoutDuration })) })
+  })
+  loaf.observe({ type: 'long-animation-frame' })
+  win.fixtureRenderTimes.length = 0
+  win.requestAnimationFrame(sample)
+  for (let turn = 0; turn < 3 && game.winner === null; turn++) {
+    const units = game.map.flatMap((cells, row) => cells.flatMap((value, column) => value.unit?.teamID === 0 ? [{ row, column }] : []))
+    for (const from of units) {
+      if (!game.map[from.row][from.column].unit || game.winner !== null) continue
+      let preview = previewUnit(game, from)
+      cell(from).click()
+      let position = from
+      if (!preview.targets.length && preview.moves.length) {
+        const enemies = game.map.flatMap((cells, row) => cells.flatMap((value, column) => value.unit?.teamID === 1 ? [{ row, column }] : []))
+        const distance = (point) => Math.min(...enemies.map((enemy) => Math.abs(point.row - enemy.row) + Math.abs(point.column - enemy.column)))
+        position = [...preview.moves].sort((a, b) => distance(a) - distance(b))[0]
+        cell(position).click(); actions++
+        await until(() => game.winner !== null || ready(), 'player movement')
+        preview = previewUnit(game, position)
+      }
+      if (preview.targets.length && game.winner === null) {
+        if (cell(position).getAttribute('aria-pressed') !== 'true') cell(position).click()
+        cell(preview.targets[0]).click(); actions++
+        await until(() => game.winner !== null || ready(), 'player attack')
+      }
+    }
+    if (game.winner === null) {
+      doc.querySelector('#end-turn').click(); actions++
+      await until(() => game.winner !== null || ready(), 'enemy turn')
+    }
+  }
+  running = false
+  observer.disconnect(); loaf.disconnect()
+  if (win.fixtureErrors.length) throw new Error(win.fixtureErrors.join('; '))
+  const describe = (values) => {
+    const sorted = values.toSorted((a, b) => a - b)
+    return { frames: values.length, fps: +(1000 * values.length / values.reduce((a, b) => a + b, 0)).toFixed(2),
+      medianMs: +sorted[Math.floor(sorted.length / 2)].toFixed(2), p95Ms: +sorted[Math.floor(sorted.length * .95)].toFixed(2),
+      maxMs: +Math.max(...values).toFixed(2), above33ms: values.filter((value) => value > 33.34).length, above50ms: values.filter((value) => value > 50).length }
+  }
+  const active = samples.filter((sample) => sample.active).map((sample) => sample.ms)
+  if (actions < 4 || active.length < 30) throw new Error('Insufficient active gameplay samples')
+  const renders = describe(win.fixtureRenderTimes)
+  delete renders.fps
+  renders.calls = renders.frames
+  delete renders.frames
+  const result = { userAgent: navigator.userAgent, viewport: [win.innerWidth, win.innerHeight], devicePixelRatio: win.devicePixelRatio,
+    map: [10, 12], initialUnits: 7, zoom: 1, durationMs: +(win.performance.now() - started).toFixed(2), actions,
+    all: describe(samples.map((sample) => sample.ms)), active: describe(active), renders,
+    removedTiles: removed.reduce((a, b) => a + b, 0), longFrames: longFrames.sort((a, b) => b.duration - a.duration).slice(0, 5) }
+  for (const [key, value] of Object.entries(result)) {
+    const line = document.createElement('p')
+    line.textContent = `${key}: ${JSON.stringify(value)}`
+    document.querySelector('#results').append(line)
+  }
+  status.dataset.state = active.length && result.active.fps >= 30 ? 'passed' : 'failed'
+  status.textContent = `${result.active.fps >= 30 ? 'PASS' : 'FAIL'} — active gameplay ${result.active.fps} FPS`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+}
+</script>
+</html>

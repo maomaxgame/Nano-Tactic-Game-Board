@@ -1,0 +1,11 @@
+						18 texte PASS — 10/10 browser scenarios (normal motion)
+								22 texte isometric: PASS — PASS — 11 isometric browser checks
+								25 texte unit-facing: PASS — PASS — 3 unit facing browser checks
+								28 texte bridge-exits: PASS — PASS — 16 bridge exits preserve sprite paint order and clean up playback
+								31 texte unit-sizing: PASS — PASS — 7 unit sizing checks
+								34 texte map-combat: PASS — 13 browser checks
+								37 texte combat-preview: PASS — PASS — 8 combat preview checks
+								40 texte enemy-hover: PASS — PASS — 8 enemy hover checks
+								43 texte ranged-combat: PASS — 7 ranged combat checks passed
+								46 texte enemy-ai: PASS — 4 enemy tactics browser checks
+								49 texte missions: PASS — All 10 mission browser checks passed

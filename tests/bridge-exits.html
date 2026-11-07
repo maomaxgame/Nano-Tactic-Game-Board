@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Bridge exit paint checks</title>
+<style>body{font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:1200px;height:760px;border:0}</style>
+<p id="status" role="status">Running bridge exit paint checks…</p>
+<iframe src="/tests/fixture.html?fixture=authored" title="Bridge exit fixture" aria-hidden="true"></iframe>
+<script type="module">
+import { UNIT_STATS } from '/src/game.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const until = async (predicate) => {
+  const deadline = performance.now() + 10000
+  while (!predicate()) {
+    check(performance.now() < deadline, 'Timeout waiting for bridge playback')
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'))
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const table = doc.querySelector('#map-table'), reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const cell = (r, c) => doc.querySelector(`[data-row="${r}"][data-column="${c}"]`)
+  let cases = 0
+  for (const id of [0, 1, 2, 3]) for (const [row, column] of [[4, 3], [2, 3], [3, 4], [3, 2]]) {
+    for (const values of game.map) for (const value of values) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
+    Object.assign(game, { turn: 0, winner: null, enemyIntents: [] })
+    game.map[3][3].unit = { unitID: id, teamID: 0, health: UNIT_STATS[id].health, moved: false, attacked: false }
+    Object.assign(game.map[3][3], { groundTypeID: 1, buildingID: 3 })
+    game.map[9][10].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
+    Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
+    cell(3, 3).click(); cell(row, column).click()
+    check(table.dataset.stage === 'move', 'unit must start leaving its bridge')
+    const sprite = doc.querySelector('.map-movement .tile-unit') ?? cell(row, column).querySelector('.tile-unit')
+    const deck = cell(3, 3).querySelector('.tile-bridge')
+    if (!reduced) {
+      check(cell(row, column).closest('.tile').getAnimations().length === 0, 'stationary destination must not animate its terrain depth')
+      for (const animation of table.getAnimations({ subtree: true })) { animation.pause(); animation.currentTime = 0 }
+      sprite.style.pointerEvents = 'auto'; deck.style.pointerEvents = 'auto'
+      const a = sprite.getBoundingClientRect(), b = deck.getBoundingClientRect()
+      let overlaps = 0
+      for (let x = Math.max(a.left, b.left) + 1; x < Math.min(a.right, b.right); x += 3) {
+        for (let y = Math.max(a.top, b.top) + 1; y < Math.min(a.bottom, b.bottom); y += 3) {
+          const stack = doc.elementsFromPoint(x, y), unitIndex = stack.indexOf(sprite), deckIndex = stack.indexOf(deck)
+          if (unitIndex < 0 || deckIndex < 0) continue
+          overlaps++
+          check(unitIndex < deckIndex, `bridge deck covers type ${id} leaving toward ${row},${column}`)
+        }
+      }
+      check(overlaps > 0, 'paint check must sample an actual bridge/sprite overlap')
+      sprite.style.pointerEvents = ''; deck.style.pointerEvents = ''
+      for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
+    }
+    await until(() => table.dataset.stage === 'planning')
+    check(game.map[row][column].unit?.unitID === id, 'unit must finish exiting the bridge')
+    check(!doc.querySelector('.map-movement'), 'temporary movement layer must be removed after playback')
+    cases++
+  }
+  check(win.fixtureErrors.length === 0, win.fixtureErrors.join('; '))
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${cases} bridge exits preserve sprite paint order and clean up playback`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+}
+</script>
+</html>

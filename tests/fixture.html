@@ -22,6 +22,14 @@ SoundEffects.prototype.play = function(cue) {
   return play.call(this, cue)
 }
 const query = new URLSearchParams(location.search)
+if (query.has('capture')) {
+  const { ActionPlayback } = await import('/src/combat-animation.ts')
+  const play = ActionPlayback.prototype.play
+  ActionPlayback.prototype.play = function(steps) {
+    const scale = query.get('capture') === 'attack' && steps.length === 1 ? 1 : 1000
+    return play.call(this, steps.map((step) => ({ ...step, duration: step.duration * scale })))
+  }
+}
 if (query.get('audio') === 'blocked') {
   window.Audio = function() { throw new Error('Audio deliberately unavailable in browser test') }
 } else {

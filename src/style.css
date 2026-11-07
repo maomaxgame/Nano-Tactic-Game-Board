@@ -286,8 +286,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile--ground-1 { background-color: #466a7b; background-blend-mode: soft-light; }
 .tile--moving, .tile--effect, .tile--attacker { z-index: var(--depth); }
 .tile--order-focus { z-index: var(--depth); }
+.map-movement { position: absolute; inset: 0; pointer-events: none; }
+.tile-mover { position: absolute; border-color: transparent; background: none; }
 .tile-content {
   position: absolute;
+  z-index: 2;
   inset: 0;
   display: block;
   transform: matrix(1, -1, 1.3333333333, 1.3333333333, 0, 0);

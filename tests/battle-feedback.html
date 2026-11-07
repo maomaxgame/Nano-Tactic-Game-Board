@@ -62,8 +62,9 @@ run.addEventListener('click', async () => {
     await until(() => c.win.fixtureAudioElements.length === 10 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'ten native MP3 files decoded, including grenade effects')
     const quiet = c.win.fixtureSounds.length
     c.cell(5, 2).click()
+    c.get('#map-table').dispatchEvent(new c.win.PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))
     c.cell(5, 4).focus()
-    check(!c.get('#attack-preview').hidden && c.win.fixtureSounds.length === quiet, 'selection and keyboard previews must stay silent')
+    check(!c.get('#attack-preview').hidden && c.win.fixtureSounds.length === quiet, `selection and keyboard previews must stay silent; hidden=${c.get('#attack-preview').hidden}, sounds=${JSON.stringify(c.win.fixtureSounds)}, previous=${quiet}, focus=${c.doc.activeElement?.getAttribute('aria-label')}`)
     c.cell(5, 4).click()
     await until(() => c.stage() === 'travel', 'projectile launch')
     check(c.count('shot') === 1 && !c.get('.combat-impact'), 'shot sound belongs to travel, before target impact')

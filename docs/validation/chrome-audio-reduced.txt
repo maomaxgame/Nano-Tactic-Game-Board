@@ -1,0 +1,12 @@
+														165 bouton pop-up Emulate CSS media feature prefers-reduced-motion, Value: prefers-reduced-motion: reduce
+						195 texte PASS — 10 battle feedback checks (reduced motion)
+								202 texte PASS: Ranged launch/impact synchronization, silent previews, busy-input protection and cleanup
+								205 texte PASS: Distinct melee contact on the target before its push
+								208 texte PASS: All eight original MP3 files decode and play through native browser media with bounded volume
+								211 texte PASS: Restart during combat cancels old callbacks and audiovisual feedback
+								214 texte PASS: Enemy Pusher contact with intact buildings has feedback without damage or a false miss
+								217 texte PASS: Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle
+								220 texte PASS: Squad defeat and synchronized ranged SFX from the enemy team
+								223 texte PASS: Defense victory and readable centered result/button on a 360px viewport
+								226 texte PASS: Random deployments, nearby objectives, team zones, custom dimensions and default-size reset
+								229 texte PASS: Unavailable audio leaves combat playable without errors or rejected promises

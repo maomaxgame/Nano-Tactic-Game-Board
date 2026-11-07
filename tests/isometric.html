@@ -35,6 +35,14 @@ try {
   const bridge = doc.querySelector('.tile-bridge').getBoundingClientRect()
   check(Math.abs(bridge.width / bridge.height - 4 / 3) < .05, 'bridges must lie on the isometric ground plane')
   report('Bridges follow the ground plane while soldiers and buildings stand upright')
+  const bridgeUnits = [...doc.querySelectorAll('.tile-bridge')].map((deck) => {
+    const content = deck.parentElement.querySelector('.tile-content')
+    check(content.querySelector('.tile-unit'), 'bridge fixture must include its standing unit')
+    check(Number(win.getComputedStyle(content).zIndex) > Number(win.getComputedStyle(deck).zIndex), 'upright units must paint above their own bridge deck')
+    return content.querySelector('.tile-unit').className
+  })
+  check(bridgeUnits.length === 8, 'bridge layering must cover all eight unit/team variants')
+  report('All unit types and both factions stand above their bridge decks')
   const map = doc.querySelector('.map-scroll')
   const board = doc.querySelector('.board')
   for (const [row, column] of [[0, 0], [0, 11], [9, 0], [9, 11], [4, 6]]) {
@@ -56,6 +64,22 @@ try {
     await until(() => sprites.some((sprite, index) => win.getComputedStyle(sprite, '::before').backgroundPositionX !== previousFrames[index]), 'drawn idle frames change')
   }
   report('All eight variants use the new atlas and animate drawn idle poses')
+  {
+    const game = win.fixtureGame, intents = game.enemyIntents
+    game.enemyIntents = []
+    const untouched = doc.querySelector('[data-row="9"][data-column="10"]')
+    const idle = doc.querySelector('[data-row="7"][data-column="6"] .tile-unit')
+    doc.querySelector('[data-row="0"][data-column="1"]').click()
+    check(doc.querySelector('[data-row="9"][data-column="10"]') === untouched, 'selection must preserve unaffected tile buttons and focus targets')
+    check(doc.querySelector('[data-row="7"][data-column="6"] .tile-unit') === idle, 'selection must preserve unaffected idle animation nodes')
+    for (const sprite of doc.querySelectorAll('.tile-unit')) {
+      const facing = sprite.classList.contains('piece-team-1') ? -1 : 1
+      check(Math.sign(new win.DOMMatrix(win.getComputedStyle(sprite, '::before').transform).a) === facing, 'every targetless unit must use its faction resting orientation')
+    }
+    game.enemyIntents = intents
+    doc.querySelector('[data-row="0"][data-column="1"]').click()
+  }
+  report('All eight variants use opposing faction defaults without an active target')
   const size = () => parseFloat(map.style.getPropertyValue('--tile-size'))
   for (const fraction of [.3, .45, .6, .75]) {
     const viewport = map.getBoundingClientRect()
@@ -85,7 +109,8 @@ try {
   doc.querySelector('[data-row="0"][data-column="0"]').click()
   await until(() => table.dataset.stage === 'move', 'movement started')
   const destination = doc.querySelector('[data-row="0"][data-column="0"]')
-  const moving = destination.querySelector('.unit-group')
+  const moving = doc.querySelector('.map-movement .unit-group') ?? destination.querySelector('.unit-group')
+  check(new win.DOMMatrix(win.getComputedStyle(moving.querySelector('.tile-unit'), '::before').transform).a < 0, 'a player moving screen-left must face its movement instead of its idle default')
   const motion = moving.getAnimations()[0]
   if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     check(motion, 'movement must visibly follow the projected route')
@@ -114,8 +139,12 @@ try {
     const source = doc.querySelector('[data-row="0"][data-column="0"]')
     if (source.getAttribute('aria-pressed') === 'true') source.click()
     doc.querySelector('[data-row="0"][data-column="0"]').click()
+    const unaffected = doc.querySelector('[data-row="9"][data-column="10"]')
+    const waiting = doc.querySelector('[data-row="7"][data-column="6"] .tile-unit')
     doc.querySelector(`[data-row="${row}"][data-column="${column}"]`).click()
     check(table.dataset.stage === 'aim', `type ${unitID} must prepare a real attack`)
+    check(doc.querySelector('[data-row="9"][data-column="10"]') === unaffected, 'combat stages must preserve unaffected cells')
+    check(doc.querySelector('[data-row="7"][data-column="6"] .tile-unit') === waiting, 'combat stages must preserve unaffected idle animation nodes')
     const attacker = doc.querySelector('[data-row="0"][data-column="0"] .tile-unit')
     const matrix = new win.DOMMatrix(win.getComputedStyle(attacker, '::before').transform)
     check(Math.sign(matrix.a) === facing, `type ${unitID} attack artwork must face its projected ${facing < 0 ? 'left' : 'right'} target`)
