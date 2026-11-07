@@ -7,6 +7,7 @@ Inspect the current game in Google Chrome, then implement the two changes below 
 Forest cells currently look too much like obstacles. Make it visually clear that eligible units can move onto them.
 
 - Keep the forest recognizable while making its ground, tile footprint, and available movement highlights easier to see.
+- Forest artwork must cover the entire footprint of each forest cell, including occupied, highlighted and burning cells; do not shrink it into a small patch.
 - Keep units, selection indicators, and tactical overlays readable when they overlap trees.
 - Preserve the existing movement costs, passability, cover, and combat rules. This part is a visual improvement.
 - Keep the board 2D isometric and match the existing art direction.

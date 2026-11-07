@@ -10,7 +10,7 @@ Before implementation, `pnpm test` passed 35 Node test entries, `pnpm lint` pass
 
 | Requirement | Implementation and proof |
 | --- | --- |
-| Clearly traversable forests, preserved movement rules | Existing forest art is smaller, with visible ground and reduced opacity around occupants. Engine traversal is unchanged; movement, selection and isometric browser scenarios cover existing controls. |
+| Clearly traversable forests, preserved movement rules | Existing forest art covers the whole cell, with reduced opacity around occupants. Engine traversal is unchanged; movement, selection and isometric browser scenarios cover existing controls. |
 | Exact grenade cross, no spread | Shared `resolveStrike` ignites only forest blast cells after normal damage. `src/fire.test.ts` covers empty/occupied forests, clipped corners, unchanged neighbors and forecast equality/immutability. |
 | Fire in N/N+1, grass at N+2 | `fireUntilRound` uses the existing `playerTurn` increment after a complete player/enemy round. Tests inspect real terrain conversion, deadline cleanup and repeated explosions. |
 | Immediate 1 HP and one next-round HP | Shared `damageAt` handles both ticks, death, objectives and results. Tests cover both teams, path contact, pushes, reinforcement arrival, lethal interruption and no active-burn stacking/refresh. |
@@ -34,7 +34,7 @@ No extra review round or unrelated refactoring was added. Test logs are retained
 
 - Engine suite after implementation: `pnpm test` passed **36/36 Node test entries**, including the focused fire and combat-sequence assertions.
 - `pnpm lint` and `pnpm build` passed after presentation integration.
-- Final native Chrome fire checks: **12 passed normally**, **12 passed with native reduced motion**, including both movement-snapshot regressions and no premature burn while approaching fire.
+- Initial feature validation, before the full-cell correction below: **12 passed normally**, **12 passed with native reduced motion**, including both movement-snapshot regressions and no premature burn while approaching fire.
 - Foreground flames, units and a house were visually inspected on the actual burning board in native Chrome. The fire stays at the front ground edge; unit bodies, building roof and health bars remain distinguishable.
 - Complete `/tests/browser-checks.html` runs: **14/14 scenarios passed normally**, **14/14 passed with native reduced motion**. The scenarios are unit-selection, unit-arrivals, movement-planning, isometric, unit-facing, bridge-exits, unit-sizing, map-combat, combat-preview, enemy-hover, ranged-combat, forest-fire, enemy-ai and missions.
 - `/tests/battle-feedback.html`: **10 checks passed normally**, **10 passed with native reduced motion**, including native media decoding/playback, synchronization, cancellation and unavailable-audio handling.
@@ -53,3 +53,13 @@ Movement presentation stops at the first fire contact for damage feedback before
 The regression launcher explicitly focuses nested scenarios before their keyboard checks. This affects test context only and preserves all behavior assertions.
 
 Browser validation is Google Chrome on this macOS computer. Other browsers and physical mobile devices are outside this verification scope.
+
+## Full-cell forest correction — 2026-11-07
+
+The user screenshot at `../documents/my_request/Capture d’écran 2026-11-07 à 19.52.15.png` clarified that forest artwork must fill each forest cell. The correction removes only the forest-specific 72% scale and corner offset, restoring the existing full-size terrain alignment. Opacity-based occupant readability and fire/movement rules are retained; no new artwork is needed.
+
+- Baseline: `pnpm test` passed 36/36 entries.
+- RED: native Chrome reported `forest artwork must cover the full cell width, not a reduced patch`.
+- GREEN: **13 forest/fire checks passed normally and 13 with native reduced motion**. New coverage assertions check empty, occupied and burning forests, 1200/360/320 px layouts, centering and both zoom limits.
+- Nearest existing Chrome checks: **11 isometric checks passed**, **10 movement-planning checks passed**. Visual inspection of the authored map confirms continuous full-cell forest coverage across adjacent tiles.
+- `pnpm test`, `pnpm lint`, `pnpm build` pass; the same commands verify the local squash result on main. Logs for this correction are retained in `../../documents/validation/forest-fire-coverage/`, including `main-tests.log`, `main-lint.log`, and `main-build.log`.

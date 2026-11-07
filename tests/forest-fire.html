@@ -36,6 +36,15 @@ try {
   const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (new URLSearchParams(location.search).has('reduced')) check(reduced, 'enable native Chrome reduced-motion emulation for ?reduced')
+  function checkForestCoverage() {
+    for (const tree of all('.piece-ground-3')) {
+      const forest = tree.getBoundingClientRect(), tile = tree.closest('.tile-button').getBoundingClientRect()
+      check(forest.width >= tile.width - 1.5, 'forest artwork must cover the full cell width, not a reduced patch')
+      check(Math.abs(forest.left + forest.width / 2 - tile.left - tile.width / 2) <= 1.5, 'forest artwork must remain centered on its own cell')
+    }
+  }
+  checkForestCoverage()
+  report('Empty and occupied forest cells retain full-cell forest artwork')
   const burnFrames = new Map()
   const captureBurn = () => {
     if (get('#map-table').dataset.stage !== 'burn') return
@@ -68,6 +77,7 @@ try {
   cell(4, 4).click()
   await until(ready, 'grenade explosion completed')
   check(all('.cell-fire').length === 5, 'the exact five affected forest cells must render foreground fire')
+  checkForestCoverage()
   check(blast.every(([row, column]) => cell(row, column).querySelector('.tile-content > .cell-fire')), 'each burning cell must carry fire in its projected tile content')
   check(center.health === initial.center - 3 && rifle.health === initial.rifle - 2, 'grenade center/splash damage must remain in addition to immediate 1 HP fire contact')
   check(cell(4, 4).querySelector('.unit-group .unit-burn') && cell(4, 3).querySelector('.unit-group .unit-burn'), 'both factions must show attached burn effects')
@@ -119,6 +129,7 @@ try {
     check(win.getComputedStyle(get('.game-controls')).transform === 'none', `${width}px: HUD must remain flat`)
     check(cell(4, 4).querySelector('.tile-unit') && cell(4, 4).querySelector('.tile-health--1') && cell(4, 5).querySelector('.tile-building') && cell(4, 5).querySelector('.tile-health--building'), `${width}px: burning units and buildings must retain artwork and separate health indicators`)
     check(all('.cell-fire').every((effect) => effect.getBoundingClientRect().width > 0), `${width}px: foreground fire must remain visible`)
+    checkForestCoverage()
   }
   frame.style.width = '1200px'
   await paint()
@@ -126,9 +137,11 @@ try {
   const bounds = scroll.getBoundingClientRect()
   for (let step = 0; step < 5; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
   await until(() => parseFloat(scroll.style.getPropertyValue('--tile-size')) === fitted / 2, 'minimum zoom settled')
+  checkForestCoverage()
   check(cell(4, 4).querySelector('.cell-fire').getBoundingClientRect().width > 0 && cell(4, 2).querySelector('.unit-burn').getBoundingClientRect().width > 0, 'minimum supported zoom must retain both terrain and detached unit fire')
   for (let step = 0; step < 8; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
   await until(() => parseFloat(scroll.style.getPropertyValue('--tile-size')) === fitted * 2, 'maximum zoom settled')
+  checkForestCoverage()
   check(cell(4, 4).querySelector('.tile-unit').getBoundingClientRect().width > 0 && cell(4, 5).querySelector('.tile-building').getBoundingClientRect().width > 0, 'maximum supported zoom must retain burning occupants')
   report('Desktop, narrow layouts and supported zoom extremes retain projected fire, occupant sprites and health')
 

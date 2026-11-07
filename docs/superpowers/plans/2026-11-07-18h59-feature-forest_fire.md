@@ -56,7 +56,7 @@ Baseline: `pnpm test` passed (35 Node test entries; module assertions also pass)
 
 - [x] Add and run failing sequence tests for hit/fire/death ordering, fire-only damage, and death snapshots.
 - [x] Complete and inspect the artwork chain in order; retain compact transparent SVG source artwork, reference, isometric base, and at most four coherent drawn flame poses, with a stable pivot and clear central occupant area. Document sources and rendering choices.
-- [x] Reduce forest visual coverage using existing terrain art, exposing ground and tile boundaries without changing its rules. Keep occupied forests and movement/selection overlays readable.
+- [x] Preserve full-cell forest coverage using existing terrain art, keeping tile boundaries readable without changing its rules. Keep occupied forests and movement/selection overlays readable.
 - [x] Integrate foreground cell fire and attached unit embers into the existing renderer and movement group. Synchronize actual HP feedback with staged playback, including lethal damage and final-tick cleanup. Add explicit accessible fire/burn descriptions; reduced motion shows static effects.
 - [x] Run sequence tests, `pnpm test`, `pnpm lint`, `pnpm build`; commit `feat: show readable forest fire and unit burns`.
 
@@ -83,3 +83,13 @@ pnpm test:browser
 ```
 
 Chrome fixture URLs: `/tests/forest-fire.html`, `/tests/ranged-combat.html`, `/tests/map-combat.html`, `/tests/movement-planning.html`, `/tests/unit-selection.html`, `/tests/isometric.html`, `/tests/missions.html`, `/tests/battle-feedback.html`.
+
+## Follow-up correction: full-cell forest artwork
+
+User clarification (screenshot `../documents/my_request/Capture d’écran 2026-11-07 à 19.52.15.png`): each existing forest cell must show forest across its full footprint. The reduced corner cluster is incorrect. Continue on this plan branch, integrating local `main` commit `bb5ff211d9f12939209151a4aaa7294ee79c96b6`.
+
+Scope: remove the forest-only shrink/offset override in `src/style.css`, reusing the original terrain sprite alignment. Keep opacity-based occupant readability and all terrain/fire rules. Update the saved request, current rules and validation notes; no new artwork, dependencies or gameplay.
+
+- [x] Add a focused coverage check to `tests/forest-fire.html`; observe it fail on empty/occupied forest. Repeat coverage checks for burning cells, responsive layouts and zoom extremes.
+- [x] Remove the scale/offset override, inspect actual forest coverage in Google Chrome, and verify the complete fire scenario plus nearest isometric/movement checks.
+- [x] Run `pnpm test`, `pnpm lint`, `pnpm build`; integrate latest local main, squash the correction locally and verify resulting main.

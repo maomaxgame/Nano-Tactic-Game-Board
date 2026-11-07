@@ -54,7 +54,7 @@ The flat HUD button **annuler dernier deplacement** undoes the latest currently 
 
 If a return cell is occupied, its record is skipped temporarily and the previous possible movement is undone. The skipped record keeps its original chronological priority and becomes available again if the cell is freed while the actor has not acted. Occupants are never displaced to force an undo. The button is disabled during playback, enemy turns, terminal results, or when no movement can currently be undone, including when all origins are occupied. Ending the turn clears the history.
 
-Grass uses a quiet flat surface and water uses sparse lines. Forest clusters expose the ground and tile footprint; trees become lighter around an occupant so units, paths and selections remain readable. Mountains retain their existing upright silhouettes. Movement borders are dashed, selection is solid, and announced danger cells use diagonal hatching alongside existing attack direction, damage and health cues. The board always remains isometric; HUD and menus stay screen-aligned.
+Grass uses a quiet flat surface and water uses sparse lines. Forest artwork covers the full footprint of every forest cell; trees become lighter around an occupant so units, paths and selections remain readable. Mountains retain their existing upright silhouettes. Movement borders are dashed, selection is solid, and announced danger cells use diagonal hatching alongside existing attack direction, damage and health cues. The board always remains isometric; HUD and menus stay screen-aligned.
 
 ### Forest fires and unit burns
 

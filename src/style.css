@@ -356,7 +356,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 }
 
 /* Movement previews reuse the real unit artwork without changing the board state. */
-.tile-content .piece-ground-3 { transform: translate(-14%, -20%) scale(.72); transform-origin: 50% 65%; }
 .tile:has(.tile-unit) .piece-ground-3 { opacity: .4; }
 .tile--move .piece-ground-3 { opacity: .55; }
 .tile--burning .piece-ground-3 { opacity: .45; }
