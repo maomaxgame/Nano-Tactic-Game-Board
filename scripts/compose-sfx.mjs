@@ -136,11 +136,12 @@ render('shot', .5, .19, ({ material, texture, pressure }) => {
   texture(.067, .25, .38, 750, .8, .075, -.25)
   texture(.11, .27, .24, 340, .8, .08, .25)
 })
-render('shot-impact', .31, .135, ({ material, texture, pressure }) => {
-  material(.008, .18, .85, 760, .033, -.08)
-  pressure(.009, .19, .55, 190, 105, .045)
-  texture(.008, .11, .85, 1700, .8, .026)
-  for (let i = 0; i < 4; i++) material(.06 + i * .035, .055, .12 / (1 + i), 1450 + i * 270, .012, i % 2 ? .3 : -.3)
+render('shot-impact', .31, .145, ({ material, texture, pressure }) => {
+  texture(.008, .035, 2.5, 3200, .45, .007)
+  material(.009, .09, .42, 1360, .014, -.08)
+  pressure(.009, .18, .9, 250, 85, .038)
+  texture(.012, .2, 1.9, 650, .65, .05)
+  for (let i = 0; i < 4; i++) material(.06 + i * .035, .055, .07 / (1 + i), 1450 + i * 270, .012, i % 2 ? .3 : -.3)
 })
 render('strike', .3, .12, ({ material, texture, pressure }) => {
   texture(.008, .16, 1.1, 850, .65, .16, -.15, true)
@@ -154,6 +155,24 @@ render('strike-impact', .33, .2, ({ material, texture, pressure }) => {
   material(.012, .15, .3, 570, .027, -.1)
   texture(.008, .13, .9, 1150, .7, .028)
   texture(.026, .22, 1.4, 480, .8, .07, .1)
+})
+render('slash', .3, .13, ({ material, texture, pressure }) => {
+  texture(.008, .21, 1.8, 1100, .45, .22, -.15, true)
+  texture(.028, .17, 2.4, 3500, .5, .18, .15, true)
+  texture(.035, .19, .7, 320, .65, .15, 0, true)
+  pressure(.07, .18, .28, 200, 75, .04)
+  material(.082, .1, .18, 1850, .017)
+})
+render('slash-impact', .33, .14, ({ material, texture, pressure }) => {
+  pressure(.008, .18, .64, 170, 62, .045)
+  texture(.008, .12, 1.8, 900, .45, .035)
+  texture(.018, .22, 1.7, 1700, .6, .065, .1)
+  for (let i = 0; i < 7; i++) {
+    const time = .025 + i * .026
+    const pan = random() * .8 - .4
+    pressure(time, .065, .22 / (1 + i * .2), 650 + random() * 650, 160 + random() * 180, .012, pan)
+    material(time + .004, .055, .14, 500 + random() * 750, .009, pan)
+  }
 })
 render('grenade-launch', .36, .17, ({ material, texture, pressure }) => {
   material(.008, .1, .5, 1130, .014, -.15)

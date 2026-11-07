@@ -1,0 +1,104 @@
+Cutter / Rifle combat SFX verification — 2026-11-07, Europe/Paris
+Plan: docs/superpowers/plans/2026-11-07-23h42-fix-combat_sfx.md
+Base: ab56e0c9efc23d666d95de57dea5d2ca2c45c5bb
+
+Scope
+- Cutter now uses slash at travel and slash-impact at a real hit.
+- Rifle keeps shot; only shot-impact was redesigned.
+- Pusher retains strike / strike-impact. Reinforcement damage retains
+  strike-impact for all four unit roles. Other gameplay and audio are unchanged.
+- Cutter durations remain 0.30 / 0.33 s; Rifle impact remains 0.31 s.
+
+Baseline and automated checks
+- pnpm test: 38 passed, 0 failed, 1 optional signal-test skip.
+- pnpm lint: exit 0.
+- pnpm build: exit 0.
+- pnpm test:sfx:signal: original 15/15 passed, 210 four-cue combinations.
+- Chrome original audio palette: PASS all 12 cues, repeat, overlap,
+  mix headroom and cancellation; original overlap peak 0.6269570589065552.
+- RED: focused combat test failed because Cutter still used strike;
+  SFX test failed because only twelve clips were registered;
+  portable asset test failed with ENOENT for slash.mp3.
+- GREEN: focused combat/SFX/portable asset checks pass, with all existing
+  miss, drowning, contact, cancellation, mute and error assertions retained.
+- Updated pnpm test: 38 passed, 0 failed, 1 optional signal-test skip.
+- Updated pnpm lint and pnpm build: exit 0.
+- Updated explicit signal suite: 17/17 passed; all fourteen decoded clips.
+- Mix sweep: 495 combinations of four distinct gameplay cues, at five music
+  offsets including wrap; sample peak 0.9730778932571411 (< 0.98).
+  The original ten gameplay cues remain included in the expanded sweep.
+
+Decoded measurements (44.1 kHz stereo, before runtime 0.5 gain)
+cue           duration    bytes   sample peak   RMS       LUFS-I  true peak
+shot-impact   0.31 s      5895    0.537118      0.092999  -18.7   -5.4 dBFS
+slash         0.30 s      5895    0.402996      0.091040  -17.4   -7.9 dBFS
+slash-impact  0.33 s      6313    0.516417      0.096617  -19.6   -5.7 dBFS
+Loudness/true peak: ffmpeg -hide_banner -i src/assets/sfx/<cue>.mp3
+  -af apad=whole_dur=3,ebur128=peak=true -f null -
+
+Asset preservation and reproducibility
+- Compared all twelve pre-change MP3 byte streams to Base using git show.
+- Exactly one existing MP3 differs: shot-impact.mp3.
+- Eleven existing MP3s are unchanged: back, confirm, defeat, drown,
+  grenade-impact, grenade-launch, move, shot, strike-impact, strike, victory.
+- Added only slash.mp3 and slash-impact.mp3.
+- Repeated node scripts/compose-sfx.mjs: all fourteen SHA-256 values identical.
+- Final SHA-256 values:
+  shot.mp3         ecbef40600f620f116f94a6cb2970f3f7f5df9877be6204972ef4469980ac517
+  strike.mp3       8715b4f1896fe6ecb219b44b72254aab746e0bab3d3bb1cbf2982e48beb6629b
+  strike-impact.mp3 9eb2f210805084d129eb2efa0cc55fca683c290a0f949379890b03c2606d075f
+  shot-impact.mp3  ea89433da578765a0797a96faf5893919974b9522287acd73be65fe7e2bcf63f
+  slash.mp3        8df6ec843bb4b0b82f3d2c7fc222f8e90565d9ab0f9a94a2d7089fda76e12342
+  slash-impact.mp3 47d216a42a41d1258317b7c6934707abc1c7841aeaf441baf3347e26007e7e36
+
+Google Chrome native browser verification
+Server: pnpm test:browser, http://127.0.0.1:5174
+Sandbox initially denied listen with EPERM; authorized local-server retry ran.
+Each page's actual Run button was clicked; final reported results were read.
+
+/tests/audio-palette.html
+  PASS: all 14 cues, repeat, overlap, mix headroom and cancellation.
+  All fourteen native MP3s decoded and played to completion.
+  Original overlap (grenade-impact, shot, strike-impact, move): peak 0.6269570589065552.
+  New overlap (slash, slash-impact, shot-impact, shot): peak 0.7101002931594849.
+  Live volume, effects mute/cancellation and independent music all passed.
+
+/tests/battle-feedback.html
+  PASS — 10 battle feedback checks.
+  Rifle shot at travel, bullet impact at hit; silent previews and busy-input protection.
+  Cutter slash at travel, wet impact at hit before push, for both teams.
+  Pusher retains original contact/launch cues, including harmless building contact.
+  All eight original direct-action cues plus both Cutter cues play through UI flows.
+  Restart cancels stale feedback; outcome timing, defeat/victory, keyboard focus,
+  360px result layout, generated scenarios and unavailable-audio recovery pass.
+
+/tests/audio-options.html
+  All 5 audio options checks passed.
+  Global 0–100%, accessible percentage, both backends, independent toggles,
+  active-clip volume, restart persistence and 360px x 240px controls passed.
+
+/tests/music-integration.html
+  All 9 music integration checks passed.
+  Activation, caching, independent SFX, source overlap, visibility, restart,
+  victory/defeat, muted outcome/re-enable and unavailable-Web-Audio cases passed.
+
+/tests/ranged-combat.html?audio
+  8 ranged combat checks passed.
+  Rifle interception/damage/feedback, Grenade blast and native audio,
+  enemy flight, restart cancellation, minimum zoom and readable labels passed.
+  Screenshot inspected: board remains isometric, with flat HUD and existing overlays.
+
+Limits
+- Subjective listening is unavailable through the current tools. Native playback
+  was exercised, but perceived realism, wetness and satisfaction were not judged.
+- Signal mix checks cover the stated distinct-cue combinations and five offsets,
+  not every possible relative start offset. No stronger clipping claim is made.
+- No visual, gameplay, music, dependency or playback-engine changes were needed.
+
+Review and integration
+- Independent read-only whole-branch review of ab56e0c..77fbf38: ready to merge;
+  no Critical, Important or Minor findings. Listening and arbitrary relative
+  mix offsets were explicitly left unjudged, with the limits above retained.
+- Integrated latest local main on the plan branch: Already up to date.
+- Final squash identity and post-merge checks are reported with the delivered
+  local main commit; no remote publication or branch deletion is authorized.

@@ -33,12 +33,16 @@ function resolved(game: Game, team: 0 | 1): AttackForecast {
 assert(typeof api.strikeSequence === 'function', 'strikeSequence must expose ordered presentation stages')
 assert(typeof api.strikeFeedback === 'function', 'strikeFeedback must classify actual combat cues and impacts')
 const hit = resolved(field(), 0).effects.filter(({ cause }) => cause === 'hit')
-for (const unitID of [0, 1, 2, 3]) {
-  const melee = unitID === 0 || unitID === 3
+for (const [unitID, launchCue, impactCue, impactKind] of [
+  [0, 'slash', 'slash-impact', 'melee'],
+  [1, 'shot', 'shot-impact', 'projectile'],
+  [2, 'grenade-launch', 'grenade-impact', 'grenade'],
+  [3, 'strike', 'strike-impact', 'melee'],
+] as const) {
   assert(api.strikeFeedback(unitID, { kind: 'aim', effects: [] }).cue === null, 'aim must not fire the weapon early')
-  assert(api.strikeFeedback(unitID, { kind: 'travel', effects: [] }).cue === (unitID === 2 ? 'grenade-launch' : melee ? 'strike' : 'shot'), 'weapon type determines launch sound even for adjacent ranged shots')
+  assert(api.strikeFeedback(unitID, { kind: 'travel', effects: [] }).cue === launchCue, `${unitID}: weapon type determines launch sound even for adjacent ranged shots`)
   const feedback = api.strikeFeedback(unitID, { kind: 'hit', effects: hit })
-  assert(feedback.cue === (unitID === 2 ? 'grenade-impact' : melee ? 'strike-impact' : 'shot-impact') && feedback.impact === (unitID === 2 ? 'grenade' : melee ? 'melee' : 'projectile'), 'actual contact must synchronize matching sound and visual impact')
+  assert(feedback.cue === impactCue && feedback.impact === impactKind, `${unitID}: actual contact must synchronize matching sound and visual impact`)
   const miss = api.strikeFeedback(unitID, { kind: 'hit', effects: [] })
   assert(unitID === 2 ? miss.cue === 'grenade-impact' && miss.impact === 'grenade' : miss.cue === null && miss.impact === null, 'grenades explode even on empty cells; other missed attacks have no impact')
   assert(api.strikeFeedback(unitID, { kind: 'death', effects: hit.map((effect) => ({ ...effect, defeated: true })) }).cue === null, 'ordinary destruction must not sound like drowning')
@@ -224,8 +228,10 @@ for (const defeated of [false, true]) {
   const outcome = { effects, damage: 2, remainingHealth: defeated ? 0 : 10, defeated, push: null }
   const stages = animation.strikeSequence(outcome)
   assert(stages.map(({ kind }) => kind).join(',') === (defeated ? 'hit,death' : 'hit'), 'spawn blocking must show actual damage and optional death without an invented attack/travel')
-  const feedback = animation.strikeFeedback(2, stages[0])
-  assert(feedback.cue === 'strike-impact' && feedback.impact === 'melee', 'blocking damage needs a clear impact even on a ranged blocker')
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const feedback = animation.strikeFeedback(unitID, stages[0])
+    assert(feedback.cue === 'strike-impact' && feedback.impact === 'melee', 'blocking damage must retain its original impact regardless of the blocker weapon')
+  }
 }
 console.log('✓ spawn-block damage uses hit feedback, then destruction when lethal')
 

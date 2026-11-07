@@ -54,6 +54,8 @@ export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: Sound
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'reinforcement')) return { cue: 'strike-impact', impact: 'melee' }
   if (unitID === 2 && stage.kind === 'travel') return { cue: 'grenade-launch', impact: null }
   if (unitID === 2 && stage.kind === 'hit') return { cue: 'grenade-impact', impact: 'grenade' }
+  if (unitID === 0 && stage.kind === 'travel') return { cue: 'slash', impact: null }
+  if (unitID === 0 && stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'hit')) return { cue: 'slash-impact', impact: 'melee' }
   const melee = unitID === 0 || unitID === 3
   if (stage.kind === 'travel') return { cue: melee ? 'strike' : 'shot', impact: null }
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'hit') || stage.kind === 'contact') {

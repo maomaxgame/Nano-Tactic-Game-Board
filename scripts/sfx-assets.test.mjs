@@ -10,11 +10,12 @@ const durations = {
   'shot-impact': [.24, .4], 'strike-impact': [.24, .4], confirm: [.08, .17],
   back: [.08, .17], 'grenade-launch': [.25, .5], 'grenade-impact': [.85, 1.3],
   victory: [1.3, 1.9], defeat: [1.3, 1.9],
+  slash: [.2, .4], 'slash-impact': [.24, .4],
 }
 const files = Object.fromEntries(Object.keys(durations).map((cue) => [cue,
   fileURLToPath(new URL(`../src/assets/sfx/${cue}.mp3`, import.meta.url))]))
 
-test('all twelve cue paths contain distinct, bounded MP3 assets', () => {
+test('all fourteen cue paths contain distinct, bounded MP3 assets', () => {
   const hashes = new Set()
   for (const [cue, path] of Object.entries(files)) {
     const bytes = readFileSync(path)
@@ -27,7 +28,7 @@ test('all twelve cue paths contain distinct, bounded MP3 assets', () => {
     assert.equal((bytes[id3Size + 2] >> 2) & 3, 0, `${cue}: expected 44.1 kHz`)
     hashes.add(createHash('sha256').update(bytes).digest('hex'))
   }
-  assert.equal(hashes.size, 12, 'different actions must not share the same sound file')
+  assert.equal(hashes.size, 14, 'different actions must not share the same sound file')
 })
 
 const signal = process.env.SFX_SIGNAL_TEST === '1'
@@ -70,7 +71,7 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
       console.log(JSON.stringify({ cue, seconds, peak, rms, bytes: readFileSync(path).length }))
     })
   }
-  const combat = ['shot', 'strike-impact', 'grenade-impact'].map((cue) => levels[cue])
+  const combat = ['shot', 'strike-impact', 'grenade-impact', 'slash', 'slash-impact', 'shot-impact'].map((cue) => levels[cue])
   for (const cue of ['confirm', 'back']) {
     assert.ok(levels[cue] < Math.min(...combat) * .7, `${cue}: UI must remain quieter than combat`)
   }
@@ -79,12 +80,14 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
     const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', musicFile, '-ac', '2', '-ar', '44100', '-f', 'f32le', '-'], { maxBuffer: 32 * 1024 * 1024 })
     assert.equal(decoded.status, 0, decoded.error?.message ?? decoded.stderr.toString())
     const music = new Float32Array(decoded.stdout.buffer, decoded.stdout.byteOffset, decoded.stdout.byteLength / 4)
-    // Outcomes clear combat; preserve the 210 combinations of the original ten action cues.
+    // Outcomes clear combat; include the original ten action cues and both Cutter cues.
     const combatCues = Object.keys(durations).filter((cue) => cue !== 'victory' && cue !== 'defeat')
-    assert.equal(combatCues.length, 10)
+    assert.equal(combatCues.length, 12)
     let worstPeak = 0
-    for (let a = 0; a < 7; a++) for (let b = a + 1; b < 8; b++) {
-      for (let c = b + 1; c < 9; c++) for (let d = c + 1; d < 10; d++) {
+    let simultaneousCueCombinations = 0
+    for (let a = 0; a < combatCues.length - 3; a++) for (let b = a + 1; b < combatCues.length - 2; b++) {
+      for (let c = b + 1; c < combatCues.length - 1; c++) for (let d = c + 1; d < combatCues.length; d++) {
+        simultaneousCueCombinations++
         const clips = [a, b, c, d].map((index) => decodedCues.get(combatCues[index]))
         const length = Math.max(...clips.map((clip) => clip.length))
         for (const seconds of [0, 16, 32, 48, music.length / 2 / 44100 - .2]) {
@@ -99,7 +102,7 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
       }
     }
     assert.ok(worstPeak < .98, `four-cue/music mix clips or lacks headroom: ${worstPeak}`)
-    console.log(JSON.stringify({ registeredCues: decodedCues.size, combatCues: combatCues.length, simultaneousCueCombinations: 210, musicOffsets: 5, worstPeak }))
+    console.log(JSON.stringify({ registeredCues: decodedCues.size, combatCues: combatCues.length, simultaneousCueCombinations, musicOffsets: 5, worstPeak }))
   })
 
 })

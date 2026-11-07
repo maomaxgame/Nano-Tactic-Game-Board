@@ -20,7 +20,7 @@
 <fieldset id="manual"><legend>Individual sound effects</legend></fieldset>
 <script type="module">
   import { SoundEffects } from '/src/sfx.ts'
-  const cues = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'victory', 'defeat']
+  const cues = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'slash', 'slash-impact', 'victory', 'defeat']
   const clips = new Map()
   const sounds = new SoundEffects((path) => {
     const clip = new Audio(path)
@@ -64,7 +64,7 @@
       await context.resume()
       sounds.setEnabled(true)
       sounds.unlock()
-      await until(() => clips.size === 12 && [...clips.values()].every((clip) => clip.readyState >= 2 && !clip.muted), 'native clips failed to load or prime')
+      await until(() => clips.size === 14 && [...clips.values()].every((clip) => clip.readyState >= 2 && !clip.muted), 'native clips failed to load or prime')
       const buffers = new Map()
       for (const cue of cues) {
         const response = await fetch(clips.get(cue).src)
@@ -85,18 +85,6 @@
       const response = await fetch('/src/assets/music/battle-bgm.mp3')
       check(response.ok, 'music failed to load')
       const music = await context.decodeAudioData(await response.arrayBuffer())
-      const offline = new OfflineAudioContext(2, 3 * 44100, 44100)
-      for (const [index, buffer] of [music, ...['grenade-impact', 'shot', 'strike-impact', 'move'].map((cue) => buffers.get(cue))].entries()) {
-        const node = offline.createBufferSource(), gain = offline.createGain()
-        node.buffer = buffer
-        gain.gain.value = .5
-        node.connect(gain).connect(offline.destination)
-        node.start(0, index === 0 ? 32 : 0)
-      }
-      const mix = await offline.startRendering()
-      let peak = 0
-      for (let channel = 0; channel < 2; channel++) for (const sample of mix.getChannelData(channel)) peak = Math.max(peak, Math.abs(sample))
-      check(peak < .98, `four-cue/music mix clips: ${peak}`)
       source = context.createBufferSource()
       const gain = context.createGain()
       gain.gain.value = .5
@@ -104,18 +92,35 @@
       source.loop = true
       source.connect(gain).connect(context.destination)
       source.start(0, 32)
-      sounds.clear()
-      for (const cue of ['grenade-impact', 'shot', 'strike-impact', 'move']) sounds.play(cue)
-      await until(() => ['grenade-impact', 'shot', 'strike-impact', 'move'].every((cue) => !clips.get(cue).paused), 'four simultaneous native cues failed')
-      check(context.state === 'running', 'music context interrupted')
-      log('PASS overlapping music and four native cues', { offlineMixPeak: peak })
+      for (const overlap of [
+        ['grenade-impact', 'shot', 'strike-impact', 'move'],
+        ['slash', 'slash-impact', 'shot-impact', 'shot'],
+      ]) {
+        const offline = new OfflineAudioContext(2, 3 * 44100, 44100)
+        for (const [index, buffer] of [music, ...overlap.map((cue) => buffers.get(cue))].entries()) {
+          const node = offline.createBufferSource(), gain = offline.createGain()
+          node.buffer = buffer
+          gain.gain.value = .5
+          node.connect(gain).connect(offline.destination)
+          node.start(0, index === 0 ? 32 : 0)
+        }
+        const mix = await offline.startRendering()
+        let peak = 0
+        for (let channel = 0; channel < 2; channel++) for (const sample of mix.getChannelData(channel)) peak = Math.max(peak, Math.abs(sample))
+        check(peak < .98, `four-cue/music mix clips: ${peak}`)
+        sounds.clear()
+        for (const cue of overlap) sounds.play(cue)
+        await until(() => overlap.every((cue) => !clips.get(cue).paused), 'four simultaneous native cues failed')
+        check(context.state === 'running', 'music context interrupted')
+        log('PASS overlapping music and four native cues', { cues: overlap, offlineMixPeak: peak })
+      }
       sounds.setVolume(.25)
       check([...clips.values()].every((clip) => clip.volume === .125), 'live volume did not reach all effects')
       sounds.setEnabled(false)
       check([...clips.values()].every((clip) => clip.paused), 'mute did not cancel all voices')
       check(context.state === 'running', 'SFX mute stopped music')
       log('PASS cancellation and independent volume', 'all native voices stop while music remains active')
-      status.textContent = 'PASS: all 12 cues, repeat, overlap, mix headroom and cancellation.'
+      status.textContent = 'PASS: all 14 cues, repeat, overlap, mix headroom and cancellation.'
     } catch (error) {
       status.textContent = `FAIL: ${error.message}`
       console.error(error)

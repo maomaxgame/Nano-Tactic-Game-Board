@@ -60,7 +60,7 @@
       c.get('#music-toggle').click()
       await until(() => active(c.music).length === 0 && c.music.contexts[0].state === 'suspended', 'music disabled')
       check(c.get('#music-toggle').getAttribute('aria-pressed') === 'false' && c.get('#music-toggle').textContent.includes('désactivée'), 'toggle must expose disabled state')
-      await until(() => c.win.fixtureAudioElements.length === 12 && c.win.fixtureAudioElements.every((clip) => !clip.muted && clip.volume > 0), 'independent effects remain enabled')
+      await until(() => c.win.fixtureAudioElements.length === 14 && c.win.fixtureAudioElements.every((clip) => !clip.muted && clip.volume > 0), 'independent effects remain enabled')
       report('Music toggle is accessible and stops its source without muting sound effects')
 
       c.get('#music-toggle').click()
