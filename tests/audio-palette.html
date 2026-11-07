@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactical audio palette checks</title>
+<style>
+  body { max-width: 64rem; margin: 2rem auto; padding: 0 1rem; font: 16px/1.5 system-ui; }
+  button { margin: .25rem; padding: .6rem; font: inherit; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  audio { display: block; width: min(100%, 30rem); }
+</style>
+<h1>Tactical audio palette</h1>
+<p>Actual MP3 assets and the game's SoundEffects controller. Checks prove decoding and playback, not perceived sound quality.</p>
+<button id="run">Run actual audio checks</button>
+<p id="status" role="status">Ready.</p>
+<pre id="results" aria-label="Verification results"></pre>
+<h2>Listening review</h2>
+<p>Play individual cues, repeat them, or combine them with music. Compare the music's quieter opening, fuller middle and rebuilding final phrase. Listen across a loop wrap.</p>
+<audio controls loop preload="metadata" src="/src/assets/music/battle-bgm.mp3"></audio>
+<fieldset id="manual"><legend>Individual sound effects</legend></fieldset>
+<script type="module">
+  import { SoundEffects } from '/src/sfx.ts'
+  const cues = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact']
+  const clips = new Map()
+  const sounds = new SoundEffects((path) => {
+    const clip = new Audio(path)
+    clips.set(new URL(path).pathname.split('/').pop().replace('.mp3', ''), clip)
+    return clip
+  })
+  const status = document.querySelector('#status'), results = document.querySelector('#results'), run = document.querySelector('#run'), manual = document.querySelector('#manual')
+  const check = (condition, message) => { if (!condition) throw new Error(message) }
+  const log = (label, value) => {
+    const row = document.createElement('div')
+    row.textContent = `${label}: ${JSON.stringify(value)}`
+    results.append(row)
+  }
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  async function until(predicate, message) {
+    const deadline = performance.now() + 10000
+    while (!predicate()) { check(performance.now() < deadline, message); await wait(20) }
+  }
+  async function playThrough(cue) {
+    const clip = clips.get(cue)
+    sounds.play(cue)
+    await until(() => !clip.paused && clip.currentTime > 0, `${cue} did not start`)
+    await until(() => clip.ended, `${cue} did not end`)
+    check(!clip.error, `${cue} media error`)
+  }
+  for (const cue of cues) {
+    const button = document.createElement('button')
+    button.textContent = cue
+    button.onclick = () => { sounds.setEnabled(true); sounds.unlock(); sounds.play(cue) }
+    manual.append(button)
+  }
+  run.onclick = async () => {
+    run.disabled = true
+    manual.disabled = true
+    document.querySelector('audio').pause()
+    results.textContent = ''
+    status.textContent = 'Running actual-asset checks…'
+    const context = new AudioContext({ sampleRate: 44100 })
+    let source
+    try {
+      await context.resume()
+      sounds.setEnabled(true)
+      sounds.unlock()
+      await until(() => clips.size === 10 && [...clips.values()].every((clip) => clip.readyState >= 2 && !clip.muted), 'native clips failed to load or prime')
+      const buffers = new Map()
+      for (const cue of cues) {
+        const response = await fetch(clips.get(cue).src)
+        check(response.ok, `${cue} HTTP ${response.status}`)
+        const buffer = await context.decodeAudioData(await response.arrayBuffer())
+        check(buffer.duration > 0.08 && buffer.duration < 2, `${cue} invalid duration`)
+        buffers.set(cue, buffer)
+        await playThrough(cue)
+        log('PASS native cue', { cue, seconds: buffer.duration, channels: buffer.numberOfChannels })
+      }
+      sounds.play('shot')
+      await until(() => clips.get('shot').currentTime > .09, 'first shot failed')
+      sounds.play('shot')
+      check(clips.get('shot').currentTime < .03, 'repeated shot did not rewind')
+      await until(() => clips.get('shot').currentTime > .05, 'repeated shot did not restart')
+      log('PASS repeated shot', 'same native clip restarts without an overlapping stale voice')
+
+      const response = await fetch('/src/assets/music/battle-bgm.mp3')
+      check(response.ok, 'music failed to load')
+      const music = await context.decodeAudioData(await response.arrayBuffer())
+      const offline = new OfflineAudioContext(2, 3 * 44100, 44100)
+      for (const [index, buffer] of [music, ...['grenade-impact', 'shot', 'strike-impact', 'move'].map((cue) => buffers.get(cue))].entries()) {
+        const node = offline.createBufferSource(), gain = offline.createGain()
+        node.buffer = buffer
+        gain.gain.value = .5
+        node.connect(gain).connect(offline.destination)
+        node.start(0, index === 0 ? 32 : 0)
+      }
+      const mix = await offline.startRendering()
+      let peak = 0
+      for (let channel = 0; channel < 2; channel++) for (const sample of mix.getChannelData(channel)) peak = Math.max(peak, Math.abs(sample))
+      check(peak < .98, `four-cue/music mix clips: ${peak}`)
+      source = context.createBufferSource()
+      const gain = context.createGain()
+      gain.gain.value = .5
+      source.buffer = music
+      source.loop = true
+      source.connect(gain).connect(context.destination)
+      source.start(0, 32)
+      sounds.clear()
+      for (const cue of ['grenade-impact', 'shot', 'strike-impact', 'move']) sounds.play(cue)
+      await until(() => ['grenade-impact', 'shot', 'strike-impact', 'move'].every((cue) => !clips.get(cue).paused), 'four simultaneous native cues failed')
+      check(context.state === 'running', 'music context interrupted')
+      log('PASS overlapping music and four native cues', { offlineMixPeak: peak })
+      sounds.setVolume(.25)
+      check([...clips.values()].every((clip) => clip.volume === .125), 'live volume did not reach all effects')
+      sounds.setEnabled(false)
+      check([...clips.values()].every((clip) => clip.paused), 'mute did not cancel all voices')
+      check(context.state === 'running', 'SFX mute stopped music')
+      log('PASS cancellation and independent volume', 'all native voices stop while music remains active')
+      status.textContent = 'PASS: all 10 cues, repeat, overlap, mix headroom and cancellation.'
+    } catch (error) {
+      status.textContent = `FAIL: ${error.message}`
+      console.error(error)
+    } finally {
+      sounds.clear()
+      sounds.setVolume(1)
+      source?.stop()
+      await context.close()
+      run.disabled = false
+      manual.disabled = false
+    }
+  }
+</script>
+</html>

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Original score: Signal Under Fire. All sounds are synthesized; no reference audio is read.
+// Original score: Iron Resolve. All sounds are synthesized; no reference audio is read.
 const sampleRate = 44100
 const bpm = 90
 const beatSeconds = 60 / bpm
@@ -49,55 +49,53 @@ function pad(beat, notes, gain) {
   for (const [index, midi] of notes.entries()) {
     const hz = frequency(midi)
     const phase = index * 0.193
-    add(beat, hold + 4.8, gain, -0.8 + index * 1.6 / (notes.length - 1), (time) => {
-      const drift = 0.0014 * sine(time * 0.18 + phase)
-      const a = hz * time + phase + drift
-      const b = hz * 1.0027 * time + phase
-      const tone = (sine(a) + sine(b)) * 0.36
-        + (sine(a * 2) + sine(b * 2)) * 0.095
-        + sine(a * 3) * 0.055 + sine(a * 4) * 0.021
-      return tone * envelope(time, hold - 0.15, 0.45, 0.75)
-        * (0.91 + 0.09 * sine(time * 0.31 + phase))
-    }, 0.85)
+    add(beat, hold + 3.5, gain, -0.75 + index * 1.5 / (notes.length - 1), (time) => {
+      const a = hz * time + phase + 0.0015 * sine(time * 0.22)
+      const b = hz * 1.0021 * time + phase
+      return (sine(a) + sine(b) + 0.35 * sine(a * 2) + 0.17 * sine(a * 3))
+        * 0.4 * envelope(time, hold - 0.3, 0.35, 0.58)
+    }, 0.75)
   }
 }
 
 function bass(beat, midi, length, gain) {
   const hz = frequency(midi)
   const hold = length * beatSeconds
-  add(beat, hold + 0.5, gain, 0, (time) => {
+  add(beat, hold + 0.3, gain, 0, (time) => {
     const phase = hz * time
-    const brightness = Math.exp(-time * 7)
-    const tone = sine(phase) * 0.72 + sine(phase * 2) * 0.19
-      + sine(phase * 3) * (0.055 + brightness * 0.1)
-      + sine(phase * 4) * brightness * 0.06
-    return Math.tanh(tone * 1.5) * envelope(time, hold, 0.006, 0.07)
-      * (0.72 + 0.28 * Math.exp(-time * 8))
-  }, 0.08)
+    const edge = Math.exp(-time * 11)
+    const tone = sine(phase) * 0.6 + sine(phase * 2) * 0.4
+      + sine(phase * 3) * (0.18 + edge * 0.25)
+      + sine(phase * 4) * 0.14 + sine(phase * 5) * edge * 0.12
+    return Math.tanh(tone * 1.7) * envelope(time, hold, 0.004, 0.055)
+  }, 0.06)
 }
 
-function pluck(beat, midi, gain, pan) {
+function strings(beat, midi, gain, pan, length = 0.18) {
   const hz = frequency(midi)
-  add(beat, 2.4, gain, pan, (time) => {
+  add(beat, length + 0.35, gain, pan, (time) => {
     const phase = hz * time
-    const tone = sine(phase + 0.17 * sine(phase * 2) * Math.exp(-time * 9))
-      + 0.21 * sine(phase * 2) * Math.exp(-time * 6)
-      + 0.07 * sine(phase * 3.002) * Math.exp(-time * 12)
-    return tone * (1 - Math.exp(-time * 500)) * Math.exp(-time * 4.5)
-  }, 0.65)
+    let tone = 0
+    for (let harmonic = 1; harmonic <= 7; harmonic++) {
+      tone += (sine(phase * harmonic) + 0.45 * sine(phase * harmonic * 1.003))
+        / harmonic ** 0.85
+    }
+    return tone * 0.38 * envelope(time, length, 0.009, 0.052)
+      * (0.7 + 0.3 * Math.exp(-time * 17))
+  }, 0.22)
 }
 
-function lead(beat, midi, length, gain, pan = -0.08) {
+function lead(beat, midi, length, gain, pan = -0.1) {
   const hz = frequency(midi)
   const hold = length * beatSeconds
-  add(beat, hold + 2.4, gain, pan, (time) => {
-    const phase = hz * time + 0.0025 * sine(time * 4.3) * Math.min(1, time * 2)
-    const tone = sine(phase + 0.15 * sine(phase * 2)) * 0.64
-      + sine(phase * 1.0014) * 0.19 + sine(phase * 2) * 0.10
-      + sine(phase * 3) * 0.028
-    return tone * envelope(time, hold, 0.035, 0.36)
-      * (0.82 + 0.18 * Math.exp(-time * 3))
-  }, 0.78)
+  add(beat, hold + 1.8, gain, pan, (time) => {
+    const phase = hz * time + 0.003 * sine(time * 4.8) * Math.min(1, time * 2)
+    const opening = 0.35 + 0.65 * (1 - Math.exp(-time * 12))
+    const tone = sine(phase) + 0.55 * sine(phase * 2) * opening
+      + 0.33 * sine(phase * 3) * opening + 0.18 * sine(phase * 4)
+      + 0.13 * sine(phase * 5) + 0.32 * sine(phase * 1.0023)
+    return Math.tanh(tone * 0.9) * envelope(time, hold, 0.045, 0.2)
+  }, 0.46)
 }
 
 function kick(beat, gain = 0.36) {
@@ -142,57 +140,72 @@ function tom(beat, midi, gain, pan) {
 }
 
 const chords = [
-  [50, 57, 60, 64, 65], // Dm(add9)
-  [46, 53, 57, 62, 65], // Bbmaj7
-  [43, 50, 53, 57, 62], // Gm9
-  [45, 52, 55, 62, 64], // A suspended, resolving at the loop
+  [60, 67, 72, 75, 77], // Cm(add11)
+  [56, 63, 67, 72, 75], // Abmaj7
+  [53, 60, 65, 68, 72], // Fm
+  [55, 62, 65, 68, 71], // G7(b9), resolving at the loop
 ]
-const roots = [38, 38, 34, 34, 31, 31, 33, 33]
-const arpNotes = [[62, 69, 64, 65], [62, 65, 69, 72], [62, 65, 69, 70], [64, 67, 69, 74]]
+const roots = [36, 36, 32, 32, 29, 29, 31, 31]
+const motor = [0, 12, 7, 12, 0, 12, 7, 15, 0, 12, 7, 12, 0, 12, 7, 10]
 for (let bar = 0; bar < bars; bar++) {
   const beat = bar * 4
   const section = Math.floor(bar / 8)
   const position = bar % 8
-  const intensity = section === 1 ? 1.08 : section === 2 ? 0.95 : 1
-  if (bar % 2 === 0) pad(beat, chords[Math.floor(position / 2)], 0.054 * intensity)
+  const intensity = [0.70, 1.1, 0.88][section]
+  if (bar % 2 === 0) pad(beat, chords[Math.floor(position / 2)], 0.04 * intensity)
 
-  const bassPattern = [[0, 0, 0.57], [0.75, 0, 0.29], [1.5, 12, 0.29], [2, 0, 0.57], [2.75, 7, 0.29], [3.5, 0, 0.28]]
-  for (const [offset, interval, length] of bassPattern) {
-    bass(beat + offset, roots[position] + interval, length, (interval === 12 ? 0.115 : 0.185) * intensity)
+  for (const offset of [0, 0.75, 1.5, 2, 2.75, 3.5]) {
+    bass(beat + offset, roots[position], offset % 1 === 0 ? 0.46 : 0.2, 0.105 * intensity)
   }
-  kick(beat, 0.33 * intensity)
-  kick(beat + (position % 2 ? 2.5 : 2), 0.27 * intensity)
-  if (position === 3 || position === 7) kick(beat + 3.5, 0.18)
-  snare(beat + 1, 0.12 * intensity)
-  snare(beat + 3, 0.128 * intensity)
-  snare(beat + 2.75, 0.025, -0.17)
-  if (section !== 0 || position > 3) snare(beat + 0.875, 0.022, -0.12)
+  // Repeated low strings provide forward motion while leaving the upper register for action cues.
+  for (let step = 0; step < 16; step++) {
+    if (section === 2 && position < 4 && step % 2) continue
+    const accent = step % 4 === 0 ? 1 : step % 2 === 0 ? 0.7 : 0.45
+    const interval = position >= 6 && motor[step] === 15 ? 16 : motor[step]
+    strings(beat + step / 4, roots[position] + 12 + interval,
+      0.125 * intensity * accent, step % 2 ? 0.48 : -0.48)
+    if (section !== 2 || position >= 4) strings(beat + step / 4, roots[position] + 24 + interval,
+      0.028 * intensity * accent, step % 2 ? -0.65 : 0.65)
+  }
+
+  kick(beat, 0.26 * intensity)
+  kick(beat + 1.5, 0.18 * intensity)
+  kick(beat + 2, 0.22 * intensity)
+  kick(beat + 3.5, 0.16 * intensity)
+  snare(beat + 1, 0.19 * intensity)
+  snare(beat + 3, 0.21 * intensity)
+  snare(beat + 2.75, 0.04 * intensity, -0.24)
   for (let eighth = 0; eighth < 8; eighth++) {
-    hat(beat + eighth * 0.5 + (eighth % 2 ? 0.016 : 0), eighth % 2 ? 0.021 : 0.031, eighth === 7 && position % 2 === 1)
+    hat(beat + eighth / 2, (eighth % 2 ? 0.023 : 0.037) * intensity,
+      eighth === 7 && position % 2 === 1)
   }
-  if (position % 2 === 0) tom(beat + 2.5, 43, 0.066, -0.46)
-  if (position === 7) {
-    for (const [offset, velocity] of [[2.5, 0.035], [2.75, 0.05], [3.5, 0.035], [3.75, 0.065]]) {
-      snare(beat + offset, velocity, -0.2)
+  tom(beat, 41, 0.12 * intensity, -0.32)
+  tom(beat + 2.5, 48, 0.12 * intensity, 0.36)
+  if (position === 3 || position === 7) {
+    for (const [offset, note, pan] of [[3, 48, -0.4], [3.5, 43, 0.4], [3.75, 36, 0]]) {
+      tom(beat + offset, note, 0.15 * intensity, pan)
     }
-    tom(beat + 3.5, 41, 0.06, 0.45)
-    tom(beat + 3.75, 38, 0.065, -0.3)
+    snare(beat + 3.25, 0.075 * intensity)
+    snare(beat + 3.75, 0.12 * intensity)
   }
-
-  const notes = arpNotes[Math.floor(position / 2)]
-  for (const [index, offset] of [0.5, 1.75, 2.5, 3.25].entries()) {
-    pluck(beat + offset, notes[(index + position % 2) % notes.length], (section === 1 ? 0.048 : 0.033) * (index % 2 ? 0.8 : 1), index % 2 ? 0.35 : -0.35)
+  if (position === 0 || position === 4) {
+    hat(beat, 0.095 * intensity, true)
+    lead(beat, roots[position] + 24, 1.7, 0.08 * intensity, 0.22)
+    lead(beat, roots[position] + 19, 1.3, 0.045 * intensity, -0.22)
   }
 }
 
-// Each eight-bar phrase answers the previous one; space between notes keeps tactical effects readable.
+// Broad calls contrast with the short motor; the last phrase rebuilds into the opening.
 const phrases = [
-  [[2, 74, 1.2], [4.5, 69, 0.7], [6, 72, 1.4], [10.5, 77, 1.7], [13, 74, 1.0], [18, 70, 1.5], [20.5, 69, 0.7], [22, 65, 1.6], [26, 67, 1.2], [28.5, 69, 1.5]],
-  [[0.5, 74, 1.5], [3, 77, 0.7], [4.5, 76, 1.5], [7, 74, 0.7], [10, 77, 1.5], [12.5, 81, 1.5], [16.5, 79, 1.2], [19, 77, 1.4], [22, 74, 1.5], [26.5, 76, 1.1], [29, 73, 1.2]],
-  [[1, 74, 1.7], [4, 69, 1.0], [6, 72, 1.5], [10.5, 77, 1.5], [13, 74, 1.1], [18, 70, 1.8], [21, 69, 0.8], [22.5, 65, 1.2], [26, 67, 1.1], [28, 69, 1.4], [30.5, 76, 0.65]],
+  [[0, 60, 2.4], [3, 67, 0.7], [4, 63, 2.5], [8, 68, 2.4], [11, 67, 0.7], [12, 63, 2.4], [16, 65, 2.7], [20, 60, 2.2], [24, 62, 2.3], [28, 59, 2.2]],
+  [[0, 72, 2.5], [3, 67, 0.7], [4, 75, 2.4], [8, 75, 2.2], [11, 74, 0.7], [12, 72, 2.4], [16, 77, 2.5], [19, 75, 0.7], [20, 72, 2.4], [24, 74, 2.4], [27, 71, 0.7], [28, 67, 2.4]],
+  [[0, 63, 2.2], [4, 67, 2.4], [8, 68, 2.5], [12, 67, 2.4], [16, 72, 2.6], [20, 68, 2.4], [24, 71, 2.6], [28, 67, 2.0]],
 ]
 for (const [section, phrase] of phrases.entries()) {
-  for (const [beat, note, length] of phrase) lead(section * 32 + beat, note, length, section === 1 ? 0.081 : 0.069)
+  for (const [beat, note, length] of phrase) {
+    lead(section * 32 + beat, note, length, [0.085, 0.13, 0.1][section])
+    if (section === 1) lead(section * 32 + beat, note - 12, length * 0.9, 0.045, 0.22)
+  }
 }
 
 // Circular taps preserve the previous phrase's ambience at time zero without a fade-out gap.
@@ -232,8 +245,8 @@ filterCircular(wetRight, 2800)
 filterCircular(wetLeft, 220, true)
 filterCircular(wetRight, 220, true)
 for (let i = 0; i < frames; i++) {
-  left[i] = Math.tanh((left[i] + wetLeft[i]) * 1.2) / 1.2
-  right[i] = Math.tanh((right[i] + wetRight[i]) * 1.2) / 1.2
+  left[i] = Math.tanh((left[i] + wetLeft[i]) * 2.4) / 2.4
+  right[i] = Math.tanh((right[i] + wetRight[i]) * 2.4) / 2.4
 }
 for (const channel of [left, right]) {
   filterCircular(channel, 28, true)
@@ -256,7 +269,7 @@ try {
   const encoded = spawnSync('ffmpeg', [
     '-hide_banner', '-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(sampleRate), '-ac', '2', '-i', 'pipe:0',
     '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '96k', '-ar', String(sampleRate), '-write_xing', '1',
-    '-id3v2_version', '3', '-metadata', 'title=Signal Under Fire', '-metadata', 'comment=Original synthesized battle score; 90 BPM; 24 bars; 64-second loop',
+    '-id3v2_version', '3', '-metadata', 'title=Iron Resolve', '-metadata', 'comment=Original synthesized battle score; 90 BPM; 24 bars; 64-second loop',
     temporary,
   ], { input: Buffer.from(stereo.buffer), maxBuffer: 1024 * 1024 })
   if (encoded.error) throw encoded.error
@@ -266,4 +279,4 @@ try {
   rmSync(temporary, { force: true })
 }
 const result = readFileSync(destination)
-console.log(JSON.stringify({ destination, title: 'Signal Under Fire', bpm, bars, seconds: frames / sampleRate, sampleRate, channels: 2, bitrate: 96000, bytes: result.length, sha256: createHash('sha256').update(result).digest('hex') }, null, 2))
+console.log(JSON.stringify({ destination, title: 'Iron Resolve', bpm, bars, seconds: frames / sampleRate, sampleRate, channels: 2, bitrate: 96000, bytes: result.length, sha256: createHash('sha256').update(result).digest('hex') }, null, 2))

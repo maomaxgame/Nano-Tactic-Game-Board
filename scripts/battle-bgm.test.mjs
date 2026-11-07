@@ -26,6 +26,10 @@ test('battle music decodes to a continuous, unclipped stereo loop within the bro
   let peak = 0
   let energy = 0
   let stereoEnergy = 0
+  const phraseEnergy = [0, 0, 0]
+  let midrangeEnergy = 0
+  const low = [0, 0]
+  const alpha = 1 - Math.exp(-2 * Math.PI * 250 / 44100)
   let windowEnergy = 0
   let minimumWindowRms = Infinity
   const windowSamples = 4410
@@ -34,6 +38,10 @@ test('battle music decodes to a continuous, unclipped stereo loop within the bro
     assert.ok(Number.isFinite(sample), 'audio contains a non-finite sample')
     peak = Math.max(peak, Math.abs(sample))
     energy += sample * sample
+    phraseEnergy[Math.min(2, Math.floor(i / (samples.length / 3)))] += sample * sample
+    const channel = i % 2
+    low[channel] += alpha * (sample - low[channel])
+    midrangeEnergy += (sample - low[channel]) ** 2
     windowEnergy += sample * sample
     if (i % 2 === 0) stereoEnergy += (sample - samples[i + 1]) ** 2
     if ((i + 1) % windowSamples === 0) {
@@ -42,6 +50,9 @@ test('battle music decodes to a continuous, unclipped stereo loop within the bro
     }
   }
   const rms = Math.sqrt(energy / samples.length)
+  const phraseContrastDb = 10 * Math.log10(Math.max(...phraseEnergy) / Math.min(...phraseEnergy))
+  assert.ok(phraseContrastDb >= 2, `phrases lack a rise and release in intensity: ${phraseContrastDb.toFixed(2)} dB`)
+  assert.ok(midrangeEnergy / energy > 0.25, `score is dominated by soft low tones: ${(midrangeEnergy / energy).toFixed(3)} above 250 Hz`)
   assert.ok(peak < 0.71, `sample peak ${peak} leaves insufficient background-music headroom`)
   assert.ok(rms > 0.025 && rms < 0.25, `unexpected overall RMS ${rms}`)
   assert.ok(minimumWindowRms > 0.001, 'a 50 ms window is effectively silent')
@@ -58,5 +69,5 @@ test('battle music decodes to a continuous, unclipped stereo loop within the bro
     assert.ok(boundaryStep < 0.025, `large loop-boundary step: ${boundaryStep}`)
     assert.ok(boundaryStep <= Math.max(0.005, localStep * 1.5), 'boundary discontinuity exceeds nearby signal changes')
   }
-  console.log(JSON.stringify({ decodedSeconds: samples.length / 2 / 44100, bytes: statSync(asset).size, peak, rms, minimumWindowRms }))
+  console.log(JSON.stringify({ decodedSeconds: samples.length / 2 / 44100, bytes: statSync(asset).size, peak, rms, minimumWindowRms, phraseContrastDb, midrangeRatio: midrangeEnergy / energy }))
 })

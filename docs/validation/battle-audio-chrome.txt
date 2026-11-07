@@ -1,0 +1,79 @@
+Battle audio verification — 2026-11-07
+Environment: Google Chrome 157.0.0.0 on macOS; local fixture server 127.0.0.1:5174.
+Plan: docs/superpowers/plans/2026-11-07-22h29-feature-battle_audio.md
+Starting commit: f61de122051ad4ba0ea462d04bebf352eddd66c8
+
+REFERENCE AND QUALITY SCOPE
+User reference: Old War Machines, 00:40–01:10, in the parent workspace documents/my_request directory.
+Reference and current/replacement audio were decoded and signal-analyzed. All authored sounds are original synthesis.
+Audio input is unsupported in this session. Native playback was exercised, but no subjective listening approval or perceived similarity/realism/clarity is claimed.
+The request explicitly permits reporting unavailable listening. The palette fixture provides music controls and individual cue buttons for human review.
+
+MUSIC ASSET AND LOOP — /tests/battle-music.html
+Iron Resolve: 24 bars, 90 BPM, exactly 64 decoded seconds, 44,100 Hz stereo, 768,781 bytes.
+SHA-256: 693b84756222936c80ee00cb69e11c6a0def78a697e40f7a2ddade412fe59c10
+PASS decode: sampleRate=44100, frames=2822400, seconds=64, channels=2.
+PASS offline three loops: frames=8467200, seconds=192, maximumError=0.
+Boundary steps: [0.0008614081889390945, 0.0073015764355659485].
+PASS real-time three loops: scheduledSeconds=192, elapsedSeconds=192.00514739229024, completedLoops=3, suspensions=0, contextState=running.
+Visible final result: PASS: three complete real-time loops, playback stopped.
+The first run was invalidated by fixture authoring/HMR; only the full final run above is counted.
+Music asset was unchanged by the subsequent SFX headroom correction.
+
+FINAL MUSIC INTEGRATION — /tests/music-integration.html
+Visible final result: All 8 music integration checks passed.
+1. No music before activation; real 64-second stereo MP3 decoded once and loop enabled.
+2. Accessible music toggle stops its source without muting effects.
+3. Re-enable/restart reuse one source and cached buffer without overlap.
+4. Hidden-document lifecycle suspends music and returning restarts its loop.
+5. Victory stops music at the visible result.
+6. New battle starts music; defeat stops it after action playback.
+7. Disabled music remains disabled across matches; no runtime errors.
+8. Unavailable Web Audio leaves combat and its result functional.
+Rerun after the final SFX rendering.
+
+FINAL AUDIO OPTIONS — /tests/audio-options.html
+Visible final result: All 5 audio options checks passed.
+1. Global 0–100% affects both backends, percentage, and accessible slider; preserves source/channel choices.
+2. Independent SFX mute stops cues, retains music, and survives volume/restart.
+3. Music/SFX remain independent; live effect volume updates correctly.
+4. All options persist across matches with one cached music buffer.
+5. At 360x240, menu remains on screen and scrolls to original controls, without errors.
+Rerun after the final SFX rendering.
+
+FINAL ACTUAL ASSET PALETTE — /tests/audio-palette.html
+Visible result: PASS: all 10 cues, repeat, overlap, mix headroom and cancellation.
+All ten native clips decoded stereo and played through to completion:
+move=.27s; shot=.50s; strike=.30s; drown=1.42s; shot-impact=.31s;
+strike-impact=.33s; confirm=.13s; back=.13s; grenade-launch=.36s; grenade-impact=1.12s.
+PASS repeated shot: same native clip rewinds/restarts without stale voice overlap.
+PASS music plus four simultaneous native cues: running context and all four native clips active.
+Offline sources now start simultaneously, matching native playback; music offset=32s.
+Measured representative offlineMixPeak=0.6692862510681152 at the existing 0.5 gains.
+PASS live SFX volume and cancellation: all native voices stop while music remains active.
+
+GAMEPLAY AND PRESENTATION
+Used real trusted Chrome clicks in /tests/fixture.html?fixture=ranged.
+Selected Grenade at 6,2; attacked enemy Rifle at 6,5: enemy health 10→8, adjacent splash affected units/building, attacker became Used.
+Selected Cutter at 6,4; moved to 7,4: original square empty, unit Walked, attack remained available.
+Inspected screenshot: 2D isometric board, flat screen-aligned HUD, units, health bars, target feedback and controls preserved.
+Runtime src/music.ts, src/sfx.ts and src/main.ts are byte-unchanged from the starting commit.
+Gameplay was exercised before the final offline-only gain correction; event timing and durations did not change. Final actual-asset, lifecycle and options checks were rerun afterward.
+
+SIGNAL AND SUITE CHECKS
+Baseline: pnpm test, pnpm lint, pnpm build, and existing music signal check passed.
+Music RED: initial eight-bar phrase contrast 1.12 dB, below the new 2 dB guardrail.
+Music GREEN: 4.14 dB phrase contrast; midrange ratio above 250 Hz=.462; all original loop/headroom/size assertions retained.
+SFX RED: old effects failed useful body/duration, edge and UI-balance checks.
+Final overlap RED: expanded mix sweep peak=1.257707, with 17 clipped combinations.
+Final overlap GREEN: 210 simultaneous four-cue combinations at five music offsets (0,16,32,48,63.8s), worstPeak=.903689 after offline gain margin.
+This sweep covers those alignments, not every possible phase/timing arrangement.
+SFX_SIGNAL_TEST=1 node --test scripts/battle-bgm.test.mjs scripts/sfx-assets.test.mjs: 14 passed, 0 failed, 0 skipped.
+pnpm test: 38 passed, 0 failed; one new optional FFmpeg signal group skipped by default and explicitly run above. Existing behavior assertions retained.
+pnpm lint, pnpm build, git diff --check: passed.
+Build emits all ten effects and the music as external hashed MP3 assets.
+
+REVIEW
+Independent whole-branch review found one important verification defect: staggered offline cue starts did not match simultaneous live playback.
+Fixed by simultaneous scheduling; expanded decoded mix test exposed and then prevented actual four-cue overload. No runtime change or new dependency.
+No minor findings deferred. Human listening remains the artistic review limitation.
