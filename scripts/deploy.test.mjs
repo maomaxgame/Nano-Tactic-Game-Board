@@ -36,7 +36,7 @@ function fixture(t) {
   write('.gitignore', 'node_modules\ndist\n')
   write('version.txt', 'first')
   write('build.mjs', `
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 if (existsSync('fail-build')) process.exit(12)
 const base = process.argv.find((arg) => arg.startsWith('--base='))?.slice(7)
 if (base !== '/Nano-Tactic-Game-Board/') throw new Error('Deployment base missing')
@@ -44,6 +44,7 @@ const version = readFileSync('version.txt', 'utf8')
 mkdirSync('dist/assets', { recursive: true })
 writeFileSync('dist/index.html', '<script src="' + base + 'assets/' + version + '.js"></script>')
 writeFileSync('dist/assets/' + version + '.js', version)
+if (existsSync('public')) cpSync('public', 'dist', { recursive: true })
 `)
   const commit = (message = 'feat: update fixture') => {
     git('add', '.')
@@ -186,7 +187,33 @@ test('push rejection returns failure, preserves work, and an identical retry pub
   assert.equal(f.remoteRefs(), 'refs/heads/deploy')
 })
 
-test('a remote deploy that advanced independently is never overwritten by a force push', (t) => {
+test('deploy replaces remote-only metadata commits with the local build and preserves the checkout', (t) => {
+  const f = fixture(t)
+  succeeds(f.deploy())
+  const published = f.git('rev-parse', 'deploy')
+  f.git('switch', '--detach', published)
+  f.write('README.md', 'Hosted game')
+  f.write('LICENSE.md', 'License notice')
+  const ahead = f.commit('docs: describe hosted game')
+  f.git('push', 'origin', `${ahead}:refs/heads/deploy`)
+  f.git('switch', 'main')
+  f.write('version.txt', 'second')
+  f.write('public/README.md', 'Hosted game')
+  f.write('public/LICENSE.md', 'License notice')
+  f.commit()
+  f.write('version.txt', 'uncommitted')
+  const before = f.snapshot()
+  succeeds(f.deploy())
+  assert.deepEqual(f.snapshot(), before)
+  assert.equal(f.git('rev-parse', 'deploy^'), published)
+  assert.equal(f.git('ls-tree', '-r', '--name-only', 'deploy'), 'docs/LICENSE.md\ndocs/README.md\ndocs/assets/second.js\ndocs/index.html')
+  assert.equal(f.git('show', 'deploy:docs/README.md'), 'Hosted game')
+  assert.equal(f.git('show', 'deploy:docs/LICENSE.md'), 'License notice')
+  assert.equal(f.git('--git-dir', f.remote, 'rev-parse', 'deploy'), f.git('rev-parse', 'deploy'))
+  assert.equal(f.remoteRefs(), 'refs/heads/deploy')
+})
+
+test('a remote deploy changed during the build is never overwritten, even if its tracking ref is refreshed', (t) => {
   const f = fixture(t)
   succeeds(f.deploy())
   const published = f.git('rev-parse', 'deploy')
@@ -194,12 +221,30 @@ test('a remote deploy that advanced independently is never overwritten by a forc
     f.git('--git-dir', f.remote, 'config', key, value)
   }
   const ahead = f.git('--git-dir', f.remote, 'commit-tree', f.git('rev-parse', 'deploy^{tree}'), '-p', published, '-m', 'chore: remote deployment')
-  f.git('--git-dir', f.remote, 'update-ref', 'refs/heads/deploy', ahead)
   f.write('version.txt', 'second')
+  f.write('build.mjs', readFileSync(join(f.repository, 'build.mjs'), 'utf8') + `
+import { execFileSync } from 'node:child_process'
+execFileSync('git', ['--git-dir', ${JSON.stringify(f.remote)}, 'update-ref', 'refs/heads/deploy', '${ahead}'])
+execFileSync('git', ['fetch', '--no-tags', 'origin', 'refs/heads/deploy:refs/remotes/origin/deploy'], { cwd: ${JSON.stringify(f.repository)} })
+`)
   f.commit()
-  fails(f.deploy(), /fetch first|non-fast-forward/)
+  fails(f.deploy(), /stale info|fetch first|non-fast-forward/)
   assert.equal(f.git('--git-dir', f.remote, 'rev-parse', 'deploy'), ahead)
   assert.equal(f.git('rev-parse', 'deploy^'), published)
+  assert.equal(f.remoteRefs(), 'refs/heads/deploy')
+})
+
+test('a remote deploy created during the first build is never overwritten', (t) => {
+  const f = fixture(t)
+  const ahead = f.git('commit-tree', f.git('rev-parse', 'main^{tree}'), '-m', 'chore: concurrent publication')
+  f.write('build.mjs', readFileSync(join(f.repository, 'build.mjs'), 'utf8') + `
+import { execFileSync } from 'node:child_process'
+execFileSync('git', ['push', 'origin', '${ahead}:refs/heads/deploy'], { cwd: ${JSON.stringify(f.repository)} })
+`)
+  f.commit()
+  fails(f.deploy(), /stale info|fetch first|non-fast-forward/)
+  assert.equal(f.git('--git-dir', f.remote, 'rev-parse', 'deploy'), ahead)
+  assert.equal(f.git('rev-list', '--count', 'deploy'), '1')
   assert.equal(f.remoteRefs(), 'refs/heads/deploy')
 })
 

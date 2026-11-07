@@ -70,6 +70,7 @@ try {
       }
     }
   }
+  const remote = git(['ls-remote', '--heads', 'origin', deployRef]).split('\t')[0]
   const gitDirectory = git(['rev-parse', '--path-format=absolute', '--git-common-dir'])
   temporary = mkdtempSync(join(gitDirectory, 'deploy-'))
   const checkout = join(temporary, 'source')
@@ -109,7 +110,7 @@ try {
   if (git(['rev-parse', '--verify', deployRef]) !== prepared) {
     throw new Error('La branche deploy a changé pendant le build ; publication annulée.')
   }
-  await run('git', ['-c', 'push.followTags=false', 'push', 'origin', 'refs/heads/deploy:refs/heads/deploy'], repository)
+  await run('git', ['-c', 'push.followTags=false', 'push', `--force-with-lease=${deployRef}:${remote}`, 'origin', 'refs/heads/deploy:refs/heads/deploy'], repository)
   console.log('Branche deploy poussée vers origin. GitHub Pages doit utiliser deploy et /docs.')
 } catch (error) {
   console.error(`Déploiement interrompu : ${error.message}`)

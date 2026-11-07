@@ -38,23 +38,27 @@ La branche `deploy` commence par un commit sans parent, sans historique de déve
 
 ```text
 docs/
+  README.md
+  LICENSE.md
   index.html
   assets/...
 ```
 
-Le contenu de `dist/` est directement placé dans `docs/`, sans niveau `dist/` supplémentaire. Chaque mise à jour remplace l'arbre publié : les anciens assets disparaissent, l'historique propre à `deploy` reste conservé. Le script ne change ni la branche courante, ni les fichiers de travail, ni l'index, ni les fichiers non suivis. Il n'utilise pas de stash, reset, clean ou checkout pour publier.
+Le contenu de `dist/` est directement placé dans `docs/`, sans niveau `dist/` supplémentaire. Les fichiers `public/README.md` et `public/LICENSE.md`, conservés dans `main`, sont copiés par Vite à la racine de `dist/`, puis publiés dans `docs/`. Modifier ces fichiers en local plutôt que sur la branche distante générée. Chaque mise à jour remplace l'arbre publié : les anciens assets disparaissent, l'historique local propre à `deploy` reste conservé. Le script ne change ni la branche courante, ni les fichiers de travail, ni l'index, ni les fichiers non suivis. Il n'utilise pas de stash, reset, clean ou checkout pour publier.
 
 ## Push et reprise
 
-Après préparation, le script exécute uniquement :
+Avant le build, le script lit le commit distant de `deploy` avec `git ls-remote`. Après préparation, il utilise ce commit comme valeur attendue pour le push :
 
 ```sh
-git -c push.followTags=false push origin refs/heads/deploy:refs/heads/deploy
+git -c push.followTags=false push --force-with-lease=refs/heads/deploy:<sha-distant> origin refs/heads/deploy:refs/heads/deploy
 ```
 
-**Seule `deploy` est poussée.** `main`, les branches de travail et de planification, leurs sources et leur historique restent locaux. Aucun tag, force push, push global (`--all`, `--mirror`) ou push sans branche explicite.
+`<sha-distant>` désigne le commit lu avant le build ; si la branche distante est absente, la valeur après le dernier `:` est vide. Le script remplace ainsi les commits ajoutés uniquement sur le remote par le build local, y compris les fichiers ajoutés à la racine de la branche distante. Si `deploy` change ou apparaît sur le remote pendant le build, Git refuse le push. Cette protection utilise le SHA capturé, même si un autre processus actualise `origin/deploy`.
 
-Si le build est identique, aucun commit vide n'est créé, mais le push reste exécuté. Si le push échoue, la commande termine avec une erreur ; le commit local `deploy` est conservé. Corriger l'accès ou le conflit puis relancer `pnpm run deploy` permet de pousser ce même commit. Un historique distant incompatible reste refusé : ne pas forcer le push.
+**Seule `deploy` est poussée.** `main`, les branches de travail et de planification, leurs sources et leur historique restent locaux. Aucun tag, `--force` sans protection, push global (`--all`, `--mirror`) ou push sans branche explicite.
+
+Si le build est identique, aucun commit vide n'est créé, mais le push reste exécuté. Si le push échoue, la commande termine avec une erreur ; le commit local `deploy` est conservé. Corriger l'accès ou vérifier la modification distante concurrente, puis relancer `pnpm run deploy` permet de pousser ce même commit avec une nouvelle valeur attendue.
 
 Les commits de publication utilisent l'identité Git configurée et le sujet `chore: deploy <sha-main>`, sans attribution ajoutée. Un push réussi confirme l'envoi de la branche ; le déploiement GitHub Pages reste ensuite traité par GitHub.
 
@@ -79,4 +83,4 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` inclut les tests du déploiement ; `pnpm test:deploy` les lance seuls. Ils utilisent des dépôts temporaires et un remote local, sans accéder au dépôt GitHub : premier déploiement, mise à jour, assets obsolètes, contenu identique, source `main` isolée, état local préservé, erreurs de build/remote/push, reprise et exclusion des branches et tags privés.
+`pnpm test` inclut les tests du déploiement ; `pnpm test:deploy` les lance seuls. Ils utilisent des dépôts temporaires et un remote local, sans accéder au dépôt GitHub : premier déploiement, mise à jour, assets obsolètes, contenu identique, source `main` isolée, état local préservé, remplacement de commits distants avec publication des notices dans `docs/`, refus des changements distants concurrents, erreurs de build/remote/push, reprise et exclusion des branches et tags privés.
