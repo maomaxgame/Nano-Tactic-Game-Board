@@ -94,7 +94,7 @@ export class ActionPlayback {
   private timer: ReturnType<typeof setTimeout> | undefined
   private finish: ((completed: boolean) => void) | undefined
 
-  play(steps: { duration: number, show: () => void }[]): Promise<boolean> {
+  play(steps: { duration: number, show: () => void | Promise<void> }[]): Promise<boolean> {
     if (this.busy) return Promise.resolve(false)
     this.busy = true
     return new Promise((resolve, reject) => {
@@ -106,17 +106,22 @@ export class ActionPlayback {
         resolve(completed)
       }
       this.finish = finish
+      const fail = (error: unknown) => {
+        if (this.finish !== finish) return
+        this.timer = undefined
+        this.finish = undefined
+        this.busy = false
+        reject(error)
+      }
       const advance = () => {
         if (index === steps.length) return finish(true)
         const step = steps[index++]
         try {
-          step.show()
-          if (this.finish === finish) this.timer = setTimeout(advance, step.duration)
+          Promise.resolve(step.show()).then(() => {
+            if (this.finish === finish) this.timer = setTimeout(advance, step.duration)
+          }, fail)
         } catch (error) {
-          this.timer = undefined
-          this.finish = undefined
-          this.busy = false
-          reject(error)
+          fail(error)
         }
       }
       advance()

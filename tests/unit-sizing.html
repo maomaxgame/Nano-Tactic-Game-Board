@@ -30,7 +30,7 @@ function report(message) {
   results.append(item)
 }
 try {
-  await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
   const doc = frame.contentDocument, win = frame.contentWindow, game = win.fixtureGame
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
@@ -67,9 +67,13 @@ try {
       check(win.getComputedStyle(piece, '::before').clipPath.startsWith(gutter), 'sprite-specific gutter crop must remove atlas fragments while keeping red helmets complete')
     }
     check(building.getBoundingClientRect().top < unit.getBoundingClientRect().top, 'occupied building must sit higher than the unit sharing its cell')
+    const unitBar = button.querySelector('.unit-group .tile-health').getBoundingClientRect()
+    const buildingBar = button.querySelector('.tile-health--building').getBoundingClientRect()
+    check(unitBar.bottom <= buildingBar.top || buildingBar.bottom <= unitBar.top || unitBar.right <= buildingBar.left || buildingBar.right <= unitBar.left, 'unit and building health bars must remain separate')
   }
   check(cell(8, 4).querySelector('.tile-building').getBoundingClientRect().top < cell(8, 4).getBoundingClientRect().top, 'standalone building artwork must be raised within its cell')
-  const misaligned = alignment.find(({ gap, size }) => gap < -2 || gap > size * .12)
+  // Preserve the 2px bar gap plus subpixel sprite sampling at the smallest tile sizes.
+  const misaligned = alignment.find(({ gap, size }) => gap < -2 || gap > Math.max(3, size * .12))
   check(!misaligned, `occupied artwork must remain clearly associated with its own non-overlapping health bar: ${JSON.stringify(misaligned)}`)
   report('Occupied buildings and units keep aligned, non-overlapping health bars without atlas fragments')
   check(!doc.querySelector('.tile-unit-base'), 'all unit types and both teams must render without rectangular background plates')
@@ -77,15 +81,25 @@ try {
   for (const piece of doc.querySelectorAll('.tile-unit, .tile-building, .tile-bridge')) {
     const highlighted = piece.closest('.tile-button').matches(':hover, :focus-visible')
     const filter = win.getComputedStyle(piece).filter
-    check(filter.includes(highlighted ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'), 'units, buildings and bridges must use black silhouette outlines normally and white when highlighted')
+    const playerOnBuilding = piece.matches('.tile-unit.piece-team-0') && piece.closest('.tile--stacked')
+    check(filter.includes(playerOnBuilding ? 'rgb(164, 228, 237)' : highlighted ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'), 'occupied player units must retain their pale silhouette outline; other pieces keep black/white outlines')
+    if (playerOnBuilding && highlighted) check(filter.includes('brightness(1.2)'), 'hover/focus must add a distinct highlight without replacing the permanent outline')
   }
   cell(0, 1).focus()
   check(win.getComputedStyle(cell(0, 1).querySelector('.tile-unit')).filter.includes('rgb(255, 255, 255)'), 'keyboard focus must use the same white silhouette highlight as hover')
   cell(0, 2).focus()
   check(win.getComputedStyle(cell(0, 2).querySelector('.tile-building')).filter.includes('rgb(255, 255, 255)'), 'building focus must use a white silhouette outline')
+  const occupiedOutline = () => win.getComputedStyle(cell(0, 2).querySelector('.tile-unit')).filter
+  check(occupiedOutline().includes('rgb(164, 228, 237)') && occupiedOutline().includes('brightness(1.2)'), 'focused occupied player must have both its permanent outline and an additional highlight')
+  cell(0, 2).click()
+  doc.querySelector('.map-scroll').focus()
+  check(cell(0, 2).getAttribute('aria-pressed') === 'true' && occupiedOutline().includes('rgb(164, 228, 237)'), 'selection must preserve the occupied unit outline')
+  cell(0, 2).click()
+  doc.querySelector('.map-scroll').focus()
+  check(cell(0, 2).getAttribute('aria-pressed') === 'false' && occupiedOutline().includes('rgb(164, 228, 237)'), 'unselected and unfocused occupied player must retain its silhouette outline')
   cell(0, 6).focus()
   check(win.getComputedStyle(cell(0, 6).querySelector('.tile-bridge')).filter.includes('rgb(255, 255, 255)'), 'bridge focus must use a white silhouette outline')
-  report('Units, houses, fortresses and bridges use transparent backgrounds with black/white silhouette outlines')
+  report('Occupied players retain permanent silhouette outlines and additional focus highlights; other pieces retain black/white outlines')
   function layout(button) {
     const origin = button.getBoundingClientRect()
     return selectors.map((selector) => {
@@ -107,12 +121,17 @@ try {
   for (let row = 0; row < 8; row++) {
     for (const column of [2, 3]) {
       const button = cell(row, column)
-      check(Math.abs(button.querySelector('.tile-unit').getBoundingClientRect().width - button.clientWidth / 2) < 1, 'intact occupied buildings must retain half-size units')
-      check(button.querySelector('.tile-health--building'), 'intact buildings must retain their health bar beside unit health')
+      const sprite = button.querySelector('.tile-unit'), building = button.querySelector('.tile-building')
+      if (row < 4) {
+        check(layout(button).every((rect, index) => rect.every((value, axis) => Math.abs(value - references[row][index][axis]) < 1)), 'players on intact buildings must keep bare-cell sprite and health-bar size and anchor')
+        check(Math.abs(building.getBoundingClientRect().width - sprite.getBoundingClientRect().width) < 1, 'building behind a player must remain full-size')
+        check(Number(win.getComputedStyle(building).zIndex) < Number(win.getComputedStyle(sprite.closest('.unit-group')).zIndex), 'building must render behind the player unit')
+      } else check(Math.abs(sprite.getBoundingClientRect().width - button.clientWidth / 2) < 1, 'enemy occupied-building composition must remain unchanged')
+      check(button.querySelector('.tile-health--building'), 'intact buildings must retain their own health bar')
     }
     sameLayout(cell(row, 6), references[row], `team ${Math.floor(row / 4)}, type ${row % 4}, bridge`)
   }
-  report('Intact houses and fortresses stay compact; bridges retain normal sizing for both teams and all four types')
+  report('Players remain full-size in front of houses and fortresses; enemies, bridges and all four unit types preserve their expected geometry')
 
   for (let row = 0; row < 8; row++) for (const column of [4, 5]) {
     check(cell(row, column).parentElement.classList.contains('tile--ruin'), 'destroyed building must remain visible as ruins')
@@ -141,6 +160,43 @@ try {
   sameLayout(cell(8, 3), movementReference, 'move away from ruins')
   check(!cell(8, 2).querySelector('.tile-unit'), 'leaving ruins must clear the old unit')
   report('Real UI movement onto and away from ruins preserves normal sizing without stale units')
+
+  const table = doc.querySelector('#map-table')
+  const unit = (teamID) => ({ unitID: 0, teamID, health: 12, moved: false, attacked: false })
+  const buildingLayout = (button) => ['.tile-building', '.tile-health--building'].map((selector) => {
+    const rect = button.querySelector(selector).getBoundingClientRect()
+    return [rect.left, rect.top, rect.width, rect.height]
+  })
+  // Intact buildings block enemy movement and incoming pushes; occupants can be pushed off.
+  for (const buildingID of [1, 2]) for (const team of [0, 1]) for (const kind of team === 0 ? ['move', 'push'] : ['push']) {
+    for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 4, buildingID: 0, buildingHealth: null, unit: null })
+    Object.assign(game, { turn: 0, winner: null, enemyIntents: [] })
+    for (let column = 1; column <= 6; column++) game.map[2][column].groundTypeID = 2
+    Object.assign(game.map[9][11], { groundTypeID: 2, buildingID: 2, buildingHealth: 4 })
+    const destination = 3
+    const buildingColumn = kind === 'push' ? 2 : destination
+    Object.assign(game.map[2][buildingColumn], { buildingID, buildingHealth: 4 })
+    game.map[2][2].unit = unit(team)
+    if (kind === 'push') {
+      const attacker = { ...unit(1 - team), unitID: 3, moved: true }
+      game.map[2][1].unit = attacker
+      if (team === 0) game.enemyIntents = [{ attacker, offset: { row: 0, column: 1 }, order: 1, resolved: false }]
+    } else Object.assign(game.map[9][10], { groundTypeID: 2, unit: unit(1) })
+    doc.querySelector('.app-shell').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    cell(2, team === 0 ? 2 : 1).click()
+    if (kind === 'move' && team === 0) cell(2, destination).click()
+    else if (kind === 'push' && team === 1) cell(2, 2).click()
+    else doc.querySelector('#end-turn').click()
+    await until(() => table.dataset.stage === kind, `${team}/${buildingID}: ${kind} ${kind === 'push' ? 'off' : 'onto'} building`)
+    const during = buildingLayout(cell(2, buildingColumn))
+    const sprite = doc.querySelector('.map-movement .tile-unit') ?? cell(2, destination).querySelector('.tile-unit')
+    check(sprite && (team !== 0 || kind !== 'move' || win.getComputedStyle(sprite).filter.includes('rgb(164, 228, 237)')), 'moving player entering a building must retain its occupied-building outline')
+    await until(ready, `${team}/${buildingID}: building arrival settled`)
+    check(game.map[2][destination].unit?.teamID === team, 'movement or push must actually land its unit on the expected cell')
+    const settled = buildingLayout(cell(2, buildingColumn))
+    check(during.every((rect, index) => rect.every((value, axis) => Math.abs(value - settled[index][axis]) < 1)), 'building and its health bar must keep the same geometry during and after movement or push')
+  }
+  report('Players move onto and both teams are pushed off houses and fortresses without building/health-bar jumps or lost player outlines')
 
   check(win.fixtureErrors.length === 0, `fixture errors: ${win.fixtureErrors.join('; ')}`)
   report('No JavaScript errors or unhandled rejections')

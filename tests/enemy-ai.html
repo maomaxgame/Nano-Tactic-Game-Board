@@ -31,7 +31,7 @@ async function until(predicate, message) {
 try {
   await import('/src/enemy-ai.test.ts')
   report('Full real-engine tactics regression suite runs in Chrome')
-  await until(() => frame.contentWindow.fixtureGame && frame.contentDocument.querySelector('.tile-health'), 'fixture loaded')
+  await until(() => frame.contentWindow.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument.querySelector('.tile-health'), 'fixture loaded')
   const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
   const errors = []
   win.addEventListener('error', ({ message }) => errors.push(message))

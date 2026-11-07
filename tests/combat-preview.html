@@ -31,7 +31,7 @@ async function until(predicate, message) {
   }
 }
 try {
-  await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'game loaded')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-unit'), 'game loaded')
   const doc = frame.contentDocument, win = frame.contentWindow, errors = []
   win.addEventListener('error', (event) => errors.push(event.message))
   win.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)))
@@ -42,7 +42,7 @@ try {
   const text = () => get('#attack-preview').textContent
   const hover = (row, column) => cell(row, column).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   const key = (target, value) => target.dispatchEvent(new win.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
-  const reset = () => get('#restart-match').click()
+  const reset = async () => { get('#restart-match').click(); await until(ready, 'restart introduction') }
   const act = async (row, column) => { cell(row, column).click(); await until(ready, 'action complete') }
   const clean = () => !get('.preview-badge--player, #preview-layer path, [data-interception]')
   const health = (row, column, expected) => cell(row, column).getAttribute('aria-label').includes(expected)
@@ -66,14 +66,14 @@ try {
   check(health(5, 4, '5 of 10'), 'both ranged actions keep target on its cell')
   report('Both ranged types preview and apply damage without displacement or water effects')
 
-  reset(); cell(3, 2).click(); hover(3, 3)
+  await reset(); cell(3, 2).click(); hover(3, 3)
   check(text().includes('Damage + push') && cell(3, 4).parentElement.dataset.preview === 'destination', 'melee must mark the real landing cell')
   check(get('#preview-layer .preview-line') && cell(3, 3).querySelector('.preview-badge').textContent.includes('PUSH'), 'melee preview needs an arrow and text')
   await act(3, 3)
   check(health(3, 4, '8 of 12') && !cell(3, 3).querySelector('.unit-group') && clean(), 'confirmed melee must match forecast and clear marks')
   report('Melee damage, arrow and destination agree with the confirmed action')
 
-  reset(); cell(6, 4).click(); cell(6, 4).focus(); key(cell(6, 4), 'ArrowUp')
+  await reset(); cell(6, 4).click(); cell(6, 4).focus(); key(cell(6, 4), 'ArrowUp')
   check(doc.activeElement === cell(5, 4) && text().includes('Push only') && text().includes('0 direct damage'), `keyboard focus must preview push-only; text=${text()}; hidden=${get('#attack-preview').hidden}; dragging=${get('.map-scroll').className}; focused=${doc.activeElement?.dataset.row},${doc.activeElement?.dataset.column}`)
   key(cell(5, 4), 'p')
   check(doc.activeElement === get('#attack-preview') && cell(4, 4).parentElement.dataset.preview === 'destination', 'P must retain target while reading preview')
@@ -91,7 +91,7 @@ try {
   check(health(6, 4, 'Used'), 'push must consume attack and unused movement')
   report('Pusher keyboard reading, zero direct damage, action allowance and animation all match')
 
-  reset(); cell(6, 3).click(); await act(4, 4)
+  await reset(); cell(6, 3).click(); await act(4, 4)
   cell(6, 4).click(); hover(5, 4)
   check(text().includes('blocked') && text().includes('collision'), 'blocked push must explain collateral damage')
   check(cell(5, 4).parentElement.dataset.preview === 'blocked' && !get('[data-preview="destination"]'), 'blocked cell must not be shown as landing')
@@ -100,7 +100,7 @@ try {
   check(health(5, 4, '9 of 10') && health(4, 4, '7 of 8'), 'collision must hurt both units once without moving either')
   report('Blocked push marks collision instead of a false destination and predicts both health losses')
 
-  reset(); cell(6, 4).click(); await act(5, 3); hover(5, 4)
+  await reset(); cell(6, 4).click(); await act(5, 3); hover(5, 4)
   check(text().includes('0 direct damage') && text().includes('water'), 'Pusher must disclose indirect water death')
   check(cell(5, 5).parentElement.dataset.preview === 'death' && cell(5, 5).querySelector('.preview-badge').textContent === 'SINK', 'water destination must show death, not a surviving landing')
   await act(5, 4)
@@ -115,7 +115,7 @@ try {
   check(!cell(1, 2).querySelector('.unit-group'), 'lethal action must match preview')
   report('Indirect water death and direct lethal hit previews match actual destruction')
 
-  reset(); cell(6, 4).click(); hover(5, 4)
+  await reset(); cell(6, 4).click(); hover(5, 4)
   cell(5, 2).click()
   check(!get('#preview-layer path, [data-preview="destination"]') && text().includes('Damage only'), 'changing selection must remove old push marks and recompute the still-hovered target')
   hover(5, 4)
@@ -125,7 +125,7 @@ try {
   cell(6, 4).click(); hover(5, 4)
   get('#end-turn').click()
   check(clean(), 'enemy turn must hide preview')
-  reset()
+  await reset()
   check(clean() && ready(), 'restart during playback must clear marks and stale work')
   frame.style.width = '360px'; frame.style.height = '500px'
   await new Promise(win.requestAnimationFrame)

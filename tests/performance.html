@@ -17,7 +17,7 @@ const until = async (predicate, label) => {
   }
 }
 try {
-  await until(() => frame.contentWindow?.fixtureRenderTimes && frame.contentDocument?.querySelector('.tile-unit'), 'fixture')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureRenderTimes && frame.contentDocument?.querySelector('.tile-unit'), 'fixture')
   const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
   if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) throw new Error('Benchmark requires normal motion')
   const table = doc.querySelector('#map-table')

@@ -36,7 +36,7 @@ if (requireAudio) {
   status.textContent = 'Running ranged combat checks…'
 }
 try {
-  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
   const doc = frame.contentDocument, win = frame.contentWindow
   const get = (selector) => doc.querySelector(selector)
   const all = (selector) => [...doc.querySelectorAll(selector)]
@@ -202,6 +202,7 @@ try {
   get('#restart-match').click()
   const fresh = win.fixtureGame
   await new Promise((resolve) => setTimeout(resolve, 800))
+  await until(ready, 'restart introduction after cancelled grenade')
   check(ready() && win.fixtureGame === fresh && !get('.grenade-projectile'), 'restart must cancel old flight and enemy action sequence')
   check(!win.fixtureSounds.slice(enemySoundStart).some(({ cue }) => cue === 'grenade-impact'), 'cancelled flight must not play a stale explosion')
   check(win.fixtureAudioElements.filter((clip) => !/(confirm|back)\.mp3/.test(clip.src)).every((clip) => clip.paused && clip.currentTime === 0), 'restart must stop every pending combat sound while preserving its confirmation cue')

@@ -32,7 +32,7 @@ async function until(predicate, message) {
   }
 }
 try {
-  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'game loaded')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'game loaded')
   const doc = frame.contentDocument, win = frame.contentWindow
   const get = (selector) => doc.querySelector(selector)
   const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
@@ -41,7 +41,7 @@ try {
   const hover = (row, column) => cell(row, column).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   const key = (target, value) => target.dispatchEvent(new win.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
-  const reset = () => get('#restart-match').click()
+  const reset = async () => { get('#restart-match').click(); await until(ready, 'restart introduction') }
   const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
   function nearCell(row, column, phase = 'navigation') {
     const badge = get('#hover-preview'), source = cell(row, column).getBoundingClientRect()
@@ -95,7 +95,7 @@ try {
   win.fixtureGame.map[2][1].unit = null
   cell(0, 0).click(); hover(9, 10)
   check(preview().querySelector('.preview-value').textContent === 'Forteresse −4 PV KO', 'enemy targeting a building must show the building name and damage without the Ennemi label')
-  reset()
+  await reset()
   report('Unselected hover uses outgoing sequential forecasts, waiting explanations and immutable state')
 
   cell(2, 1).focus()
@@ -130,7 +130,7 @@ try {
   cell(4, 2).click()
   report('Friendly preview, board marks and keyboard reading remain usable beside enemy information')
 
-  reset()
+  await reset()
   cell(2, 2).click(); cell(2, 3).click()
   check(preview().hidden, 'player action playback immediately hides enemy forecast')
   await until(ready, 'player move')
@@ -141,20 +141,20 @@ try {
   check(preview().hidden, 'pan suppression must apply to enemy preview')
   scroll.classList.remove('map-scroll--dragging'); hover(2, 1)
   check(!preview().hidden, 'forecast must return after panning')
-  reset()
+  await reset()
   check(preview().hidden && text() === '', 'restart clears old preview')
   hover(2, 1)
   check(text().includes('HP 12 → 8'), 'restart uses the new match state')
   win.fixtureGame.winner = 1; hover(2, 1)
   check(preview().hidden, 'terminal matches hide enemy forecasts')
-  reset(); hover(2, 1)
+  await reset(); hover(2, 1)
   get('#end-turn').click()
   check(preview().hidden, 'enemy playback must immediately hide inspection')
   await until(ready, 'enemy turn')
   check(cell(2, 3).getAttribute('aria-label').includes('5 of 12'), 'actual coordinated attacks must match the predicted push and combined damage')
   report('State changes, pan suppression, restart, terminal state and actual enemy resolution agree with forecast')
 
-  reset()
+  await reset()
   frame.style.width = '360px'; frame.style.height = '500px'
   await new Promise(win.requestAnimationFrame)
   cell(4, 2).click(); cell(2, 1).focus()
@@ -165,7 +165,7 @@ try {
   nearCell(2, 1)
   report('Compact mouse and keyboard badges preserve accessible details without bottom-left or native tooltips')
 
-  reset()
+  await reset()
   const game = win.fixtureGame, enemy = game.map[2][1].unit
   let previous = { row: 2, column: 1 }
   for (const [row, column] of [[0, 0], [0, 11], [9, 11], [9, 0]]) {
@@ -177,7 +177,7 @@ try {
     await paint()
     nearCell(row, column)
   }
-  reset()
+  await reset()
   const centered = win.fixtureGame
   centered.map[4][5].unit = centered.map[2][1].unit
   centered.map[2][1].unit = null
@@ -198,7 +198,7 @@ try {
   nearCell(4, 5, 'three rows in a short viewport')
   frame.style.width = '360px'; frame.style.height = '500px'
   await paint()
-  reset(); cell(2, 1).focus()
+  await reset(); cell(2, 1).focus()
   const scrollMap = get('.map-scroll'), bounds = cell(2, 1).getBoundingClientRect()
   const baseSize = parseFloat(scrollMap.style.getPropertyValue('--tile-size'))
   for (let step = 0; step < 4; step++) scrollMap.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
@@ -220,7 +220,7 @@ try {
   cell(2, 1).scrollIntoView({ block: 'center', inline: 'center' })
   await paint(); nearCell(2, 1, 'resize')
   report('Badge placement survives all four corners, zoom, scrolling and resize without covering the source')
-  reset()
+  await reset()
   const sequence = win.fixtureGame, shooter = sequence.map[3][2].unit
   sequence.map[3][2].unit = null
   sequence.map[1][3].unit = shooter
@@ -228,7 +228,7 @@ try {
   cell(0, 0).click(); hover(1, 3)
   check(cell(2, 2).querySelector('.preview-badge')?.textContent.includes('−3 HP') && !cell(2, 3).querySelector('.preview-badge'), 'later shot after a planned push must label the current ally, not its empty future cell')
   report('Sequential enemy damage follows the current victim before earlier planned pushes')
-  reset()
+  await reset()
   frame.style.width = '360px'
   await paint()
   cell(4, 2).click(); cell(2, 1).focus()

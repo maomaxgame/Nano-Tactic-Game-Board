@@ -41,7 +41,7 @@ async function until(predicate, message, timeout = 20000) {
 }
 
 try {
-  await until(() => frame.contentDocument?.querySelector('.tile-health'), 'game loaded')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-health'), 'game loaded')
   const doc = frame.contentDocument
   const win = frame.contentWindow
   win.addEventListener('error', (event) => errors.push(event.message))
@@ -55,7 +55,7 @@ try {
   const baseSize = tileSize()
   const stage = (kind) => table.dataset.stage === kind
   const ready = () => !doc.querySelector('#end-turn').disabled && stage('planning')
-  const restart = () => doc.querySelector('#restart-match').click()
+  const restart = async () => { doc.querySelector('#restart-match').click(); await until(ready, 'restart introduction') }
   const wheel = (delta, x, y, mode = 0) => map.dispatchEvent(new win.WheelEvent('wheel', {
     deltaY: delta, deltaMode: mode, clientX: x, clientY: y, bubbles: true, cancelable: true,
   }))
@@ -70,7 +70,7 @@ try {
   check(doc.querySelectorAll('.intent-target').length === 0 && doc.querySelectorAll('.tile--intent').length === 3, 'target cells retain their backgrounds without foreground brackets')
   clickCell(3, 2)
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at the default 100% scale')
-  restart()
+  await restart()
   report('Graphical health and all enemy threats appear without map ID badges')
 
   const point = center()
@@ -93,7 +93,7 @@ try {
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at 50%')
   cell(3, 3).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(!doc.querySelector('#attack-preview').hidden, 'hover must preview attacks at 50%')
-  restart()
+  await restart()
   report('50% zoom limit, health visibility, cell selection and hover previews')
   for (let index = 0; index < 30; index++) wheel(-1000, point.x, point.y)
   await until(() => tileSize() === baseSize * 2, '200% maximum')
@@ -131,11 +131,11 @@ try {
   check(cell(3, 4).getAttribute('aria-label').includes('8 of 12 health'), 'push must move the damaged target to the next cell')
   report('Aim and travel precede damage; hit, graphical health and push match actual resolution')
 
-  restart()
+  await restart()
   clickCell(3, 2)
   clickCell(3, 3)
   check(stage('aim'), 'restart fixture must start during playback')
-  restart()
+  await restart()
   await new Promise((resolve) => setTimeout(resolve, 1000))
   check(ready() && health(3, 3) === 100 && !doc.querySelector('.action-connection'), 'restart must cancel all stale combat work')
   report('Restart during preparation cancels playback and stale effects')
@@ -157,13 +157,14 @@ try {
   check(doc.querySelector('.tile--ruin'), 'destroyed buildings must appear as ruins')
   report('Destruction clears dead building health and leaves visible ruins')
 
-  restart()
+  await restart()
   doc.querySelector('#rows').value = '15'
   doc.querySelector('#columns').value = '20'
   doc.querySelector('#size-form').requestSubmit()
   check(doc.querySelectorAll('.tile-button').length === 300, 'map resize must rebuild the full board')
+  await until(ready, 'resized match introduction')
   check(!doc.querySelector('.action-connection') && ready(), 'resize must clear combat and preserve interaction')
-  restart()
+  await restart()
   check(doc.querySelectorAll('.tile-button').length === 120, 'restart must restore original dimensions')
   report('Map resize and restart clear stale effects and preserve cell interaction')
 

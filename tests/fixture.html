@@ -22,12 +22,16 @@ SoundEffects.prototype.play = function(cue) {
   return play.call(this, cue)
 }
 const query = new URLSearchParams(location.search)
-if (query.has('capture')) {
-  const { ActionPlayback } = await import('/src/combat-animation.ts')
-  const play = ActionPlayback.prototype.play
-  ActionPlayback.prototype.play = function(steps) {
-    const scale = query.get('capture') === 'attack' && steps.length === 1 ? 1 : 1000
-    return play.call(this, steps.map((step) => ({ ...step, duration: step.duration * scale })))
+if (query.get('motion') === 'controlled') {
+  const nativeMatchMedia = window.matchMedia.bind(window)
+  window.fixtureMotion = Object.assign(new EventTarget(), { matches: false, media: '(prefers-reduced-motion: reduce)' })
+  window.matchMedia = (media) => media === window.fixtureMotion.media ? window.fixtureMotion : nativeMatchMedia(media)
+}
+if (query.has('hold-artwork')) {
+  const decode = Image.prototype.decode
+  Image.prototype.decode = function() {
+    const decoded = decode.call(this)
+    return this.src.includes('unit-animations') ? decoded.then(() => new Promise((resolve) => { window.fixtureReleaseArtwork = resolve })) : decoded
   }
 }
 if (query.get('audio') === 'blocked') {
@@ -44,6 +48,15 @@ if (query.get('audio') === 'blocked') {
   }
 }
 await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}&run=${Date.now()}`)
+while (document.querySelector('#map-table').getAttribute('aria-busy') === 'true') await new Promise((resolve) => setTimeout(resolve, 16))
+if (query.has('capture')) {
+  const { ActionPlayback } = await import('/src/combat-animation.ts')
+  const play = ActionPlayback.prototype.play
+  ActionPlayback.prototype.play = function(steps) {
+    const scale = query.get('capture') === 'attack' && steps.length === 1 ? 1 : 1000
+    return play.call(this, steps.map((step) => ({ ...step, duration: step.duration * scale })))
+  }
+}
 if (query.get('fixture') === 'ranged') {
   const cell = (row, column) => document.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const preview = query.get('preview')
@@ -51,5 +64,6 @@ if (query.get('fixture') === 'ranged') {
   const target = { player: [5, 4], enemy: [1, 7], interception: [2, 4] }[preview]
   if (target) cell(...target).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
 }
+window.fixtureReady = true
 </script>
 </html>

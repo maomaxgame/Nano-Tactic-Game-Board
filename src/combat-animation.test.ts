@@ -8,7 +8,7 @@ function assert(condition: boolean, message: string): asserts condition {
 
 const api = animation as unknown as {
   strikeSequence?: (outcome: AttackForecast, targetPresent?: boolean) => { kind: string, effects: AttackForecast['effects'] }[]
-  ActionPlayback?: new () => { readonly busy: boolean, play: (steps: { duration: number, show: () => void }[]) => Promise<boolean>, cancel: () => void }
+  ActionPlayback?: new () => { readonly busy: boolean, play: (steps: { duration: number, show: () => void | Promise<void> }[]) => Promise<boolean>, cancel: () => void }
   intentConnections?: (plans: ReturnType<typeof enemyAttackPreviews>) => { order: number, path: string, from: { x: number, y: number }, to: { x: number, y: number }, start: { x: number, y: number }, end: { x: number, y: number } }[]
   displayedIntents?: (current: ReturnType<typeof enemyAttackPreviews>, before: ReturnType<typeof enemyAttackPreviews> | null, stage: { kind: string, effects: AttackForecast['effects'] } | null) => ReturnType<typeof enemyAttackPreviews>
   strikeFeedback?: (unitID: number, stage: { kind: string, effects: AttackForecast['effects'] }) => { cue: string | null, impact: string | null }
@@ -104,15 +104,43 @@ console.log('✓ enemy Pusher contact with buildings stays distinct from empty-t
 assert(typeof api.ActionPlayback === 'function', 'playback must own pending callbacks and input lock')
 const playback = new api.ActionPlayback()
 const shown: string[] = []
-const cancelled = playback.play([{ duration: 10, show: () => shown.push('old hit') }, { duration: 1, show: () => shown.push('stale death') }])
+const cancelled = playback.play([{ duration: 10, show: () => { shown.push('old hit') } }, { duration: 1, show: () => { shown.push('stale death') } }])
 assert(playback.busy, 'playback must lock synchronously before another action can start')
-assert(!await playback.play([{ duration: 1, show: () => shown.push('overlap') }]), 'rapid input must not overwrite active playback')
+assert(!await playback.play([{ duration: 1, show: () => { shown.push('overlap') } }]), 'rapid input must not overwrite active playback')
 playback.cancel()
 assert(!await cancelled && !playback.busy, 'restart/resize cancellation must settle pending work and release lock')
-assert(await playback.play([{ duration: 1, show: () => shown.push('new hit') }, { duration: 1, show: () => shown.push('new death') }]), 'fresh playback must work after cancellation')
+assert(await playback.play([{ duration: 1, show: () => { shown.push('new hit') } }, { duration: 1, show: () => { shown.push('new death') } }]), 'fresh playback must work after cancellation')
 await new Promise((resolve) => setTimeout(resolve, 20))
 assert(shown.join(',') === 'old hit,new hit,new death' && !playback.busy, 'old callbacks must never mutate a restarted mission or unlock fresh playback')
 console.log('✓ playback locks rapid input, settles cancellation and drops stale callbacks')
+
+let land!: () => void
+const arrivals: string[] = []
+const introduced = playback.play([
+  { duration: 0, show: async () => { arrivals.push('players'); await new Promise<void>((resolve) => { land = resolve }) } },
+  { duration: 0, show: () => { arrivals.push('enemies') } },
+])
+await new Promise((resolve) => setTimeout(resolve, 10))
+assert(playback.busy && arrivals.join() === 'players', 'enemies and input must wait for actual player animation completion, not a timer')
+land()
+assert(await introduced && arrivals.join() === 'players,enemies' && !playback.busy, 'finished player animation must release the enemy stage then input')
+
+let rejectOld!: (error: Error) => void
+const oldArrival = playback.play([{ duration: 0, show: () => new Promise<void>((_resolve, reject) => { rejectOld = reject }) }])
+playback.cancel()
+let landFresh!: () => void
+const freshArrival = playback.play([{ duration: 0, show: () => new Promise<void>((resolve) => { landFresh = resolve }) }])
+rejectOld(new Error('cancelled animation'))
+await new Promise((resolve) => setTimeout(resolve, 10))
+assert(!await oldArrival && playback.busy, 'a stale rejected animation must not unlock or reject a new match')
+landFresh()
+assert(await freshArrival && !playback.busy, 'new match must finish after stale animation rejection')
+
+const failedArrival = playback.play([{ duration: 0, show: async () => { throw new Error('arrival failed') } }])
+let failure = ''
+try { await failedArrival } catch (error) { failure = (error as Error).message }
+assert(failure === 'arrival failed' && !playback.busy, 'a current async presentation failure must reject and release its input lock')
+console.log('✓ async presentation waits for real completion and safely handles cancellation and errors')
 
 assert(typeof api.intentConnections === 'function', 'planning must expose visible directional connections')
 const intentions = field()

@@ -19,7 +19,7 @@ async function until(predicate, message) {
   }
 }
 try {
-  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument.querySelector('.tile-unit'), 'fixture ready')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument.querySelector('.tile-unit'), 'fixture ready')
   const doc = frame.contentDocument, win = frame.contentWindow
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const game = () => win.fixtureGame
@@ -51,6 +51,12 @@ try {
     check(destination && Number(win.getComputedStyle(destination).opacity) === 1, 'destination preview must be fully visible')
     const actual = ghost.querySelector('.tile-unit'), copy = destination.querySelector('.tile-unit')
     check(actual.className === copy.className && actual.style.cssText === copy.style.cssText, 'preview must reuse selected unit identity and drawn poses')
+    check(Math.abs(actual.getBoundingClientRect().width - copy.getBoundingClientRect().width) < 1, 'movement previews must retain full-size units, including building destinations')
+    if (row === 1) {
+      const building = cell(row, 2).querySelector('.tile-building')
+      check(building.getBoundingClientRect().top < copy.getBoundingClientRect().top, 'building preview must remain behind the arriving player sprite')
+      check(win.getComputedStyle(copy).filter.includes('rgb(164, 228, 237)'), 'building preview must show the same permanent outline as its confirmed occupant')
+    }
     check(destination.getAttribute('aria-hidden') === 'true' && win.getComputedStyle(destination).pointerEvents === 'none', 'preview must be noninteractive and hidden from accessibility tree')
     check(JSON.stringify(game()) === before, 'preview must not change position, health, movement or undo history')
     hover(row, 3)

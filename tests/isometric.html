@@ -23,11 +23,11 @@ await new Promise((resolve) => frame.addEventListener('load', resolve, { once: t
 try {
   const doc = frame.contentDocument
   const win = frame.contentWindow
-  for (let attempt = 0; attempt < 300 && !doc.querySelector('.tile-button'); attempt++) {
+  for (let attempt = 0; attempt < 300 && !win.fixtureReady; attempt++) {
     await new Promise((resolve) => win.requestAnimationFrame(resolve))
   }
   const table = doc.querySelector('#map-table')
-  check(table, 'game fixture must finish loading')
+  check(table && win.fixtureReady, 'game fixture must finish loading and introducing units')
   check(win.getComputedStyle(table).transform !== 'none', 'playable ground must use an isometric projection')
   check(doc.querySelectorAll('.tile-content').length === doc.querySelectorAll('.tile-button').length, 'all tile objects need upright content')
   check(win.getComputedStyle(doc.querySelector('.mission-panel')).transform === 'none', 'HUD must remain flat')

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit arrival browser checks</title>
+<style>body{margin:12px;background:#111b19;color:#e8eee7;font:14px system-ui}iframe{display:block;width:1200px;max-width:100%;height:760px;border:1px solid #53616a}li{margin:5px 0}</style>
+<h1 id="status" role="status">Running unit arrival checks…</h1>
+<ol id="results"></ol>
+<iframe title="Unit arrival fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = (message) => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+let win, doc, table, game, observer
+const get = (selector) => doc.querySelector(selector)
+const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+const groups = (team) => [...doc.querySelectorAll(`.unit-group:has(.piece-team-${team})`)]
+const ready = () => table.dataset.stage === 'planning' && table.getAttribute('aria-busy') === 'false'
+let stages = []
+async function load(mode = 'movement', extra = '') {
+  if (win) check(win.fixtureErrors.length === 0, `runtime errors before reload: ${win.fixtureErrors.join('; ')}`)
+  observer?.disconnect()
+  frame.src = `/tests/fixture.html?fixture=${mode}&${extra}`
+  await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument.querySelector('.unit-group'), 'fixture starts')
+  win = frame.contentWindow; doc = frame.contentDocument; table = get('#map-table'); game = win.fixtureGame
+  stages = [table.dataset.stage]
+  observer = new win.MutationObserver(() => { if (stages.at(-1) !== table.dataset.stage) stages.push(table.dataset.stage) })
+  observer.observe(table, { attributes: true, attributeFilter: ['data-stage'] })
+}
+function locked() {
+  const before = JSON.stringify(win.fixtureGame)
+  const friendly = doc.querySelector('.tile-button:has(.piece-team-0)')
+  friendly.click()
+  friendly.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  get('#end-turn').click()
+  get('#undo-move').click()
+  check(table.getAttribute('aria-busy') === 'true' && get('#end-turn').disabled && get('#undo-move').disabled, 'arrivals must keep tactical controls locked and map busy')
+  check(!get('.tile--selected') && JSON.stringify(win.fixtureGame) === before, 'rapid click/keyboard/turn/undo input must not mutate or select units during arrival')
+}
+try {
+  await load()
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const opening = JSON.stringify(game)
+  if (reduced) {
+    check(ready() && !get('#end-turn').disabled, 'reduced motion must show a ready board immediately')
+    check([...groups(0), ...groups(1)].every((group) => group.getAnimations().length === 0), 'reduced motion must not create falling animations')
+  } else {
+    check(table.dataset.stage === 'arrival-player', 'initial load must introduce player units before enemies')
+    locked()
+    check(groups(1).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'enemies and their health bars must remain hidden while players arrive')
+    await until(() => groups(0).every((group) => group.getAnimations().length > 0), 'player animations start')
+    const playerAnimations = groups(0).flatMap((group) => group.getAnimations())
+    for (const animation of playerAnimations) {
+      const frames = animation.effect.getKeyframes()
+      check(/^translateY\(-/.test(frames[0].transform) && ['translateY(0px)', 'translateY(0)', 'none'].includes(frames.at(-1).transform), 'arrival must descend vertically to the existing screen anchor')
+    }
+    await until(() => table.dataset.stage === 'arrival-enemy', 'enemy arrivals')
+    check(playerAnimations.every((animation) => animation.playState === 'finished'), 'every player animation must finish before any enemy begins')
+    check(groups(0).every((group) => Number(win.getComputedStyle(group).opacity) === 1), 'landed players must remain visible during enemy arrival')
+    locked()
+    await until(ready, 'opening completed')
+    check(stages.join() === 'arrival-player,arrival-enemy,planning', 'opening stages must run once in player-first order')
+  }
+  check(JSON.stringify(game) === opening, 'introduction must preserve positions, health, intents, actions and turn state')
+  check(!get('#end-turn').disabled && table.getAttribute('aria-busy') === 'false', 'gameplay must unlock after the introduction')
+  report(`Initial load preserves state and ${reduced ? 'starts immediately under reduced motion' : 'lands all players before enemies, with input locked throughout'}`)
+
+  cell(1, 1).click(); cell(1, 2).click()
+  check(table.dataset.stage === 'move', 'normal movement must work after arrival')
+  await until(ready, 'first player move')
+  check(game.map[1][2].unit?.teamID === 0 && !game.map[1][1].unit, 'first move must commit onto the building normally')
+  check(get('.tile--stacked .piece-team-0') && !get('.map-movement'), 'occupied-building rendering and movement cleanup must survive introduction')
+  report('Normal selection and movement onto a building work immediately after the introduction')
+
+  for (const phase of reduced ? ['planning'] : ['arrival-player', 'arrival-enemy']) {
+    get('#restart-match').click()
+    await until(() => table.dataset.stage === phase, `restart reaches ${phase}`)
+    const discarded = win.fixtureGame
+    const oldAnimations = [...groups(0), ...groups(1)].flatMap((group) => group.getAnimations())
+    get('#restart-match').click()
+    const fresh = win.fixtureGame
+    check(fresh !== discarded && fresh.playerTurn === 1, 'restart during arrival must replace the match without advancing turns')
+    if (!reduced) locked()
+    await until(ready, 'newest restart completes')
+    check(win.fixtureGame === fresh && oldAnimations.every((animation) => animation.playState === 'idle'), 'stale arrival animations must be cancelled without overwriting the new match')
+  }
+  report('Restart during either arrival stage cancels stale work and leaves the newest match playable')
+
+  get('#open-size').click()
+  get('#rows').value = '11'; get('#columns').value = '13'
+  get('#size-form').requestSubmit()
+  check(!get('#size-dialog').open && win.fixtureGame.map.length === 11 && win.fixtureGame.map[0].length === 13, 'resizing must start the chosen board and close settings')
+  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-player'), 'resized match must follow the same introduction path')
+  await until(ready, 'resized introduction')
+  get('#new-match').click()
+  check(win.fixtureGame.map.length === 10 && win.fixtureGame.map[0].length === 12, 'new battle must restore default dimensions')
+  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-player'), 'new-battle handler must introduce the new match')
+  await until(ready, 'new battle introduction')
+  report('Resize and new battle reuse the introduction and preserve existing dimension rules')
+
+  await load('mission-survival')
+  await until(ready, 'survival introduction')
+  stages = []
+  const initialEnemies = groups(1).length
+  for (let round = 0; round < 3; round++) {
+    get('#end-turn').click()
+    await until(ready, 'survival turn')
+  }
+  check(win.fixtureGame.playerTurn === 4 && groups(1).length > initialEnemies && win.fixtureGame.waveReport.length > 0, 'normal turns and an actual reinforcement wave must complete')
+  check(!stages.some((stage) => stage.startsWith('arrival-')), 'turns and reinforcement waves must not replay match arrivals')
+  report('Normal turns and actual reinforcement spawning never replay the introduction')
+
+  await load('players-only')
+  check(groups(1).length === 0, 'missing-team fixture must contain no enemies')
+  await until(ready, 'player-only introduction')
+  check(!stages.includes('arrival-enemy'), 'missing enemies must not add an empty arrival stage')
+  report('A missing enemy team does not add an empty stage or leave the board locked')
+
+  if (!reduced) {
+    await load('movement', 'hold-artwork')
+    await until(() => typeof win.fixtureReleaseArtwork === 'function', 'sprite decode held')
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    check(table.dataset.stage === 'arrival-player' && groups(0).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'cold artwork must keep arrivals waiting, not let invisible units finish')
+    locked()
+    win.fixtureReleaseArtwork()
+    await until(ready, 'decoded sprite arrival')
+    report('Cold sprite loading waits safely before visible arrival animations')
+  }
+
+  await load('movement', 'motion=controlled')
+  check(table.dataset.stage === 'arrival-player', 'controlled preference fixture must start normal arrivals')
+  win.fixtureMotion.matches = true
+  win.fixtureMotion.dispatchEvent(new win.Event('change'))
+  check(ready() && !get('#end-turn').disabled && [...groups(0), ...groups(1)].every((group) => group.getAnimations().length === 0), 'enabling reduced motion during arrival must immediately settle and unlock the board')
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  check(ready(), 'cancelled arrival must not return after reduced motion takes effect')
+  report('A reduced-motion preference change during arrival settles every unit immediately')
+
+  check(win.fixtureErrors.length === 0, `runtime errors: ${win.fixtureErrors.join('; ')}`)
+  observer.disconnect()
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} unit arrival checks (${reduced ? 'reduced' : 'normal'} motion)`
+} catch (error) {
+  observer?.disconnect()
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL after ${results.children.length} checks: ${error.message}`
+}
+</script>
+</html>

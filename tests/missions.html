@@ -42,7 +42,7 @@ function controls() {
 async function load(mode) {
   frame.src = `/tests/fixture.html?fixture=${mode}`
   await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
-  await until(() => frame.contentDocument.querySelector('.tile-unit'), 'fixture loaded')
+  await until(() => frame.contentWindow.fixtureReady && frame.contentDocument.querySelector('.tile-unit'), 'fixture loaded')
   return controls()
 }
 async function end(c) {
@@ -54,7 +54,7 @@ function visible(c, selector) {
   check(!element.hidden && box.height > 0 && box.top >= 0 && box.bottom <= c.win.innerHeight && box.right <= c.win.innerWidth && box.left >= 0, `${selector} must stay visible at screen edge`)
 }
 try {
-  await until(() => frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
   let c = controls()
   const firstIcon = c.get('#enemy-order button')
   const firstEnemy = c.cell(Number(firstIcon.dataset.enemyRow), Number(firstIcon.dataset.enemyColumn))
@@ -108,6 +108,7 @@ try {
   check(!c.get('.spawn-marker') && c.get('#wave-announcement').hidden && c.get('#mission-wave').textContent.includes('dans 3 tours'), 'arrival removes warning and schedules next countdown')
   check(c.get('#wave-report').textContent.includes('2 dégâts') && c.get('#wave-report').textContent.includes('Renfort arrivé'), 'arrival report explains both outcomes')
   c.get('#restart-match').click()
+  await until(c.ready, 'restart introduction after wave')
   check(c.ready() && c.get('#mission-status').textContent.includes('Tour 1 / 10') && !c.get('.spawn-marker') && c.get('#wave-report').hidden, 'restart clears prior mission wave state')
   report('Partial blocking, one-time 2 HP damage, individual arrivals, next schedule and restart cleanup')
 
@@ -135,6 +136,7 @@ try {
     if (restartDuringDeath) {
       c.get('#restart-match').click()
       await new Promise((resolve) => setTimeout(resolve, 800))
+      await until(c.ready, 'restart introduction after cancelled death')
       check(c.ready() && !c.outcome() && !c.get('.tile--dying') && c.get('#mission-status').textContent.includes('Tour 1 / 10'), 'restart must cancel stale blocking death/result')
     } else {
       await until(c.outcome, 'lethal blocking defeat')

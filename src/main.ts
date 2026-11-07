@@ -8,6 +8,7 @@ import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnection
 import { SoundEffects } from './sfx'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
 import { unitAnimationState, unitFacing, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
+import unitArtworkUrl from './assets/unit-animations.png'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -129,6 +130,7 @@ let touchDestination: Position | null = null
 let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
+let arrivingTeam: 0 | 1 | null = null
 let strikeStage: StrikeStage | null = null
 let impact: 'projectile' | 'melee' | 'grenade' | null = null
 let viewMap: GameCell[][] | null = null
@@ -142,6 +144,9 @@ const sounds = new SoundEffects()
 document.addEventListener('pointerdown', () => sounds.unlock(), { capture: true })
 document.addEventListener('keydown', () => sounds.unlock(), { capture: true })
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const unitArtwork = new Image()
+unitArtwork.src = unitArtworkUrl
+const unitArtworkReady = unitArtwork.decode().catch(() => {})
 let zoom = 1
 let targetZoom = 1
 let zoomFrame = 0
@@ -211,6 +216,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
   const isRuin = cell.buildingHealth === 0
+  const isStacked = cell.buildingID !== 0 && cell.buildingID !== 3 && !isRuin && cell.unit !== null
   const isSelected = selected !== null && positionKey(selected) === key
   const strike = visual?.kind === 'attack' ? visual : null
   const spawnBlock = strike?.outcome.effects.some(({ cause }) => cause === 'reinforcement')
@@ -234,7 +240,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
     game.turn === 0 && game.winner === null && (cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
-    cell.buildingID !== 0 && cell.buildingID !== 3 && !isRuin && cell.unit !== null ? 'tile--stacked' : '',
+    isStacked ? 'tile--stacked' : '',
+    isStacked && cell.unit?.teamID === 0 ? 'tile--player-building' : '',
     isSelected ? 'tile--selected' : '',
     moves.has(key) ? 'tile--move' : '',
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
@@ -540,7 +547,7 @@ function renderMap(focus?: Position) {
     }))
   }
   renderedCells = cells
-  table.dataset.stage = strikeStage?.kind ?? visual?.kind ?? 'planning'
+  table.dataset.stage = arrivingTeam === null ? strikeStage?.kind ?? visual?.kind ?? 'planning' : arrivingTeam === 0 ? 'arrival-player' : 'arrival-enemy'
   table.setAttribute('aria-busy', String(playback.busy))
   renderConnections(plans)
   renderEnemyOrder()
@@ -580,7 +587,7 @@ function renderMap(focus?: Position) {
     document.querySelector<HTMLElement>('#result-secondary')!.textContent = secondary.text
     newMatchButton.focus({ preventScroll: true })
   }
-  const stageMessage = visual?.kind === 'attack' && strikeStage
+  const stageMessage = arrivingTeam !== null ? `${arrivingTeam === 0 ? 'Player' : 'Enemy'} units arriving.` : visual?.kind === 'attack' && strikeStage
     ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
@@ -596,6 +603,7 @@ function clearTimers() {
   targetZoom = zoom
   zoomAnchor = null
   playback.cancel()
+  arrivingTeam = null
   sounds.clear()
   for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
   viewMap = null
@@ -607,17 +615,54 @@ function clearTimers() {
   visual = null
 }
 
+async function presentArrivals(): Promise<void> {
+  const teams = ([0, 1] as const).filter((team) => game.map.some((row) => row.some((cell) => cell.unit?.teamID === team)))
+  if (reducedMotion.matches || !teams.length) return
+  const currentGame = game
+  const animations: Animation[] = []
+  try {
+    await playback.play(teams.map((team) => ({ duration: 80, show: async () => {
+      arrivingTeam = team
+      renderMap()
+      await unitArtworkReady
+      if (game !== currentGame || arrivingTeam !== team) return
+      const arrivals = [...table.querySelectorAll<HTMLElement>(`.unit-group:has(.piece-team-${team})`)].map((group) => group.animate([
+        { transform: 'translateY(-180%)', opacity: 0 },
+        { transform: 'translateY(0)', opacity: 1 },
+      ], { duration: 450, easing: 'cubic-bezier(.2, .7, .3, 1)', fill: 'both' }))
+      animations.push(...arrivals)
+      await Promise.all(arrivals.map((animation) => animation.finished.catch(() => {})))
+    } })))
+  } finally {
+    for (const animation of animations) animation.cancel()
+    if (game === currentGame && arrivingTeam !== null) {
+      arrivingTeam = null
+      renderMap()
+    }
+  }
+}
+
+reducedMotion.addEventListener('change', () => {
+  if (!reducedMotion.matches || arrivingTeam === null) return
+  playback.cancel()
+  arrivingTeam = null
+  for (const group of table.querySelectorAll('.unit-group')) for (const animation of group.getAnimations()) animation.cancel()
+  renderMap()
+})
+
 function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duration: number, faceMovement = true) {
   if (reducedMotion.matches) return
   const destination = table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)
   const group = destination?.querySelector('.unit-group')
   if (!destination || !group) return
+  const destinationTile = destination.closest<HTMLElement>('.tile')!
   const layer = document.createElement('tbody')
   layer.className = 'map-movement'
   layer.setAttribute('aria-hidden', 'true')
   const mover = layer.insertRow().insertCell()
   mover.className = 'tile tile-mover'
-  mover.style.cssText = destination.closest<HTMLElement>('.tile')!.style.cssText
+  mover.classList.toggle('tile--player-building', destinationTile.classList.contains('tile--player-building'))
+  mover.style.cssText = destinationTile.style.cssText
   mover.style.left = `calc(${action.to.column} * var(--tile-size))`
   mover.style.top = `calc(${action.to.row} * var(--tile-size))`
   const content = document.createElement('span')
@@ -729,6 +774,7 @@ function startMatch(map: Cell[][], message: string) {
   centerMap()
   mapScroll.focus({ preventScroll: true })
   sounds.play('confirm')
+  void presentArrivals().catch(console.error)
 }
 
 function clearError() {
@@ -1101,3 +1147,4 @@ window.addEventListener('resize', () => {
 })
 renderMap()
 centerMap()
+void presentArrivals().catch(console.error)

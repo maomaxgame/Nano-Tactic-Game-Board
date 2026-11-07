@@ -17,7 +17,7 @@ const until = async (predicate) => {
   }
 }
 try {
-  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'))
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'))
   const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
   const table = doc.querySelector('#map-table'), reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
   const cell = (r, c) => doc.querySelector(`[data-row="${r}"][data-column="${c}"]`)

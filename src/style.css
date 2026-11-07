@@ -92,7 +92,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile-building { z-index: 2; transform: translateY(-8%); }
 .tile-bridge { position: absolute; z-index: 1; top: 29%; left: -1px; width: calc(100% + 2px); height: 42%; border-block: 3px solid #e2d3a9; background: repeating-linear-gradient(90deg, #a69a7d 0 6px, #514e43 6px 8px); box-shadow: 0 2px 0 #29332e; }
 .unit-group { position: absolute; z-index: 4; inset: 0; pointer-events: none; }
-.tile-unit, .tile-building, .tile-bridge { --piece-outline: #000; filter: grayscale(var(--piece-grayscale, 0)) drop-shadow(1px 0 0 var(--piece-outline)) drop-shadow(-1px 0 0 var(--piece-outline)) drop-shadow(0 1px 0 var(--piece-outline)) drop-shadow(0 -1px 0 var(--piece-outline)); }
+.tile-unit, .tile-building, .tile-bridge { --piece-outline: #000; filter: grayscale(var(--piece-grayscale, 0)) drop-shadow(1px 0 0 var(--piece-outline)) drop-shadow(-1px 0 0 var(--piece-outline)) drop-shadow(0 1px 0 var(--piece-outline)) drop-shadow(0 -1px 0 var(--piece-outline)) var(--piece-highlight, brightness(1)); }
 .tile-unit { z-index: 4; }
 .tile-button:is(:hover, :focus-visible) :is(.tile-unit, .tile-building, .tile-bridge) { --piece-outline: #fff; }
 .piece-building-1 { --sprite-x: 0%; --sprite-y: 33.3333%; }
@@ -106,15 +106,15 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .piece-team-1 { --sprite-y: 100%; --sprite-gutter: 0%; }
 /* The red atlas row sits 18% higher than the blue row. */
 .tile-unit.piece-team-1:not(.piece-unit-3), .enemy-order-piece.piece-team-1:not(.piece-unit-3) { transform: translateY(18%); }
-:is(.tile--stacked, .tile--preview-stacked) .tile-building { top: 28%; left: 0; right: auto; bottom: auto; width: 50%; height: 50%; }
-:is(.tile--stacked, .tile--preview-stacked) .tile-unit { top: 28%; left: auto; right: 0; bottom: auto; width: 50%; height: 50%; }
+.tile--stacked:not(.tile--player-building) .tile-building { top: 28%; left: 0; right: auto; bottom: auto; width: 50%; height: 50%; }
+.tile--stacked:not(.tile--player-building) .tile-unit { top: 28%; left: auto; right: 0; bottom: auto; width: 50%; height: 50%; }
 .tile-health { position: absolute; z-index: 9; bottom: 6%; left: 11%; right: 11%; height: clamp(4px, calc(var(--tile-size) * .11), 8px); border: 1px solid #0c1813; border-radius: 1px; background: #101813; box-shadow: 0 0 0 1px #e6ead17a; pointer-events: none; }
 .tile-health > span { display: block; width: var(--health); height: 100%; background: var(--health-color); box-shadow: inset 0 1px #ffffff80; }
 .tile-health--0 { --health-color: #79e2eb; }
 .tile-health--1 { --health-color: #ff9e8d; }
 .tile-health--building { --health-color: #f0d99f; }
-:is(.tile--stacked, .tile--preview-stacked) .tile-health { left: 53%; right: 5%; }
-:is(.tile--stacked, .tile--preview-stacked) .tile-health--building { left: 5%; right: 53%; }
+.tile--stacked:not(.tile--player-building) .tile-health { left: 53%; right: 5%; }
+.tile--stacked:not(.tile--player-building) .tile-health--building { left: 5%; right: 53%; }
 .effect-badge { position: absolute; z-index: 11; top: 48%; left: 50%; min-width: max-content; padding: 3px 5px; border: 2px solid #fff0df; border-radius: 3px; color: #fff; background: #9e2e24; box-shadow: 0 2px 7px #000b; font: 900 13px/1 'Courier New', monospace; transform: translate(-50%, -50%); pointer-events: none; animation: effect-pop 300ms ease-out; }
 .effect-badge--failure { border-color: #ffe6a0; color: #fff4ca; background: #453017; font-size: 10px; }
 
@@ -300,9 +300,13 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile-content .tile-unit, .tile-content .tile-unit.piece-team-1:not(.piece-unit-3) { transform: translateY(calc(-28% + var(--unit-anchor, 0%))); }
 .tile-content .tile-health { --bar-height: clamp(4px, calc(var(--tile-size) * .11), 8px); top: calc((var(--unit-head) - .28) * var(--tile-size) - var(--bar-height) - 2px); bottom: auto; height: var(--bar-height); }
 .tile-content .tile-health--building { top: calc((var(--building-head) - .28) * var(--tile-size) - var(--bar-height) - 2px); }
-:is(.tile--stacked, .tile--preview-stacked) .tile-content .tile-building { transform: translateY(-38%); }
-:is(.tile--stacked, .tile--preview-stacked) .tile-content .tile-health { top: calc((.14 + var(--unit-head) * .5) * var(--tile-size) - var(--bar-height) - 2px); }
-:is(.tile--stacked, .tile--preview-stacked) .tile-content .tile-health--building { top: calc((.09 + var(--building-head) * .5) * var(--tile-size) - var(--bar-height) - 2px); }
+.tile--stacked:not(.tile--player-building) .tile-content .tile-building { transform: translateY(-38%); }
+.tile--stacked:not(.tile--player-building) .tile-content .tile-health { top: calc((.14 + var(--unit-head) * .5) * var(--tile-size) - var(--bar-height) - 2px); }
+.tile--stacked:not(.tile--player-building) .tile-content .tile-health--building { top: calc((.09 + var(--building-head) * .5) * var(--tile-size) - var(--bar-height) - 2px); }
+:is(.tile--player-building, .tile--preview-stacked) .tile-building { transform: translate(-14%, -48%); }
+:is(.tile--player-building, .tile--preview-stacked) .tile-health--building { left: 0; right: 35%; top: calc((var(--building-head) - .48) * var(--tile-size) - var(--bar-height) - 2px); }
+:is(.tile--player-building, .tile--preview-stacked) .tile-unit.piece-team-0 { --piece-outline: #a4e4ed; }
+:is(.tile--player-building, .tile--preview-stacked) .tile-button:is(:hover, :focus-visible) .tile-unit { --piece-highlight: brightness(1.2) drop-shadow(0 0 3px #fff); }
 .tile-content .tile-terrain { z-index: 0; --sprite-gutter: 0%; --sprite-y: 0%; transform: translateY(-10%); }
 .piece-ground-3 { --sprite-x: 66.6667%; }
 .piece-ground-4 { --sprite-x: 100%; }
@@ -343,3 +347,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .movement-preview-unit { opacity: 1; pointer-events: none; }
 .movement-preview-unit .tile-unit { --piece-outline: #d7efad; }
 .tile--move-destination .tile-button::after { border: 2px solid #d7efad; background: #c3e49c20; }
+
+/* The active team's Web Animation reveals each unit only after its artwork is ready. */
+.map[data-stage='arrival-player'] .unit-group, .map[data-stage='arrival-enemy'] .unit-group:has(.piece-team-1) { opacity: 0; }
+.map[data-stage^='arrival-'] .readiness-marker, .board:has(.map[data-stage^='arrival-']) .intent-paths { visibility: hidden; }
