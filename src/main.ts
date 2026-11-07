@@ -1,7 +1,7 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
-import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
+import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
@@ -23,6 +23,7 @@ app.innerHTML = `
       <p class="wave-announcement" id="wave-announcement" role="status" aria-live="polite" hidden></p>
     </section>
     <div class="game-controls">
+      <button class="button button--secondary" id="undo-move" type="button" lang="fr" disabled>annuler dernier deplacement</button>
       <button class="button button--primary" id="end-turn" type="button">Fin du tour <span aria-hidden="true">↗</span></button>
       <details class="settings">
         <summary aria-label="Map settings" title="Map settings">⚙</summary>
@@ -40,6 +41,7 @@ app.innerHTML = `
     </div>
     <div class="context-feedback">
       <p class="action-feedback sr-only" id="action-feedback" role="status" aria-live="polite"></p>
+      <p class="sr-only" id="movement-preview-status" role="status" aria-live="polite" lang="fr"></p>
       <details class="wave-report" id="wave-report" lang="fr" hidden>
         <summary>Rapport des renforts</summary>
         <p id="wave-report-detail"></p>
@@ -92,6 +94,8 @@ actionLayer.after(badgeLayer)
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
+const undoMoveButton = document.querySelector<HTMLButtonElement>('#undo-move')!
+const movementPreviewStatus = document.querySelector<HTMLElement>('#movement-preview-status')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
 const resultPanel = document.querySelector<HTMLElement>('#battle-result')!
 const resultLabel = document.querySelector<HTMLElement>('#result-label')!
@@ -121,6 +125,7 @@ let selected: Position | null = null
 let highlightedEnemyOrder: number | null = null
 let hoveredCell: Position | null = null
 let previewedTarget: Position | null = null
+let touchDestination: Position | null = null
 let activeCell = firstFriendlyCell(game.map)
 let feedback = 'Select a blue unit to begin.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
@@ -351,10 +356,33 @@ function positionAttackPreview() {
   hoverPreview.style.top = `${Math.max(8, Math.min(top, innerHeight - badge.height - 8))}px`
 }
 
+function renderMovementPreview(destination: Position | null) {
+  for (const copy of table.querySelectorAll('.movement-preview-unit')) copy.remove()
+  for (const tile of table.querySelectorAll('.tile--move-origin, .tile--move-destination, .tile--preview-stacked')) {
+    tile.classList.remove('tile--move-origin', 'tile--move-destination', 'tile--preview-stacked')
+  }
+  const preview = movementPreview(game, selected, destination)
+  const announcement = preview ? `Aperçu du déplacement vers la case ${preview.to.row + 1},${preview.to.column + 1}. ${touchDestination ? 'Touchez à nouveau cette case pour confirmer.' : 'Cliquez ou appuyez sur Entrée ou Espace pour confirmer.'}` : ''
+  if (movementPreviewStatus.textContent !== announcement) movementPreviewStatus.textContent = announcement
+  if (!preview) return
+  const origin = table.querySelector<HTMLElement>(`[data-row="${preview.from.row}"][data-column="${preview.from.column}"]`)!
+  const target = table.querySelector<HTMLElement>(`[data-row="${preview.to.row}"][data-column="${preview.to.column}"]`)!
+  const copy = origin.querySelector('.unit-group')!.cloneNode(true) as HTMLElement
+  copy.classList.add('movement-preview-unit')
+  copy.style.setProperty('--unit-head', origin.parentElement!.style.getPropertyValue('--unit-head'))
+  copy.style.setProperty('--unit-facing', String(unitFacing(0, preview.path.at(-2) ?? preview.from, preview.to)))
+  origin.parentElement!.classList.add('tile--move-origin')
+  target.parentElement!.classList.add('tile--move-destination')
+  const cell = game.map[preview.to.row][preview.to.column]
+  target.parentElement!.classList.toggle('tile--preview-stacked', (cell.buildingHealth ?? 0) > 0)
+  target.querySelector('.tile-content')!.append(copy)
+}
+
 function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
   previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, previewPanels.some((panel) => document.activeElement === panel))
   const suppressed = playback.busy || game.turn !== 0 || game.winner !== null || mapScroll.classList.contains('map-scroll--dragging')
+  renderMovementPreview(suppressed ? null : touchDestination ?? previewedTarget)
   const enemyPlans = renderWarningConnections(suppressed ? null : previewedTarget)
   const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
   const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
@@ -537,6 +565,8 @@ function renderMap(focus?: Position) {
   document.querySelector<HTMLElement>('#wave-report-detail')!.textContent = game.waveReport.join(' ')
   waveReport.hidden = game.waveReport.length === 0
   endTurnButton.disabled = playback.busy || game.turn !== 0 || game.winner !== null
+  undoMoveButton.disabled = playback.busy || !canUndoMovement(game)
+  undoMoveButton.hidden = displayedGame.winner !== null
   endTurnButton.hidden = displayedGame.winner !== null
   endTurnButton.innerHTML = game.turn === 1 && displayedGame.winner === null ? 'Tour ennemi…' : 'Fin du tour <span aria-hidden="true">↗</span>'
   const outcome = battleResult(game, playback.busy)
@@ -689,6 +719,7 @@ function startMatch(map: Cell[][], message: string) {
   selected = null
   hoveredCell = null
   previewedTarget = null
+  touchDestination = null
   resultPanel.hidden = true
   activeCell = firstFriendlyCell(game.map)
   visual = null
@@ -759,6 +790,7 @@ window.addEventListener('pointermove', (event) => {
     dragged = true
     mapScroll.classList.add('map-scroll--dragging')
     hoveredCell = null
+    touchDestination = null
     renderAttackPreview()
   }
   mapScroll.scrollLeft = offset.left
@@ -793,6 +825,7 @@ app.addEventListener('contextmenu', (event) => {
   }
   else if (selected && !playback.busy) {
     selected = null
+    touchDestination = null
     feedback = 'Unit deselected.'
     sounds.play('back')
     renderMap()
@@ -809,6 +842,7 @@ app.addEventListener('click', (event) => {
   const team = game.map[selected.row]?.[selected.column]?.unit?.teamID
   if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null
+  touchDestination = null
   feedback = 'Unit deselected.'
   sounds.play('back')
   renderMap()
@@ -863,6 +897,7 @@ for (const panel of previewPanels) {
 table.addEventListener('pointerover', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
+  if (event.pointerType === 'mouse') touchDestination = null
   hoveredCell = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
   renderAttackPreview()
 })
@@ -876,6 +911,7 @@ table.addEventListener('pointerout', (event) => {
 
 function choose(position: Position, attackIntent = false, deselectEnemy = false) {
   if (playback.busy || game.turn !== 0 || game.winner !== null) return
+  touchDestination = null
   activeCell = position
   const before = actionSnapshot()
   const result = chooseCell(game, selected, position, attackIntent, deselectEnemy)
@@ -888,6 +924,15 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
 table.addEventListener('keydown', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
+  touchDestination = null
+  if (event.key === 'Escape' && selected && !playback.busy) {
+    event.preventDefault()
+    selected = null
+    feedback = 'Unit deselected.'
+    sounds.play('back')
+    renderMap(activeCell)
+    return
+  }
   const readablePreview = previewPanels.find((panel) => !panel.hidden)
   if (event.key.toLowerCase() === 'p' && readablePreview) {
     event.preventDefault()
@@ -902,19 +947,42 @@ table.addEventListener('keydown', (event) => {
   const position = nextCell(event.key, activeCell, game.map.length, game.map[0].length)
   if (!position) return
   event.preventDefault()
+  hoveredCell = null
   table.querySelector<HTMLButtonElement>(`[data-row="${position.row}"][data-column="${position.column}"]`)?.focus()
 })
 
 table.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
-  choose({ row: Number(button.dataset.row), column: Number(button.dataset.column) }, event.shiftKey, isSimpleLeftClick(event))
+  const position = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
+  if (event instanceof PointerEvent && event.pointerType === 'touch' && !playback.busy && movementPreview(game, selected, position)
+    && (!touchDestination || positionKey(touchDestination) !== positionKey(position))) {
+    touchDestination = position
+    renderAttackPreview()
+    return
+  }
+  choose(position, event.shiftKey, isSimpleLeftClick(event))
+})
+
+undoMoveButton.addEventListener('click', () => {
+  if (playback.busy) return
+  const movement = undoLastMovement(game)
+  if (!movement) return
+  touchDestination = null
+  hoveredCell = null
+  previewedTarget = null
+  selected = movement.to
+  activeCell = movement.to
+  feedback = `Déplacement annulé : retour à la case ${movement.to.row + 1},${movement.to.column + 1}.`
+  sounds.play('back')
+  renderMap()
 })
 
 async function beginEnemyTurn() {
   if (playback.busy || !endTurn(game)) return
   sounds.play('confirm')
   selected = null
+  touchDestination = null
   highlightedEnemyOrder = null
   feedback = 'Resolving locked attacks, then enemy repositioning.'
   const currentGame = game
@@ -1013,7 +1081,14 @@ function centerMap() {
   mapScroll.scrollTop = (mapScroll.scrollHeight - mapScroll.clientHeight) / 2
 }
 
-mapScroll.addEventListener('scroll', positionAttackPreview, { passive: true })
+mapScroll.addEventListener('scroll', () => {
+  if (touchDestination) {
+    touchDestination = null
+    hoveredCell = null
+    renderMovementPreview(null)
+  }
+  positionAttackPreview()
+}, { passive: true })
 new ResizeObserver(() => {
   zoomAnchor = null
   fitMap()

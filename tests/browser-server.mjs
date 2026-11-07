@@ -74,7 +74,7 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
           if (mode.startsWith('mission-') || mode === 'victory') {
@@ -149,6 +149,19 @@ const server = await createServer({
             unit(3, 7, 0, 1); unit(3, 8, 0, 0)
             unit(5, 7, 3, 1); unit(5, 8, 0, 0); map[5][9].groundTypeID = 4
             unit(7, 7, 2, 1); unit(7, 8, 0, 0); unit(8, 8, 0, 0); map[8][9].buildingID = 1
+          }
+          if (mode === 'movement') {
+            map[1][2].buildingID = 1
+            map[2][8].buildingID = 0
+            map[9][11].buildingID = 2
+            map[6][4].groundTypeID = 1
+            map[6][5].groundTypeID = 1
+            map[6][5].buildingID = 3
+            map[7][4].groundTypeID = 3
+            map[8][4].groundTypeID = 4
+            unit(0, 2, 0, 1)
+            unit(2, 4, 0, 1)
+            unit(9, 10, 3, 1)
           }
           return map
         }

@@ -103,8 +103,9 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   for (const row of bridgeRows) for (const cell of map[row]) if (cell.groundTypeID === 1) cell.buildingID = 3
 
   function growPatch(terrain: 3 | 4, size: number) {
+    // Reserve grass in the deployment area for three nearby defense objectives.
     const eligible = ({ row, column }: typeof positions[number]) => map[row][column].groundTypeID === 2
-      && (terrain === 3 || column > deploymentWidth && column < columns - 1 && !bridgeRows.has(row))
+      && (terrain === 3 ? column >= deploymentWidth : column > deploymentWidth && column < columns - 1 && !bridgeRows.has(row))
     const seeds = positions.filter((position) => eligible(position) && (terrain === 3 || position.row === 0 || position.row === rows - 1 || position.column === columns - 2))
     while (seeds.length) {
       const frontier = [take(seeds)]
@@ -150,7 +151,7 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
     allies.push(position)
   }
   const objectives = positions.filter((position) => connected.has(key(position)) && map[position.row][position.column].unit === null
-    && map[position.row][position.column].groundTypeID !== 1
+    && map[position.row][position.column].groundTypeID === 2
     && allies.some((ally) => Math.abs(ally.row - position.row) + Math.abs(ally.column - position.column) <= 3))
   const protectedPositions: typeof positions = []
   for (const buildingID of [1, 1, survival ? 2 : 1] as const) {

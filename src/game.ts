@@ -49,6 +49,7 @@ export type Game = {
   completedRounds: number
   resultReason: 'defense' | 'buildings' | 'elimination' | null
   enemyIntents: EnemyIntent[]
+  movementHistory: { unit: GameUnit, origin: Position }[]
   protectBuildings: boolean
   mission: {
     kind: 'survival' | 'elimination'
@@ -115,7 +116,7 @@ export function createGame(map: Cell[][], random: () => number = Math.random): G
   })))
   const survival = map.some((row) => row.some((cell) => cell.buildingID === 2))
   const game: Game = {
-    map: gameMap, turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [],
+    map: gameMap, turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [], movementHistory: [],
     protectBuildings: gameMap.some((row) => row.some(liveBuilding)),
     mission: { kind: survival ? 'survival' : 'elimination', turnLimit: survival ? 10 + Math.floor(random() * 16) : null, nextWaveTurn: null, spawns: [] },
     waveReport: [],
@@ -186,7 +187,7 @@ function neighbors({ row, column }: Position): Position[] {
 
 function canTraverse(game: Game, { row, column }: Position, teamID: TeamID): boolean {
   const cell = game.map[row]?.[column]
-  return cell !== undefined && (cell.unit === null || cell.unit.teamID === teamID) && !liveBuilding(cell)
+  return cell !== undefined && (cell.unit === null || cell.unit.teamID === teamID) && (teamID === 0 || !liveBuilding(cell))
     && cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3)
 }
 
@@ -225,7 +226,34 @@ export function moveUnit(game: Game, from: Position, to: Position): boolean {
   game.map[from.row][from.column].unit = null
   game.map[to.row][to.column].unit = unit
   unit.moved = true
+  if (unit.teamID === 0) game.movementHistory.push({ unit, origin: { ...from } })
   return true
+}
+
+function undoableMovementIndex(game: Game): number {
+  if (game.turn !== 0 || game.winner !== null) return -1
+  for (let index = game.movementHistory.length - 1; index >= 0; index--) {
+    const { unit, origin } = game.movementHistory[index]
+    const cell = game.map[origin.row]?.[origin.column]
+    if (unit.health > 0 && !unit.attacked && unitPosition(game, unit) !== null
+      && cell?.unit === null && canTraverse(game, origin, 0)) return index
+  }
+  return -1
+}
+
+export function canUndoMovement(game: Game): boolean {
+  return undoableMovementIndex(game) !== -1
+}
+
+export function undoLastMovement(game: Game): { from: Position, to: Position } | null {
+  const index = undoableMovementIndex(game)
+  if (index === -1) return null
+  const [{ unit, origin }] = game.movementHistory.splice(index, 1)
+  const from = unitPosition(game, unit)!
+  game.map[from.row][from.column].unit = null
+  game.map[origin.row][origin.column].unit = unit
+  unit.moved = false
+  return { from, to: { ...origin } }
 }
 
 function distance(a: Position, b: Position): number {
@@ -347,7 +375,10 @@ export function attackOutcome(game: Game, from: Position, to: Position): AttackF
   const attacker = game.map[from.row][from.column].unit!
   const outcome = resolveStrike(game, from, to)
   attacker.attacked = true
-  if (attacker.teamID === 0) attacker.moved = true
+  if (attacker.teamID === 0) {
+    attacker.moved = true
+    game.movementHistory = game.movementHistory.filter(({ unit }) => unit !== attacker)
+  }
   updateResult(game)
   return outcome
 }
@@ -523,6 +554,7 @@ export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {
 
 export function endTurn(game: Game): boolean {
   if (game.turn !== 0 || game.winner !== null) return false
+  game.movementHistory = []
   game.turn = 1
   refreshTeam(game, 1)
   return true

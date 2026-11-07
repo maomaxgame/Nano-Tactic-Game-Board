@@ -175,6 +175,14 @@ export function attackPreviewTarget(hovered: Position | null, focused: Position 
   return reading ? previous : hovered ?? focused
 }
 
+export function movementPreview(game: Game, selected: Position | null, destination: Position | null): { from: Position, to: Position, path: Position[] } | null {
+  if (!selected || !destination || game.turn !== 0 || game.winner !== null) return null
+  const unit = game.map[selected.row]?.[selected.column]?.unit
+  if (unit?.teamID !== 0 || unit.attacked) return null
+  const path = movementPath(game, selected, destination)
+  return path.length ? { from: { ...selected }, to: { ...destination }, path } : null
+}
+
 export function liveFeedback(game: Game, message: string): string {
   return game.winner === null ? message : `${matchStatus(game)}. ${message} Start a new match to play again.`
 }

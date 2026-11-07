@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movement planning browser checks</title>
+<style>body{margin:12px;background:#111b19;color:#e8eee7;font:14px system-ui}iframe{display:block;width:1200px;max-width:100%;height:760px;border:1px solid #53616a}li{margin:5px 0}</style>
+<h1 id="status" role="status">Running movement planning checks…</h1>
+<ol id="results"></ol>
+<iframe title="Movement planning fixture" src="/tests/fixture.html?fixture=movement"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => { const li = document.createElement('li'); li.textContent = `PASS: ${message}`; results.append(li) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(resolve => setTimeout(resolve, 16))
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureGame && frame.contentDocument.querySelector('.tile-unit'), 'fixture ready')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const game = () => win.fixtureGame
+  const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
+  const undo = () => doc.querySelector('#undo-move')
+  const hover = (row, column) => cell(row, column).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  async function move(from, to) {
+    cell(...from).click()
+    cell(...to).click()
+    await until(ready, 'movement playback finished')
+  }
+  async function restart() {
+    doc.querySelector('#restart-match').click()
+    await until(ready, 'restart ready')
+  }
+  check(undo()?.disabled, 'undo button must exist and start disabled')
+  check(undo().textContent.trim() === 'annuler dernier deplacement', 'undo label must match the request')
+  report('Undo button exists, has requested label and starts disabled')
+  for (const row of [1, 2, 3, 4]) {
+    cell(row, 1).click()
+    check(win.fixtureErrors.length === 0, `selection raised runtime error: ${win.fixtureErrors.join('; ')}`)
+    check(doc.querySelector('.tile--selected'), `selection missing: ${doc.querySelector('#action-feedback').textContent}; turn ${game().turn}; winner ${game().winner}`)
+    const before = JSON.stringify(game())
+    hover(row, 2)
+    const ghost = cell(row, 1).closest('.tile')
+    const destination = cell(row, 2).querySelector('.movement-preview-unit')
+    check(ghost.classList.contains('tile--move-origin'), `unit ${row}: actual cell needs ghost state (selected: ${doc.querySelector('.tile--selected .tile-button')?.getAttribute('aria-label')}; flags: ${JSON.stringify(game().map[row][1].unit)}; target: ${cell(row, 2).parentElement.className})`)
+    check(Number(win.getComputedStyle(ghost.querySelector('.unit-group')).opacity) < .5, 'origin unit must be translucent')
+    check(destination && Number(win.getComputedStyle(destination).opacity) === 1, 'destination preview must be fully visible')
+    const actual = ghost.querySelector('.tile-unit'), copy = destination.querySelector('.tile-unit')
+    check(actual.className === copy.className && actual.style.cssText === copy.style.cssText, 'preview must reuse selected unit identity and drawn poses')
+    check(destination.getAttribute('aria-hidden') === 'true' && win.getComputedStyle(destination).pointerEvents === 'none', 'preview must be noninteractive and hidden from accessibility tree')
+    check(JSON.stringify(game()) === before, 'preview must not change position, health, movement or undo history')
+    hover(row, 3)
+    check(!cell(row, 2).querySelector('.movement-preview-unit') && cell(row, 3).querySelector('.movement-preview-unit'), 'candidate changes must move the preview')
+    hover(8, 4)
+    check(!doc.querySelector('.movement-preview-unit') && !doc.querySelector('.tile--move-origin'), 'invalid destination must clear both preview representations')
+    hover(row, 2)
+    doc.querySelector('.app-shell').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    check(!doc.querySelector('.movement-preview-unit') && Number(win.getComputedStyle(cell(row, 1).querySelector('.unit-group')).opacity) === 1, 'cancel must restore original unit')
+  }
+  report('All four player unit types preview without state changes; targets update and cancel cleanly, including buildings')
+  cell(1, 1).click()
+  cell(1, 1).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  check(cell(1, 2).querySelector('.movement-preview-unit'), 'keyboard focus must preview a building destination')
+  cell(1, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  check(!doc.querySelector('.movement-preview-unit') && !doc.querySelector('.tile--selected'), 'Escape must cancel keyboard movement preview')
+  report('Keyboard focus previews movement; Escape cancels without moving')
+  await move([1, 1], [1, 2])
+  check(game().map[1][2].unit?.unitID === 0 && !game().map[1][1].unit, 'confirmation must move unit onto intact building')
+  check(!doc.querySelector('.movement-preview-unit') && !doc.querySelector('.tile--move-origin'), 'confirmation must remove ghost and preview')
+  check(cell(1, 2).closest('.tile').classList.contains('tile--stacked') && cell(1, 2).querySelector('.tile-health--building'), 'occupied building must preserve unit and objective health')
+  check(!undo().disabled, 'confirmed move must enable undo')
+  undo().click()
+  check(game().map[1][1].unit?.moved === false && !game().map[1][2].unit && undo().disabled, 'undo must restore position and movement availability')
+  report('Confirmation and undo preserve building, actual unit and its movement availability')
+  await restart()
+  await move([1, 1], [1, 2])
+  await move([2, 1], [2, 2])
+  await move([3, 1], [3, 2])
+  cell(2, 2).click()
+  cell(2, 4).click()
+  await until(ready, 'B attack finished')
+  check(game().map[2][2].unit?.attacked, 'B must perform a real action')
+  const health = game().map[2][4].unit.health
+  undo().click()
+  check(game().map[3][1].unit?.unitID === 2 && !game().map[3][2].unit, 'first undo must restore C')
+  undo().click()
+  check(game().map[1][1].unit?.unitID === 0 && !game().map[1][2].unit, 'second undo must skip acted B and restore A')
+  check(game().map[2][2].unit.attacked && game().map[2][4].unit.health === health && undo().disabled, 'B and its real attack must remain unchanged')
+  report('A → B → C, B fires: undo C then A; B remains locked and damage is preserved')
+  await restart()
+  await move([4, 1], [4, 2])
+  await move([1, 1], [1, 2])
+  await move([2, 1], [1, 1])
+  cell(0, 2).click()
+  await until(ready, 'blocking B attack finished')
+  check(game().map[1][1].unit?.attacked, 'blocking B must act')
+  undo().click()
+  check(game().map[4][1].unit?.unitID === 3 && game().map[1][2].unit?.unitID === 0, 'occupied origin A must be skipped in favor of earlier D')
+  check(undo().disabled, 'all remaining undo origins occupied must disable button')
+  report('Occupied origin is temporarily skipped without moving its occupant or stacking units')
+  await restart()
+  cell(1, 1).click()
+  const touch = () => cell(1, 2).dispatchEvent(new win.PointerEvent('click', { bubbles: true, cancelable: true, pointerType: 'touch' }))
+  touch()
+  check(game().map[1][1].unit && cell(1, 2).querySelector('.movement-preview-unit'), 'first touch must preview without spending movement')
+  const mapScroll = doc.querySelector('.map-scroll')
+  mapScroll.scrollTop += 24
+  await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)))
+  check(!doc.querySelector('.movement-preview-unit') && !doc.querySelector('.tile--move-origin'), 'touch panning must clear the armed destination and ghost')
+  touch()
+  check(game().map[1][1].unit && cell(1, 2).querySelector('.movement-preview-unit'), 'first tap after panning must preview again instead of confirming a stale move')
+  touch()
+  await until(ready, 'touch movement confirmed')
+  check(game().map[1][2].unit && !game().map[1][1].unit, 'second touch on same destination must confirm')
+  report('Touch uses first tap for preview and second tap on same destination to confirm')
+  undo().click()
+  await restart()
+  await move([1, 1], [1, 2])
+  doc.querySelector('#end-turn').click()
+  check(undo().disabled && !doc.querySelector('.movement-preview-unit'), 'enemy playback must disable undo and remove preview')
+  await until(ready, 'next player turn ready')
+  check(undo().disabled, 'movement history must not cross turn boundary')
+  report('Turn changes clear previews and undo history')
+  for (const width of [1200, 360, 320]) {
+    frame.style.width = `${width}px`
+    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)))
+    const buttons = [undo(), doc.querySelector('#end-turn'), doc.querySelector('.settings summary')]
+    check(buttons.every(button => { const box = button.getBoundingClientRect(); return box.left >= 0 && box.right <= win.innerWidth && box.bottom <= win.innerHeight }), `${width}px: all controls must remain in viewport`)
+    check(win.getComputedStyle(doc.querySelector('#map-table')).transform !== 'none', `${width}px: playable map must stay isometric`)
+    check(win.getComputedStyle(doc.querySelector('.game-controls')).transform === 'none', 'HUD controls must stay flat')
+  }
+  report('Desktop, 360px and 320px retain flat controls and isometric map')
+  frame.style.width = '1200px'
+  await restart()
+  check(win.getComputedStyle(cell(0, 0).closest('.tile')).backgroundImage === 'none', 'grass must use quiet untextured ground')
+  check(!win.getComputedStyle(cell(6, 4).closest('.tile')).backgroundImage.includes('terrain-atlas'), 'water must not use noisy terrain atlas')
+  check(cell(7, 4).querySelector('.tile-terrain') && cell(8, 4).querySelector('.tile-terrain'), 'forest and mountain must keep distinct silhouettes')
+  check(win.getComputedStyle(cell(6, 5).querySelector('.tile-bridge')).display !== 'none', 'bridge crossing infrastructure must stay visible')
+  cell(1, 1).click()
+  hover(1, 2)
+  report('Quiet ground preserves terrain silhouettes, bridge infrastructure and building movement preview')
+  check(win.fixtureErrors.length === 0, `no runtime errors: ${win.fixtureErrors.join('; ')}`)
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} movement planning checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

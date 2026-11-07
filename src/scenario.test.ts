@@ -29,7 +29,7 @@ function checkScenario(map: Cell[][], rows: number, columns: number) {
     assert(cell.groundTypeID >= 0 && cell.groundTypeID <= 4 && cell.buildingID >= 0 && cell.buildingID <= 3, 'use supported terrain and buildings')
     if (cell.buildingID === 1 || cell.buildingID === 2) {
       buildings.push({ row, column })
-      assert(cell.groundTypeID !== 1 && cell.groundTypeID !== 4 && cell.unit === null, 'protected buildings need usable ground without a starting unit')
+      assert(cell.groundTypeID === 2 && cell.unit === null, 'protected buildings need usable ground without a starting unit')
     }
     if (!cell.unit) continue
     assert(cell.unit.unitID >= 0 && cell.unit.unitID <= 3, 'enemy types must be supported')
@@ -97,6 +97,7 @@ assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => 
 assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must include repeated Pushers')
 checkScenario(minimum, 10, 12)
 checkScenario(maximum, 10, 12)
+checkScenario(createScenario(10, 12, null, seeded(93729)), 10, 12)
 
 const layouts = new Set<string>(), terrains = new Set<string>(), objectives = new Set<string>(), deployments = new Set<string>(), types = new Set<number>(), counts = new Set<number>()
 for (let seed = 1; seed <= 40; seed++) {

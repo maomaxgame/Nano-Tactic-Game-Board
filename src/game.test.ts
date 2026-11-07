@@ -1,4 +1,4 @@
-import { attack, attackForecast, attackRange, createGame, endTurn, enemyTurnActions, hasAvailableActions, moveUnit, movementPath, previewUnit, reachableCells, runEnemyTurn, unitStatus } from './game.js'
+import { attack, attackForecast, attackRange, canUndoMovement, createGame, endTurn, enemyTurnActions, hasAvailableActions, moveUnit, movementPath, previewUnit, reachableCells, runEnemyTurn, undoLastMovement, unitStatus } from './game.js'
 import * as engine from './game.js'
 import type { Game, GameCell, Position } from './game.js'
 import { createExampleMap, type Cell } from './map.js'
@@ -157,7 +157,7 @@ test('collision damages a building and ruins become traversable', () => {
   map[2][3].buildingID = 1
   map[2][4].unit = { unitID: 0, teamID: 0 }
   const game = createGame(map)
-  assert(hp(game, 2, 3) === 4 && !reachableCells(game, p(2, 4)).some(({ row, column }) => row === 2 && column === 3), 'live building must block walking')
+  assert(hp(game, 2, 3) === 4 && reachableCells(game, p(2, 4)).some(({ row, column }) => row === 2 && column === 3), 'live building must allow walking')
   game.map[2][3].buildingHealth = 1
   attack(game, p(2, 1), p(2, 2))
   assert(hp(game, 2, 3) === 0 && game.map[2][2].unit?.health === 7, 'collision must destroy a one-HP building and hurt pushed unit')
@@ -236,7 +236,7 @@ test('movement retains three-step allied passage, paths and single-use budget', 
   assert(!moveUnit(game, p(2, 4), p(2, 5)), 'second move must reject')
 })
 
-test('mountains, open water and live buildings block paths; forest and bridges do not', () => {
+test('mountains and open water block paths; buildings, forest and bridges do not', () => {
   const map = field()
   map[1][1].groundTypeID = 4
   map[3][1].groundTypeID = 1
@@ -248,7 +248,7 @@ test('mountains, open water and live buildings block paths; forest and bridges d
   map[2][3].buildingID = 3
   const game = createGame(map)
   const moves = reachableCells(game, p(2, 1)).map(({ row, column }) => `${row},${column}`)
-  assert(!moves.includes('1,1') && !moves.includes('3,1') && !moves.includes('2,0'), 'blocked terrain and protected buildings must not be destinations')
+  assert(!moves.includes('1,1') && !moves.includes('3,1') && moves.includes('2,0'), 'blocked terrain is excluded while buildings remain reachable')
   assert(moves.includes('2,2') && moves.includes('2,3'), 'forest and bridge must be walkable')
 })
 
@@ -373,7 +373,7 @@ test('fortress entry never captures and building-free maps use elimination', () 
   const map = field()
   map[2][0].buildingID = 2
   const game = createGame(map)
-  assert(!moveUnit(game, p(2, 1), p(2, 0)) && game.winner === null, 'live fortress is protected terrain, not capture victory')
+  assert(moveUnit(game, p(2, 1), p(2, 0)) && game.winner === null, 'fortress entry must not cause capture victory')
   const empty = field()
   empty[0][7].buildingID = 0
   assert(createGame(empty).winner === null, 'building-free elimination must remain playable')
@@ -589,6 +589,105 @@ test('grenade self-damage can end a mission with the exact forecast effects', ()
   assert(forecast.effects.filter(({ defeated }) => defeated).length === 2, 'forecast must include both target and launcher death')
   assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(forecast), 'terminal blast must resolve once as forecast')
   assert(game.winner === 1 && game.map[2][1].unit === null, 'friendly-fire defeat must use existing mission result rules')
+})
+
+
+test('live houses and fortresses allow player entry and passage without relaxing enemy navigation', () => {
+  for (const buildingID of [1, 2] as const) {
+    const map = field()
+    map[2][2].unit = null
+    map[2][2].buildingID = buildingID
+    map[4][7].unit = { unitID: 0, teamID: 1 }
+    const game = createGame(map)
+    assert(reachableCells(game, p(2, 1)).some((cell) => cell.row === 2 && cell.column === 2), 'live building must be reachable')
+    assert(JSON.stringify(movementPath(game, p(2, 1), p(2, 3))) === JSON.stringify([p(2, 2), p(2, 3)]), 'path must pass through building')
+    assert(moveUnit(game, p(2, 1), p(2, 2)), 'player must be able to stop on building')
+    assert(game.map[2][2].buildingHealth === 4, 'entering must preserve building')
+    game.turn = 1
+    game.map[4][6].buildingID = buildingID
+    game.map[4][6].buildingHealth = 4
+    assert(!reachableCells(game, p(4, 7)).some((cell) => cell.row === 4 && cell.column === 6), 'enemy must still avoid buildings')
+  }
+})
+
+test('undo uses reverse order, locks the acting unit, and preserves other actions', () => {
+  const map = field()
+  map[2][1].unit = null
+  map[2][2].unit = null
+  for (const column of [1, 3, 5]) map[3][column].unit = { unitID: 0, teamID: 0 }
+  map[1][3].unit = { unitID: 0, teamID: 1 }
+  map[3][3].unit!.unitID = 1
+  const game = createGame(map)
+  assert(moveUnit(game, p(3, 1), p(2, 1)), 'A moves')
+  assert(moveUnit(game, p(3, 3), p(2, 3)), 'B moves')
+  assert(moveUnit(game, p(3, 5), p(2, 5)), 'C moves')
+  const beforePreview = JSON.stringify(game)
+  assert(attackForecast(game, p(2, 3), p(1, 3)) !== null && JSON.stringify(game) === beforePreview, 'forecast is pure')
+  assert(attack(game, p(2, 3), p(1, 3)), 'B acts')
+  assert(canUndoMovement(game), 'eligible moves remain')
+  assert(JSON.stringify(undoLastMovement(game)) === JSON.stringify({ from: p(2, 5), to: p(3, 5) }), 'undo C first')
+  assert(JSON.stringify(undoLastMovement(game)) === JSON.stringify({ from: p(2, 1), to: p(3, 1) }), 'skip B and undo A')
+  assert(!canUndoMovement(game) && undoLastMovement(game) === null, 'B remains locked')
+  assert(game.map[1][3].unit!.health === 9 && game.map[2][3].unit!.attacked, 'other action and damage remain')
+  assert(!moveUnit(game, p(2, 3), p(3, 3)) && moveUnit(game, p(3, 1), p(2, 1)), 'only undone actor may move again')
+})
+
+test('rejected actions keep undo available while an intercepted shot locks movement', () => {
+  const map = field()
+  map[2][1].unit = null
+  map[2][2].unit = null
+  map[3][1].unit = { unitID: 1, teamID: 0 }
+  map[2][4].unit = { unitID: 0, teamID: 1 }
+  map[2][2].buildingID = 1
+  const game = createGame(map)
+  assert(moveUnit(game, p(3, 1), p(2, 1)), 'move succeeds')
+  assert(attackForecast(game, p(2, 1), p(2, 4)) !== null, 'valid forecast')
+  assert(!attack(game, p(2, 1), p(4, 7)) && canUndoMovement(game), 'rejected attack leaves undo available')
+  const result = engine.attackOutcome(game, p(2, 1), p(2, 4))
+  assert(result?.impact?.column === 2 && game.map[2][4].unit?.health === 12, 'shot misses intended target when intercepted')
+  assert(!canUndoMovement(game) && !moveUnit(game, p(2, 1), p(3, 1)), 'committed miss locks movement and undo')
+})
+
+test('blocked origins keep chronology until free and undo the current living actor', () => {
+  const map = field()
+  map[2][1].unit = null
+  map[2][2].unit = null
+  map[4][7].unit = { unitID: 0, teamID: 1 }
+  for (const column of [1, 3, 5]) map[3][column].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map)
+  assert(moveUnit(game, p(3, 5), p(2, 5)), 'D moves')
+  assert(moveUnit(game, p(3, 1), p(2, 1)), 'A leaves origin')
+  assert(moveUnit(game, p(3, 3), p(3, 1)), 'B occupies A origin')
+  game.map[4][1].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
+  assert(attack(game, p(3, 1), p(4, 1)), 'B acts')
+  assert(JSON.stringify(undoLastMovement(game)) === JSON.stringify({ from: p(2, 5), to: p(3, 5) }), 'skip blocked A and undo D')
+  assert(!canUndoMovement(game), 'all remaining origins blocked')
+  game.map[3][1].unit = null
+  const actor = game.map[2][1].unit!
+  actor.health = 3
+  game.map[2][1].unit = null
+  game.map[1][1].unit = actor
+  assert(canUndoMovement(game), 'free origin restores eligibility')
+  assert(JSON.stringify(undoLastMovement(game)) === JSON.stringify({ from: p(1, 1), to: p(3, 1) }), 'undo from displaced position')
+  assert((game.map[3][1] as GameCell).unit === actor && actor.health === 3 && !actor.moved, 'restore same damaged actor and movement')
+})
+
+test('undo ignores removed actors, enforces turn and winner guards, and clears at end turn', () => {
+  const game = createGame(field())
+  assert(moveUnit(game, p(2, 1), p(3, 1)), 'move succeeds')
+  game.winner = 0
+  assert(!canUndoMovement(game) && undoLastMovement(game) === null, 'winner blocks undo')
+  game.winner = null
+  game.turn = 1
+  assert(!canUndoMovement(game) && undoLastMovement(game) === null, 'enemy turn blocks undo')
+  game.turn = 0
+  const actor = game.map[3][1].unit!
+  game.map[3][1].unit = null
+  assert(!canUndoMovement(game) && undoLastMovement(game) === null, 'removed actor cannot be resurrected')
+  game.map[3][1].unit = actor
+  assert(endTurn(game), 'end turn succeeds')
+  game.turn = 0
+  assert(!canUndoMovement(game), 'new turn cannot undo old movement')
 })
 
 if (failures) throw new Error(`${failures} game checks failed`)

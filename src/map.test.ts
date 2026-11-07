@@ -28,6 +28,7 @@ test('the mission is a 12 by 10 map with legal armies and one fortress', () => {
   assert(pusher?.unit?.teamID === 0 && pusher.groundTypeID === 2 && pusher.buildingID === 0, 'friendly Pusher starts on free land')
   assert(describeCell(pusher).includes('Pusher'), 'new unit needs an accessible name')
   assert(cells.filter((cell) => cell.buildingID === 2).length === 1, 'mission needs one fortress')
+  assert(cells.filter((cell) => cell.buildingID === 1 || cell.buildingID === 2).every((cell) => cell.groundTypeID === 2), 'authored objectives must be on grass')
   for (const cell of cells.filter((cell) => cell.unit !== null)) {
     assert(cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3), 'starting unit is on impassable terrain')
   }

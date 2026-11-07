@@ -1,0 +1,29 @@
+main-test.log
+✔ missing local main is an explicit error without changing any refs or checkout (4431.882791ms)
+✔ a deploy branch sharing main history is rejected without exposing sources (5857.904791ms)
+✔ source files in older deploy commits are rejected even with a clean current build tree (13625.945375ms)
+✔ a checked out deploy worktree is preserved and rejected explicitly (12065.738166ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 144135.747375
+Custom assertion groups: 156
+
+main-lint.log
+
+> nano-tactic-game-board-front@0.0.0 lint /Users/maxime/Documents/PROGRAMING/guillaume/nano-tactic-board-game/nano-tactic-game-board-front
+> oxlint --deny-warnings src
+
+
+main-build.log
+dist/assets/pusher-sprites-HKIVZcwW.png     756.28 kB
+dist/assets/pieces-atlas-DYoVgkI3.png     1,144.74 kB
+dist/assets/unit-animations-Cd_GAmOl.png  1,307.77 kB
+dist/assets/index-Dy5Zoajb.css               27.37 kB │ gzip:  7.20 kB
+dist/assets/index-ZC5CpMZr.js                70.26 kB │ gzip: 23.33 kB
+
+✓ built in 230ms

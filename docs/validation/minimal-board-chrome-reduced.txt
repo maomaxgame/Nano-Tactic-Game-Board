@@ -1,0 +1,13 @@
+														315 bouton pop-up Emulate CSS media feature prefers-reduced-motion, Value: prefers-reduced-motion: reduce
+						345 texte PASS — 11/11 browser scenarios (reduced motion)
+								349 texte movement-planning: PASS — PASS — 10 movement planning checks
+								352 texte isometric: PASS — PASS — 12 isometric browser checks
+								355 texte unit-facing: PASS — PASS — 3 unit facing browser checks
+								358 texte bridge-exits: PASS — PASS — 16 bridge exits preserve sprite paint order and clean up playback
+								361 texte unit-sizing: PASS — PASS — 7 unit sizing checks
+								364 texte map-combat: PASS — 14 browser checks (reduced motion)
+								367 texte combat-preview: PASS — PASS — 8 combat preview checks
+								370 texte enemy-hover: PASS — PASS — 8 enemy hover checks
+								373 texte ranged-combat: PASS — 7 ranged combat checks passed (reduced motion)
+								376 texte enemy-ai: PASS — 4 enemy tactics browser checks
+								379 texte missions: PASS — All 10 mission browser checks passed

@@ -606,3 +606,52 @@ test('later enemy damage stays anchored to the current unit after an earlier for
   assert(!marks.some(({ position }) => position.row === 1 && position.column === 3), 'currently empty future impact must not receive a damage badge')
   assert(JSON.stringify(game) === before, 'tracking the current victim must not move or damage real units')
 })
+
+function movePreview(game: Game, selected: Position | null, destination: Position | null) {
+  const preview = (interactionExports as unknown as { movementPreview?: (game: Game, selected: Position | null, destination: Position | null) => { from: Position, to: Position, path: Position[] } | null }).movementPreview
+  assert(typeof preview === 'function', 'movementPreview must expose a read-only player destination preview')
+  return preview(game, selected, destination)
+}
+
+test('movement preview returns the selected unit route without changing gameplay', () => {
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const game = match(6), from = { row: 0, column: 0 }, to = { row: 0, column: 2 }
+    game.map[0][0].unit!.unitID = unitID
+    const before = JSON.stringify(game)
+    const preview = movePreview(game, from, to)
+    assert(preview?.from.column === 0 && preview.to.column === 2 && preview.path.length === 2, 'every player unit needs its real origin and valid route')
+    assert(JSON.stringify(game) === before, 'preview must not move units, spend movement, or change undo history')
+    assert(movePreview(game, from, { row: 1, column: 0 })?.to.row === 1, 'changing candidate must update the returned destination')
+    assert(movePreview(game, from, null) === null, 'cancelling the candidate must remove the preview')
+  }
+})
+
+test('movement preview rejects unavailable units and invalid destinations', () => {
+  const game = match(6), from = { row: 0, column: 0 }, to = { row: 0, column: 1 }
+  assert(movePreview(game, null, to) === null, 'no selection means no ghost')
+  assert(movePreview(game, { row: 0, column: 6 }, to) === null, 'enemy inspection must not create a player ghost')
+  assert(movePreview(game, from, from) === null, 'the actual cell is not a destination preview')
+  assert(movePreview(game, from, { row: 0, column: 5 }) === null, 'out-of-range cells must not look valid')
+  game.map[0][0].unit!.moved = true
+  assert(movePreview(game, from, to) === null, 'already moved unit cannot preview another move')
+  game.map[0][0].unit!.moved = false
+  game.map[0][0].unit!.attacked = true
+  assert(movePreview(game, from, to) === null, 'acted unit cannot preview another move')
+  game.map[0][0].unit!.attacked = false
+  game.turn = 1
+  assert(movePreview(game, from, to) === null, 'enemy turn must suppress player movement previews')
+  game.turn = 0
+  game.winner = 0
+  assert(movePreview(game, from, to) === null, 'finished battle must suppress movement previews')
+})
+
+test('movement preview permits an intact building destination without moving its contents', () => {
+  const game = match(6), from = { row: 0, column: 0 }, to = { row: 0, column: 1 }
+  game.map[0][1].buildingID = 1
+  game.map[0][1].buildingHealth = 4
+  const before = JSON.stringify(game)
+  assert(movePreview(game, from, to)?.to.column === 1, 'player can preview entering an intact grass building')
+  assert(JSON.stringify(game) === before, 'building health and unit placement remain unchanged')
+  game.map[0][1].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  assert(movePreview(game, from, to) === null, 'occupied building cannot be a preview destination')
+})
