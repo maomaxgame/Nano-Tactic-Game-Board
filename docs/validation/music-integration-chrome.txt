@@ -1,0 +1,28 @@
+2026-11-07 — Google Chrome, macOS
+URL: http://127.0.0.1:5174/tests/music-integration.html
+Observed in native Google Chrome through accessibility state.
+
+All 8 music integration checks passed
+PASS: No music before activation; real 64-second stereo MP3 decoded once and loop enabled
+PASS: Music toggle is accessible and stops its source without muting sound effects
+PASS: Re-enable and restart use one source and reuse cached audio without overlap
+PASS: Hidden-document lifecycle suspends music and returning to an active battle restarts its loop
+PASS: Victory stops battle music when the result becomes visible
+PASS: New battle starts music; defeat stops it after action playback
+PASS: Disabled music stays disabled across matches; no runtime errors
+PASS: Unavailable Web Audio leaves real combat and its result functional without errors
+
+Additional manual check on the actual game at http://127.0.0.1:5174/?bgm-check=1:
+- No playback indication before a first trusted interaction.
+- Clicking Game settings produced the persistent Chrome audio-playing indication and exposed Musique : activée, pressed state 1.
+- Tab then Space focused/toggled the music button to Musique : désactivée, pressed state 0.
+- Screenshot confirmed the normal isometric board and flat HUD, visible focused music control, and both original map-size/restart controls.
+- Supplied BGM is unchanged: source and production-built MP3 both have SHA-256 2dc2530cafb03c02d9f23c372eff3a86f43dbd984f10791cd2d9e8fd569c7c93, 768786 bytes.
+
+This verifies functional playback and controls; it does not claim a subjective listening review of the reference or the composition.
+
+Existing browser regression suites, final statuses observed in Chrome:
+- /tests/battle-feedback.html: PASS — 10 battle feedback checks.
+  Includes native effects, silent previews, busy-input protection, restart cancellation, victory/defeat, keyboard focus, 360px result layout, dimensions and unavailable audio.
+- /tests/missions.html: All 10 mission browser checks passed.
+  Includes initiative, warnings, HUD at desktop/360px, blocking, secondary objectives, lethal destruction/result ordering, restart cancellation, elimination and full 10-/25-turn survival.

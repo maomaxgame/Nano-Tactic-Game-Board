@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle music integration checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  button { padding: 10px 16px; }
+  iframe { display: block; width: 100%; height: 600px; margin-top: 16px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Battle music integration ready</h1>
+<p>Start in Google Chrome to test the real Web Audio graph and game lifecycle. Playback stops when checks finish.</p>
+<button id="run">Run music integration checks</button>
+<ol id="results"></ol>
+<iframe title="Tactical game under test" src="/tests/fixture.html?fixture=mission-clear&amp;music=tracked"></iframe>
+<script type="module">
+  const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results'), run = document.querySelector('#run')
+  function check(value, message) { if (!value) throw new Error(message) }
+  async function until(predicate, message) {
+    const deadline = performance.now() + 20000
+    while (!predicate()) {
+      check(performance.now() < deadline, `Timeout: ${message}`)
+      await new Promise(requestAnimationFrame)
+    }
+  }
+  function report(message) {
+    const item = document.createElement('li')
+    item.textContent = `PASS: ${message}`
+    results.append(item)
+  }
+  function controls() {
+    const win = frame.contentWindow, doc = frame.contentDocument
+    return { win, doc, music: win.fixtureMusic, get: (selector) => doc.querySelector(selector), cell: (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`) }
+  }
+  const active = (music) => music.sources.filter(({ starts, stops }) => starts > 0 && stops === 0)
+  const ready = (c) => c.get('#map-table').dataset.stage === 'planning' && !c.get('#end-turn').disabled
+  run.onclick = async () => {
+    run.disabled = true
+    results.replaceChildren()
+    status.textContent = 'Running music integration checks…'
+    status.dataset.state = 'running'
+    let c
+    try {
+      await until(() => frame.contentWindow.fixtureReady, 'fixture ready')
+      c = controls()
+      check(c.music.contexts.length === 0, 'initial page must not initialize music')
+      c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+      check(c.music.contexts.length === 0, 'synthetic keyboard events must not unlock music')
+      c.music.controller.unlock()
+      await until(() => active(c.music).length === 1, 'user-activated music')
+      const buffer = active(c.music)[0].node.buffer
+      check(active(c.music)[0].node.loop && buffer.duration === 64 && buffer.numberOfChannels === 2, 'real decoded MP3 must loop continuously')
+      check(c.music.contexts.length === 1 && c.music.decodes === 1, 'one context and one decode')
+      report('No music before activation; real 64-second stereo MP3 decoded once and loop enabled')
+
+      c.cell(1, 1).click()
+      c.cell(2, 1).focus()
+      check(c.music.sources.length === 1, 'selection and preview renders must not restart music')
+      c.get('#music-toggle').click()
+      await until(() => active(c.music).length === 0 && c.music.contexts[0].state === 'suspended', 'music disabled')
+      check(c.get('#music-toggle').getAttribute('aria-pressed') === 'false' && c.get('#music-toggle').textContent.includes('désactivée'), 'toggle must expose disabled state')
+      await until(() => c.win.fixtureAudioElements.length === 10 && c.win.fixtureAudioElements.every((clip) => !clip.muted && clip.volume > 0), 'independent effects remain enabled')
+      report('Music toggle is accessible and stops its source without muting sound effects')
+
+      c.get('#music-toggle').click()
+      await until(() => active(c.music).length === 1 && c.music.sources.length === 2, 'music re-enabled')
+      c.get('#restart-match').click()
+      await until(() => ready(c) && active(c.music).length === 1 && c.music.sources.length === 3, 'restart music')
+      check(c.music.decodes === 1 && active(c.music)[0].node.buffer === buffer, 'restart must reuse the same decoded buffer')
+      check(c.music.sources.slice(0, -1).every(({ stops }) => stops === 1), 'every prior source must stop exactly once')
+      report('Re-enable and restart use one source and reuse cached audio without overlap')
+
+      Object.defineProperty(c.doc, 'hidden', { configurable: true, value: true })
+      c.doc.dispatchEvent(new c.win.Event('visibilitychange'))
+      await until(() => active(c.music).length === 0 && c.music.contexts[0].state === 'suspended', 'hidden battle paused')
+      Object.defineProperty(c.doc, 'hidden', { configurable: true, value: false })
+      c.doc.dispatchEvent(new c.win.Event('visibilitychange'))
+      await until(() => active(c.music).length === 1, 'visible battle resumes')
+      delete c.doc.hidden
+      report('Hidden-document lifecycle suspends music and returning to an active battle restarts its loop')
+
+      c.cell(1, 1).click()
+      c.cell(2, 1).click()
+      await until(() => !c.get('#battle-result').hidden, 'victory result')
+      await until(() => active(c.music).length === 0, 'victory stops music')
+      check(c.get('#result-label').textContent === 'Victory', 'real attack must resolve to victory')
+      report('Victory stops battle music when the result becomes visible')
+
+      c.get('#new-match').click()
+      await until(() => ready(c) && active(c.music).length === 1, 'new battle music')
+      c.win.fixtureGame.map[1][1].unit.health = 1
+      c.get('#end-turn').click()
+      await until(() => !c.get('#battle-result').hidden, 'defeat result')
+      await until(() => active(c.music).length === 0, 'defeat stops music')
+      check(c.get('#result-label').textContent === 'Defeat', 'enemy attack must resolve to defeat')
+      report('New battle starts music; defeat stops it after action playback')
+
+      c.get('#music-toggle').click()
+      c.get('#new-match').click()
+      await until(() => ready(c), 'new muted battle')
+      check(active(c.music).length === 0 && c.get('#music-toggle').getAttribute('aria-pressed') === 'false', 'disabled preference must survive a new battle')
+      check(c.win.fixtureErrors.length === 0, `music/game runtime errors: ${c.win.fixtureErrors}`)
+      report('Disabled music stays disabled across matches; no runtime errors')
+
+      frame.src = '/tests/fixture.html?fixture=mission-clear&music=blocked'
+      await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+      await until(() => frame.contentWindow.fixtureReady, 'blocked-audio fixture')
+      c = controls()
+      c.music.controller.unlock()
+      c.cell(1, 1).click()
+      c.cell(2, 1).click()
+      await until(() => !c.get('#battle-result').hidden, 'combat without Web Audio')
+      check(c.win.fixtureErrors.length === 0 && c.get('#result-label').textContent === 'Victory', 'unavailable music must leave combat functional')
+      report('Unavailable Web Audio leaves real combat and its result functional without errors')
+      status.textContent = `All ${results.children.length} music integration checks passed`
+      status.dataset.state = 'passed'
+    } catch (error) {
+      status.textContent = `FAIL: ${error.message}`
+      status.dataset.state = 'failed'
+      console.error(error)
+    } finally {
+      if (c) { delete c.doc.hidden; c.music.controller.setEnabled(false) }
+      run.disabled = false
+    }
+  }
+</script>
+</html>

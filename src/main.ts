@@ -6,6 +6,7 @@ import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
+import { BattleMusic } from './music'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
 import { unitAnimationState, unitFacing, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
 import unitArtworkUrl from './assets/unit-animations.png'
@@ -27,8 +28,9 @@ app.innerHTML = `
       <button class="button button--secondary" id="undo-move" type="button" lang="fr" disabled>annuler dernier deplacement</button>
       <button class="button button--primary" id="end-turn" type="button">Fin du tour <span aria-hidden="true">↗</span></button>
       <details class="settings">
-        <summary aria-label="Map settings" title="Map settings">⚙</summary>
+        <summary aria-label="Game settings" title="Game settings">⚙</summary>
         <div class="settings-menu">
+          <button id="music-toggle" type="button" aria-pressed="true" lang="fr">Musique : activée</button>
           <button id="open-size" type="button">Adjust map size</button>
           <button id="restart-match" type="button">Restart match</button>
         </div>
@@ -141,8 +143,17 @@ let renderedCells: string[][] = []
 let connectionPlans: EnemyAttackPreview[] = []
 const playback = new ActionPlayback()
 const sounds = new SoundEffects()
-document.addEventListener('pointerdown', () => sounds.unlock(), { capture: true })
-document.addEventListener('keydown', () => sounds.unlock(), { capture: true })
+const music = new BattleMusic()
+function unlockAudio(event: Event) {
+  sounds.unlock()
+  if (event.isTrusted) music.unlock()
+}
+document.addEventListener('pointerdown', unlockAudio, { capture: true })
+document.addEventListener('keydown', unlockAudio, { capture: true })
+function syncMusic() { music.setPlaying(resultPanel.hidden && !document.hidden) }
+document.addEventListener('visibilitychange', syncMusic)
+window.addEventListener('pageshow', syncMusic)
+window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const unitArtwork = new Image()
 unitArtwork.src = unitArtworkUrl
@@ -586,6 +597,7 @@ function renderMap(focus?: Position) {
   const outcome = battleResult(game, playback.busy)
   const enteringResult = resultPanel.hidden && outcome !== null
   resultPanel.hidden = outcome === null
+  syncMusic()
   mapScroll.inert = outcome !== null
   if (enteringResult) {
     resultPanel.dataset.outcome = outcome.label.toLowerCase()
@@ -612,6 +624,7 @@ function clearTimers() {
   playback.cancel()
   arrivingTeam = null
   sounds.clear()
+  music.setPlaying(false)
   for (const animation of table.getAnimations({ subtree: true })) animation.cancel()
   viewMap = null
   viewSecondary = null
@@ -835,6 +848,14 @@ document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('clic
 document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', closeSize)
 dialog.addEventListener('cancel', () => sounds.play('back'))
 settings.querySelector('summary')!.addEventListener('click', () => sounds.play(settings.open ? 'back' : 'confirm'))
+const musicButton = document.querySelector<HTMLButtonElement>('#music-toggle')!
+musicButton.addEventListener('click', () => {
+  const enabled = musicButton.getAttribute('aria-pressed') !== 'true'
+  music.setEnabled(enabled)
+  musicButton.setAttribute('aria-pressed', String(enabled))
+  musicButton.textContent = enabled ? 'Musique : activée' : 'Musique : désactivée'
+  sounds.play(enabled ? 'confirm' : 'back')
+})
 rowsInput.addEventListener('input', clearError)
 columnsInput.addEventListener('input', clearError)
 

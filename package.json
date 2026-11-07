@@ -10,7 +10,7 @@
     "lint": "oxlint --deny-warnings src",
     "test:deploy": "node --test scripts/deploy.test.mjs",
     "test:browser": "node tests/browser-server.mjs",
-    "test": "tsc --ignoreConfig --target ES2022 --module ES2022 --moduleResolution bundler --skipLibCheck --outDir .test-dist src/map.ts src/map.test.ts src/scenario.test.ts src/game.ts src/game.test.ts src/fire.test.ts src/enemy-ai.test.ts src/mission.test.ts src/secondary.test.ts src/interaction.ts src/interaction.test.ts src/navigation.ts src/navigation.test.ts src/panning.ts src/panning.test.ts src/isometric.test.ts src/unit-animation.test.ts src/selection.ts src/selection.test.ts src/combat-animation.ts src/combat-animation.test.ts src/sfx.ts src/sfx.test.ts && node --test .test-dist/*.test.js scripts/deploy.test.mjs",
+    "test": "tsc --ignoreConfig --target ES2022 --module ES2022 --moduleResolution bundler --skipLibCheck --outDir .test-dist src/map.ts src/map.test.ts src/scenario.test.ts src/game.ts src/game.test.ts src/fire.test.ts src/enemy-ai.test.ts src/mission.test.ts src/secondary.test.ts src/interaction.ts src/interaction.test.ts src/navigation.ts src/navigation.test.ts src/panning.ts src/panning.test.ts src/isometric.test.ts src/unit-animation.test.ts src/selection.ts src/selection.test.ts src/combat-animation.ts src/combat-animation.test.ts src/sfx.ts src/sfx.test.ts src/music.ts src/music.test.ts && node --test .test-dist/*.test.js scripts/deploy.test.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

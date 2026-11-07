@@ -36,7 +36,7 @@ The composer mixes note releases and stereo ambience into a circular buffer. Fil
 
 Verification fixture: [`tests/battle-music.html`](../../tests/battle-music.html), served by the existing fixture server at `http://127.0.0.1:5174/tests/battle-music.html`. Click **Start three-loop verification** to play at 25% gain. Playback stops automatically after three repetitions; **Stop** cancels without claiming a pass.
 
-The fixture decodes the MP3 once, then sets `AudioBufferSourceNode.loop = true`. This avoids seeking or creating a new media element at each repetition. Future game integration should preserve that approach; continuity of `HTMLAudioElement.loop` has not been verified.
+The fixture and the game's `BattleMusic` controller decode the MP3 once, then set `AudioBufferSourceNode.loop = true`. This avoids seeking or creating a new media element at each repetition. Continuity of `HTMLAudioElement.loop` has not been verified.
 
 Observed in Google Chrome 157 on macOS:
 
@@ -75,8 +75,22 @@ pnpm lint
 pnpm build
 ```
 
-On the implementation branch, all 36 existing test groups passed, along with lint, build, and the separate audio artifact test.
+The initial asset-only delivery passed all 36 existing test groups. The subsequent integration adds its controller checks to the normal command, bringing the suite to 37 passing groups; lint, build, and the separate audio artifact test also pass.
 
-## Scope
+## Game integration
 
-This delivers the audio asset, reproduction source, and verification. Existing gameplay, effects, audio controls, and game loading behavior are unchanged. Game integration is outside this request; the asset is not imported or downloaded by the running game yet.
+The user subsequently requested integration and deferred further composition changes. The game uses the delivered 90 BPM file above unchanged. The unfinished 120 BPM alternative is preserved separately on branch `maxime_a/2026_11_07/21h26_fix_battle_music_intensity` at commit `d8c7eaf`.
+
+- No music context or download is created before a trusted pointer or keyboard gesture in the game.
+- Music then loops during active combat, including enemy turns and final action animations. It stops when the victory/defeat panel appears.
+- Restart/new battle starts the loop from its beginning using the cached decoded buffer. Sources never stack.
+- Hiding or leaving the page stops music and suspends its context. Returning to an active battle restarts the loop.
+- **Game settings → Musique : activée/désactivée** toggles music independently of the existing effects. The choice persists across matches in this page; it is not saved across page reloads.
+- Playback uses a fixed 0.5 gain. There is no added volume slider or audio dependency.
+- Fetch, decoding, autoplay and unavailable Web Audio failures are contained; later user input can retry without interrupting combat.
+
+Controller checks are included in `pnpm test`. Run `pnpm test:browser`, open `/tests/music-integration.html` in Google Chrome, and click **Run music integration checks** for real audio and game-lifecycle checks. The optional fixture instrumentation observes native Web Audio rather than replacing it with a fake backend. The blocked-audio scenario deliberately replaces the constructor to verify graceful failure.
+
+All eight integration scenarios passed in Google Chrome, including real victory and defeat actions. A manual check on the actual game confirmed first-click activation and keyboard toggling with Tab/Space. Evidence: [`docs/validation/music-integration-chrome.txt`](../validation/music-integration-chrome.txt).
+
+Musical similarity and intensity remain subjective listening questions; no claim of reference listening is made by this integration.

@@ -22,6 +22,29 @@ SoundEffects.prototype.play = function(cue) {
   return play.call(this, cue)
 }
 const query = new URLSearchParams(location.search)
+if (query.has('music')) {
+  const { BattleMusic } = await import('/src/music.ts')
+  const music = window.fixtureMusic = { controller: null, contexts: [], sources: [], decodes: 0 }
+  const setPlaying = BattleMusic.prototype.setPlaying
+  BattleMusic.prototype.setPlaying = function(playing) {
+    music.controller = this
+    return setPlaying.call(this, playing)
+  }
+  const NativeContext = window.AudioContext
+  window.AudioContext = query.get('music') === 'blocked' ? function() { throw new Error('Web Audio deliberately unavailable') } : class extends NativeContext {
+    constructor(...args) { super(...args); music.contexts.push(this) }
+    decodeAudioData(...args) { music.decodes++; return super.decodeAudioData(...args) }
+    createBufferSource() {
+      const node = super.createBufferSource()
+      const record = { node, starts: 0, stops: 0 }
+      const start = node.start.bind(node), stop = node.stop.bind(node)
+      node.start = (...args) => { start(...args); record.starts++ }
+      node.stop = (...args) => { stop(...args); record.stops++ }
+      music.sources.push(record)
+      return node
+    }
+  }
+}
 if (query.get('motion') === 'controlled') {
   const nativeMatchMedia = window.matchMedia.bind(window)
   window.fixtureMotion = Object.assign(new EventTarget(), { matches: false, media: '(prefers-reduced-motion: reduce)' })
