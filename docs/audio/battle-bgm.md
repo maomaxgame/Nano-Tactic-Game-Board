@@ -85,12 +85,16 @@ The user subsequently requested integration and deferred further composition cha
 - Music then loops during active combat, including enemy turns and final action animations. It stops when the victory/defeat panel appears.
 - Restart/new battle starts the loop from its beginning using the cached decoded buffer. Sources never stack.
 - Hiding or leaving the page stops music and suspends its context. Returning to an active battle restarts the loop.
-- **Game settings → Musique : activée/désactivée** toggles music independently of the existing effects. The choice persists across matches in this page; it is not saved across page reloads.
-- Playback uses a fixed 0.5 gain. There is no added volume slider or audio dependency.
+- **Game settings → Volume global** controls both music and effects from 0–100%, including audio already playing. At the default 100%, each channel retains its previous 0.5 level. Changing volume does not restart the music loop.
+- **Musique : activée/désactivée** and **Bruitages : activés/désactivés** independently enable each channel. Disabling effects immediately stops current cues and suppresses future ones; changing global volume never re-enables a disabled channel.
+- Volume and enabled choices persist across matches in this page; they are not saved across page reloads. The labeled native slider supports keyboard input and exposes its percentage to assistive technology.
+- The options menu scrolls on short viewports so the original map-size and restart controls remain reachable. There is no new audio dependency.
 - Fetch, decoding, autoplay and unavailable Web Audio failures are contained; later user input can retry without interrupting combat.
 
 Controller checks are included in `pnpm test`. Run `pnpm test:browser`, open `/tests/music-integration.html` in Google Chrome, and click **Run music integration checks** for real audio and game-lifecycle checks. The optional fixture instrumentation observes native Web Audio rather than replacing it with a fake backend. The blocked-audio scenario deliberately replaces the constructor to verify graceful failure.
 
 All eight integration scenarios passed in Google Chrome, including real victory and defeat actions. A manual check on the actual game confirmed first-click activation and keyboard toggling with Tab/Space. Evidence: [`docs/validation/music-integration-chrome.txt`](../validation/music-integration-chrome.txt).
+
+Global volume/SFX mute checks: open `/tests/audio-options.html` and click **Run audio options checks**. Five scenarios passed using native music gain nodes and HTMLAudio clips, including zero/live volume, independent channels, retained choices, and a 360 × 240 px menu. Unit checks also cover values chosen before activation, clamping/non-finite inputs, and delayed priming after mute. Evidence: [`docs/validation/audio-options-chrome.txt`](../validation/audio-options-chrome.txt).
 
 Musical similarity and intensity remain subjective listening questions; no claim of reference listening is made by this integration.

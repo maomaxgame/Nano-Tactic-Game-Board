@@ -1,0 +1,23 @@
+2026-11-07 — Google Chrome, macOS
+URL: http://127.0.0.1:5174/tests/audio-options.html
+Observed in native Chrome accessibility state; music/effects stopped when checks finished.
+
+All 5 audio options checks passed
+PASS: Global 0–100% controls both real audio backends, updates percentage, and preserves the music source and channel choices
+PASS: Independent SFX mute stops effects, keeps music, and survives master-level changes and restart
+PASS: Music and SFX choices remain independent; global level updates an already-playing native effect
+PASS: Master volume and independent channel choices persist across matches with one cached music buffer
+PASS: 360px-wide, 240px-high options remain inside the viewport and scroll to the original controls without errors
+
+Manual check on the real game at http://127.0.0.1:5174/:
+- Options exposed a labeled Volume global slider, percentage, music toggle, SFX toggle, map-size and restart buttons.
+- Tab from Game settings focused the slider; Home changed it to 0 with accessible value text 0 %.
+- End restored 100 / 100 %; two Tab presses reached SFX, and Space changed Bruitages : activés (pressed 1) to Bruitages : désactivés (pressed 0).
+- Screenshot confirmed a readable native range, focused SFX button, original controls, flat HUD and isometric board.
+
+Choices persist across matches in this page, without reload persistence. Music composition is unchanged.
+
+Existing Chrome regression suites rerun without changing their assertions:
+- /tests/music-integration.html: All 8 music integration checks passed.
+- /tests/battle-feedback.html: PASS — 10 battle feedback checks.
+Total observed: 5 new options scenarios + 8 music lifecycle scenarios + 10 combat/effect scenarios.

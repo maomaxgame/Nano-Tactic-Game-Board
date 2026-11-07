@@ -56,7 +56,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .settings summary { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #52685a; color: #dce9d7; font-size: 19px; list-style: none; }
 .settings summary::-webkit-details-marker { display: none; }
 .settings summary:hover { background: #2b3d33; }
-.settings-menu { position: absolute; bottom: 46px; right: 0; min-width: 160px; padding: 5px; border: 1px solid #52685a; background: #1c2c24; box-shadow: 0 8px 18px #0008; }
+.settings-menu { position: absolute; bottom: 46px; right: 0; min-width: 160px; max-height: calc(100dvh - 84px); overflow-y: auto; padding: 5px; border: 1px solid #52685a; background: #1c2c24; box-shadow: 0 8px 18px #0008; }
+.settings-volume { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px; font-size: 12px; }
+.settings-volume input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: #d1eaa0; }
 .settings-menu button { display: block; width: 100%; padding: 10px; border: 0; color: #edf3e8; background: transparent; font-size: 12px; text-align: left; }
 .settings-menu button:hover:not(:disabled) { background: #304437; }
 

@@ -18,10 +18,23 @@ export class SoundEffects {
   private voices = new Map<SoundCue, number>()
   private sequence = 0
   private unlocked = false
+  private enabled = true
+  private volume = 1
   private createAudio: (source: string) => HTMLAudioElement
 
   constructor(createAudio: (source: string) => HTMLAudioElement = (source) => new Audio(source)) {
     this.createAudio = createAudio
+  }
+
+  setVolume(volume: number) {
+    if (!Number.isFinite(volume)) return
+    this.volume = Math.max(0, Math.min(1, volume))
+    for (const clip of this.clips.values()) clip.volume = .5 * this.volume
+  }
+
+  setEnabled(enabled: boolean) {
+    this.enabled = enabled
+    if (!enabled) this.clear()
   }
 
   unlock() {
@@ -31,7 +44,7 @@ export class SoundEffects {
         if (this.clips.has(cue)) continue
         const clip = this.createAudio(soundFiles[cue])
         clip.preload = 'auto'
-        clip.volume = .5
+        clip.volume = .5 * this.volume
         clip.onended = () => { if (clip.ended) this.voices.delete(cue) }
         clip.onerror = () => this.voices.delete(cue)
         this.clips.set(cue, clip)
@@ -50,7 +63,7 @@ export class SoundEffects {
   }
 
   play(cue: SoundCue) {
-    if (!this.unlocked) return
+    if (!this.unlocked || !this.enabled) return
     const clip = this.clips.get(cue)
     if (!clip) return
     this.stop(cue)

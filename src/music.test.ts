@@ -5,7 +5,7 @@ function assert(condition: boolean, message: string): asserts condition {
 }
 const api = audio as unknown as {
   BattleMusic: new (createContext?: () => AudioContext, loadAudio?: () => Promise<ArrayBuffer>) => {
-    unlock(): void, setPlaying(playing: boolean): void, setEnabled(enabled: boolean): void
+    unlock(): void, setPlaying(playing: boolean): void, setEnabled(enabled: boolean): void, setVolume(volume: number): void
   }
 }
 assert(typeof api.BattleMusic === 'function', 'battle music controller must exist')
@@ -70,6 +70,31 @@ assert(h.sources[1].stops === 1 && Number(h.sources.length) === 2, 'music prefer
 h.music.setEnabled(true)
 await settle()
 assert(Number(h.sources.length) === 3 && h.sources[2].starts === 1, 're-enabling must resume the active battle')
+
+assert(typeof h.music.setVolume === 'function', 'music must expose global volume control')
+h.music.setVolume(.4)
+assert(Number(h.state.gain) === .2 && Number(h.sources.length) === 3 && h.sources[2].stops === 0, 'live global volume must change gain without restarting music')
+h.music.setVolume(0)
+assert(Number(h.state.gain) === 0 && h.sources[2].stops === 0, 'zero global volume must silence music without changing its loop')
+h.music.setEnabled(false)
+await settle()
+h.music.setVolume(.6)
+await settle()
+assert(Number(h.state.gain) === .3 && Number(h.sources.length) === 3 && Number(h.sources[2].stops) === 1, 'volume changes must not re-enable muted music')
+h.music.setEnabled(true)
+await settle()
+assert(Number(h.state.gain) === .3 && Number(h.sources.length) === 4, 'unmuted music must use the selected volume')
+for (const [input, expected] of [[2, .5], [-1, 0], [NaN, 0], [.6, .3], [Infinity, .3]]) {
+  h.music.setVolume(input)
+  assert(Number(h.state.gain) === expected, `music gain must safely handle ${input}`)
+}
+const quietStart = harness()
+quietStart.music.setVolume(.3)
+assert(quietStart.state.contexts === 0, 'setting volume must not initialize audio')
+quietStart.music.setPlaying(true)
+quietStart.music.unlock()
+await settle()
+assert(quietStart.state.gain === .15, 'volume chosen before activation must initialize the later gain correctly')
 
 const pending = harness()
 let release!: (value: ArrayBuffer) => void

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio options browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  button { padding: 10px 16px; }
+  iframe { display: block; width: 100%; height: 600px; margin-top: 16px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Audio options checks ready</h1>
+<p>Run in Google Chrome. Tests use real music gain and native effect clips, then stop playback.</p>
+<button id="run">Run audio options checks</button>
+<ol id="results"></ol>
+<iframe title="Tactical game under test" src="/tests/fixture.html?fixture=mission-clear&amp;music=tracked"></iframe>
+<script type="module">
+  const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results'), run = document.querySelector('#run')
+  const check = (condition, message) => { if (!condition) throw new Error(message) }
+  const near = (left, right) => Math.abs(left - right) < 0.000001
+  async function until(predicate, message) {
+    const deadline = performance.now() + 20000
+    while (!predicate()) {
+      check(performance.now() < deadline, `Timeout: ${message}`)
+      await new Promise(requestAnimationFrame)
+    }
+  }
+  const active = (music) => music.sources.filter(({ starts, stops }) => starts && !stops)
+  function report(message) {
+    const item = document.createElement('li')
+    item.textContent = `PASS: ${message}`
+    results.append(item)
+  }
+  run.onclick = async () => {
+    run.disabled = true
+    results.replaceChildren()
+    status.textContent = 'Running audio options checks…'
+    status.dataset.state = 'running'
+    let c
+    try {
+      frame.src = '/tests/fixture.html?fixture=mission-clear&music=tracked'
+      await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+      await until(() => frame.contentWindow.fixtureReady, 'fixture ready')
+      const win = frame.contentWindow, doc = frame.contentDocument, get = (selector) => doc.querySelector(selector)
+      c = { win, doc, get, music: win.fixtureMusic }
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+      c.music.controller.unlock()
+      await until(() => active(c.music).length === 1 && win.fixtureAudioElements.length === 10 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'real audio initialized')
+      const clips = win.fixtureAudioElements, slider = get('#audio-volume'), gain = c.music.gains[0].gain
+      const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+      const setVolume = (percent) => { slider.value = String(percent); slider.dispatchEvent(new win.Event('input', { bubbles: true })) }
+      check(slider.value === '100' && near(gain.value, .5) && clips.every((clip) => near(clip.volume, .5)), '100% must preserve existing audio balance')
+      const firstSource = active(c.music)[0].node
+      setVolume(0)
+      check(gain.value === 0 && clips.every((clip) => clip.volume === 0), 'zero must silence both backends')
+      check(get('#music-toggle').getAttribute('aria-pressed') === 'true' && get('#sfx-toggle').getAttribute('aria-pressed') === 'true', 'master volume must not change channel preferences')
+      setVolume(25)
+      check(near(gain.value, .125) && clips.every((clip) => near(clip.volume, .125)), 'master level must scale both channels')
+      check(active(c.music)[0].node === firstSource && c.music.decodes === 1, 'volume must not restart or re-decode music')
+      check(get('#audio-volume-value').value === '25%' && slider.getAttribute('aria-valuetext') === '25 %', 'percentage must match the accessible slider value')
+      report('Global 0–100% controls both real audio backends, updates percentage, and preserves the music source and channel choices')
+
+      get('#sfx-toggle').click()
+      check(get('#sfx-toggle').getAttribute('aria-pressed') === 'false' && clips.every((clip) => clip.paused), 'SFX mute must stop every cue immediately')
+      check(active(c.music).length === 1, 'SFX mute must leave music playing')
+      setVolume(80)
+      get('#restart-match').click()
+      await until(() => ready() && active(c.music).length === 1 && active(c.music)[0].node !== firstSource, 'restart with muted effects')
+      check(near(gain.value, .4) && clips.every((clip) => clip.paused && near(clip.volume, .4)), 'restart and volume changes must preserve SFX mute and level')
+      check(get('#sfx-toggle').getAttribute('aria-pressed') === 'false' && slider.value === '80', 'options must survive a new match')
+      report('Independent SFX mute stops effects, keeps music, and survives master-level changes and restart')
+
+      get('#music-toggle').click()
+      await until(() => active(c.music).length === 0, 'music disabled')
+      setVolume(60)
+      check(active(c.music).length === 0 && clips.every((clip) => clip.paused), 'master level must not unmute either disabled channel')
+      get('#sfx-toggle').click()
+      await until(() => clips.some((clip) => !clip.paused), 're-enabled native confirmation effect')
+      const playingClip = clips.find((clip) => !clip.paused)
+      setVolume(40)
+      check(!playingClip.paused && near(playingClip.volume, .2) && clips.every((clip) => near(clip.volume, .2)), 'live native effects must follow global volume')
+      check(active(c.music).length === 0 && get('#music-toggle').getAttribute('aria-pressed') === 'false', 'SFX re-enable must not unmute music')
+      report('Music and SFX choices remain independent; global level updates an already-playing native effect')
+
+      get('#restart-match').click()
+      await until(ready, 'second restart')
+      check(slider.value === '40' && active(c.music).length === 0 && get('#sfx-toggle').getAttribute('aria-pressed') === 'true', 'all choices must survive another match')
+      get('#music-toggle').click()
+      await until(() => active(c.music).length === 1, 'music restored at chosen volume')
+      check(near(gain.value, .2) && c.music.decodes === 1, 'restored music must use the retained level and buffer')
+      report('Master volume and independent channel choices persist across matches with one cached music buffer')
+
+      frame.style.width = '360px'
+      frame.style.height = '240px'
+      get('.settings').open = true
+      await new Promise(requestAnimationFrame)
+      const menu = get('.settings-menu'), bounds = menu.getBoundingClientRect()
+      check(bounds.top >= 0 && bounds.left >= 0 && bounds.right <= win.innerWidth && bounds.bottom <= win.innerHeight, 'short/narrow options menu must stay inside the viewport')
+      menu.scrollTop = menu.scrollHeight
+      const restart = get('#restart-match').getBoundingClientRect()
+      check(restart.top >= bounds.top && restart.bottom <= bounds.bottom && menu.scrollHeight > menu.clientHeight, 'scrolling must keep the original restart option reachable')
+      check(win.fixtureErrors.length === 0, `audio options runtime errors: ${win.fixtureErrors}`)
+      report('360px-wide, 240px-high options remain inside the viewport and scroll to the original controls without errors')
+      status.textContent = `All ${results.children.length} audio options checks passed`
+      status.dataset.state = 'passed'
+    } catch (error) {
+      status.textContent = `FAIL: ${error.message}`
+      status.dataset.state = 'failed'
+      console.error(error)
+    } finally {
+      c?.music.controller.setEnabled(false)
+      if (c?.get('#sfx-toggle').getAttribute('aria-pressed') === 'true') c.get('#sfx-toggle').click()
+      frame.style.width = '100%'
+      frame.style.height = '600px'
+      run.disabled = false
+    }
+  }
+</script>
+</html>

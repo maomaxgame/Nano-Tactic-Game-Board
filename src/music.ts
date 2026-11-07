@@ -9,6 +9,7 @@ export class BattleMusic {
   private unlocked = false
   private playing = false
   private enabled = true
+  private volume = 1
   private createContext: () => AudioContext
   private loadAudio: () => Promise<ArrayBuffer>
 
@@ -39,6 +40,12 @@ export class BattleMusic {
     void this.update()
   }
 
+  setVolume(volume: number) {
+    if (!Number.isFinite(volume)) return
+    this.volume = Math.max(0, Math.min(1, volume))
+    if (this.gain) this.gain.gain.value = .5 * this.volume
+  }
+
   private async update() {
     if (!this.playing || !this.enabled) {
       const source = this.source
@@ -55,7 +62,7 @@ export class BattleMusic {
       if (!this.context) {
         const context = this.createContext()
         const gain = context.createGain()
-        gain.gain.value = .5
+        gain.gain.value = .5 * this.volume
         gain.connect(context.destination)
         this.context = context
         this.gain = gain

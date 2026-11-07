@@ -30,7 +30,12 @@ app.innerHTML = `
       <details class="settings">
         <summary aria-label="Game settings" title="Game settings">⚙</summary>
         <div class="settings-menu">
+          <div class="settings-volume" lang="fr">
+            <label for="audio-volume">Volume global</label><output id="audio-volume-value" for="audio-volume" aria-hidden="true">100%</output>
+            <input id="audio-volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100 %">
+          </div>
           <button id="music-toggle" type="button" aria-pressed="true" lang="fr">Musique : activée</button>
+          <button id="sfx-toggle" type="button" aria-pressed="true" lang="fr">Bruitages : activés</button>
           <button id="open-size" type="button">Adjust map size</button>
           <button id="restart-match" type="button">Restart match</button>
         </div>
@@ -848,6 +853,22 @@ document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('clic
 document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', closeSize)
 dialog.addEventListener('cancel', () => sounds.play('back'))
 settings.querySelector('summary')!.addEventListener('click', () => sounds.play(settings.open ? 'back' : 'confirm'))
+const volumeInput = document.querySelector<HTMLInputElement>('#audio-volume')!
+volumeInput.addEventListener('input', () => {
+  const volume = volumeInput.valueAsNumber / 100
+  sounds.setVolume(volume)
+  music.setVolume(volume)
+  document.querySelector<HTMLOutputElement>('#audio-volume-value')!.value = `${volumeInput.value}%`
+  volumeInput.setAttribute('aria-valuetext', `${volumeInput.value} %`)
+})
+const sfxButton = document.querySelector<HTMLButtonElement>('#sfx-toggle')!
+sfxButton.addEventListener('click', () => {
+  const enabled = sfxButton.getAttribute('aria-pressed') !== 'true'
+  sounds.setEnabled(enabled)
+  sfxButton.setAttribute('aria-pressed', String(enabled))
+  sfxButton.textContent = enabled ? 'Bruitages : activés' : 'Bruitages : désactivés'
+  sounds.play(enabled ? 'confirm' : 'back')
+})
 const musicButton = document.querySelector<HTMLButtonElement>('#music-toggle')!
 musicButton.addEventListener('click', () => {
   const enabled = musicButton.getAttribute('aria-pressed') !== 'true'

@@ -24,7 +24,7 @@ SoundEffects.prototype.play = function(cue) {
 const query = new URLSearchParams(location.search)
 if (query.has('music')) {
   const { BattleMusic } = await import('/src/music.ts')
-  const music = window.fixtureMusic = { controller: null, contexts: [], sources: [], decodes: 0 }
+  const music = window.fixtureMusic = { controller: null, contexts: [], sources: [], gains: [], decodes: 0 }
   const setPlaying = BattleMusic.prototype.setPlaying
   BattleMusic.prototype.setPlaying = function(playing) {
     music.controller = this
@@ -33,6 +33,7 @@ if (query.has('music')) {
   const NativeContext = window.AudioContext
   window.AudioContext = query.get('music') === 'blocked' ? function() { throw new Error('Web Audio deliberately unavailable') } : class extends NativeContext {
     constructor(...args) { super(...args); music.contexts.push(this) }
+    createGain() { const gain = super.createGain(); music.gains.push(gain); return gain }
     decodeAudioData(...args) { music.decodes++; return super.decodeAudioData(...args) }
     createBufferSource() {
       const node = super.createBufferSource()

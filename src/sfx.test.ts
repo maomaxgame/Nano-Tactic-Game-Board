@@ -4,7 +4,7 @@ function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 const api = audio as unknown as {
-  SoundEffects: new (factory?: (source: string) => HTMLAudioElement) => { unlock(): void, play(cue: audio.SoundCue): void, clear(): void }
+  SoundEffects: new (factory?: (source: string) => HTMLAudioElement) => { unlock(): void, play(cue: audio.SoundCue): void, clear(): void, setVolume(volume: number): void, setEnabled(enabled: boolean): void }
 }
 const clips: { src: string, preload: string, muted: boolean, volume: number, currentTime: number, paused: boolean, ended: boolean, plays: number, pauses: number, onended: (() => void) | null, onerror: (() => void) | null, play(): Promise<void>, pause(): void, load(): void }[] = []
 let rejectPlay = false
@@ -62,3 +62,57 @@ pending.unlock()
 pending.clear()
 await Promise.resolve()
 console.log('✓ ten native MP3 clips including grenades prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
+
+assert(typeof sounds.setVolume === 'function' && typeof sounds.setEnabled === 'function', 'SFX must expose volume and mute controls')
+const optionClips: typeof clips = []
+const options = new api.SoundEffects((src) => {
+  const clip = { ...clips[0], src, paused: true, currentTime: 0, plays: 0, pauses: 0, onended: null, onerror: null }
+  optionClips.push(clip)
+  return clip as unknown as HTMLAudioElement
+})
+options.setVolume(.4)
+options.setEnabled(false)
+options.unlock()
+await Promise.resolve()
+assert(optionClips.every((clip) => clip.volume === .2 && clip.paused), 'volume set before activation must apply to silently primed effects')
+const primePlays = optionClips.reduce((sum, clip) => sum + clip.plays, 0)
+options.play('shot')
+assert(optionClips.reduce((sum, clip) => sum + clip.plays, 0) === primePlays, 'disabled effects must not issue play requests')
+options.setEnabled(true)
+options.play('shot')
+const active = optionClips.find((clip) => !clip.paused)!
+assert(active?.volume === .2, 're-enabling must allow a new cue at the selected volume')
+options.setVolume(.8)
+assert(!active.paused && Number(active.volume) === .4 && optionClips.every((clip) => clip.volume === .4), 'live volume must update active and future effects')
+options.setEnabled(false)
+assert(optionClips.every((clip) => clip.paused && clip.currentTime === 0), 'SFX mute must immediately cancel every playing cue')
+options.setVolume(.6)
+options.clear()
+options.unlock()
+options.play('confirm')
+assert(optionClips.every((clip) => clip.paused && clip.volume === .3), 'volume and reset must not re-enable disabled effects')
+options.setEnabled(true)
+options.play('confirm')
+assert(optionClips.some((clip) => !clip.paused && clip.volume === .3), 'new cues must retain volume after reset')
+for (const [input, expected] of [[0, 0], [2, .5], [-1, 0], [NaN, 0], [.6, .3], [Infinity, .3]]) {
+  options.setVolume(input)
+  assert(optionClips.every((clip) => clip.volume === expected), `SFX volume must safely handle ${input}`)
+}
+
+let finishPrime!: () => void
+const delayedPrime = new Promise<void>((resolve) => { finishPrime = resolve })
+const delayedClips: typeof clips = []
+const delayed = new api.SoundEffects((src) => {
+  const clip = { ...clips[0], src, paused: true, onended: null, onerror: null, play() { this.paused = false; return delayedPrime } }
+  delayedClips.push(clip)
+  return clip as unknown as HTMLAudioElement
+})
+delayed.unlock()
+delayed.setVolume(.2)
+delayed.setEnabled(false)
+finishPrime()
+await Promise.resolve()
+assert(delayedClips.every((clip) => clip.paused && clip.volume === .1), 'late priming must not bypass a newer mute or volume choice')
+delayed.play('shot')
+assert(delayedClips.every((clip) => clip.paused), 'effects must remain muted after priming completes')
+console.log('✓ global SFX level applies before activation and live; independent mute cancels cues and survives reset/late priming')
