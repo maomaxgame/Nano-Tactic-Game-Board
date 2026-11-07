@@ -36,7 +36,12 @@ async function load(mode, extra = '') {
   frame.src = `/tests/fixture.html?fixture=${mode}&${extra}`
   await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
   await until(() => frame.contentWindow.fixtureReady && frame.contentDocument.querySelector('.tile-unit'), `${mode} fixture loaded`)
-  return controls()
+  const c = controls()
+  c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+  if (new URLSearchParams(extra).get('audio') !== 'blocked') {
+    await until(() => c.win.fixtureAudioElements.length === 12 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), `${mode} audio initialized`)
+  }
+  return c
 }
 function controls() {
   const doc = frame.contentDocument, win = frame.contentWindow
@@ -59,7 +64,7 @@ run.addEventListener('click', async () => {
     await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
     let c = controls()
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
-    await until(() => c.win.fixtureAudioElements.length === 10 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'ten native MP3 files decoded, including grenade effects')
+    await until(() => c.win.fixtureAudioElements.length === 12 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'twelve native MP3 files decoded, including outcomes')
     const quiet = c.win.fixtureSounds.length
     c.cell(5, 2).click()
     c.get('#map-table').dispatchEvent(new c.win.PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))
@@ -125,17 +130,22 @@ run.addEventListener('click', async () => {
     c = await load('buildings')
     c.get('#end-turn').click()
     await until(() => c.stage() === 'hit', 'terminal building hit')
-    check(!c.outcome() && c.get('.combat-impact--melee'), 'terminal impact must finish before result display')
+    check(!c.outcome() && c.get('.combat-impact--melee') && c.count('defeat') === 0, 'terminal impact must finish before result display or outcome sound')
     await until(() => c.stage() === 'death', 'terminal building destruction')
-    check(!c.outcome(), 'terminal destruction must finish before result display')
+    check(!c.outcome() && c.count('defeat') === 0, 'terminal destruction must finish before result display or outcome sound')
     await until(c.outcome, 'building defeat')
     check(c.get('#result-label').textContent === 'Defeat' && c.get('#result-detail').textContent.includes('buildings destroyed'), 'building defeat needs correct result')
+    check(c.count('defeat') === 1 && c.count('victory') === 0, 'building defeat must play exactly one defeat cue')
+    const defeatClip = c.win.fixtureAudioElements.find((clip) => clip.src.includes('/defeat.mp3'))
+    await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/defeat.mp3')), 'real native defeat playback')
+    check(c.win.fixtureAudioElements.every((clip) => clip === defeatClip || clip.paused), 'outcome must clear lingering combat voices')
     check(c.doc.activeElement === c.get('#new-match'), 'result must focus the centered restart button')
     await new Promise((resolve) => setTimeout(resolve, 320))
     const reduced = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
     check(c.win.fixtureEntrances === (reduced ? 0 : 1), 'result entrance must play once, or remain static under reduced motion')
     check(c.count('strike') === 1 && c.count('strike-impact') === 1, 'enemy melee must use the same synchronized cues')
     c.get('#new-match').click()
+    check(defeatClip.paused && defeatClip.currentTime === 0, 'New battle must cancel and rewind the defeat cue')
     await until(c.ready, 'new battle introduction')
     check(c.ready() && !c.outcome() && c.doc.querySelectorAll('#map-table .piece-team-0').length === 4 && c.doc.querySelectorAll('#map-table .piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
     check(c.win.fixtureErrors.length === 0, `building fixture errors: ${c.win.fixtureErrors}`)
@@ -145,6 +155,7 @@ run.addEventListener('click', async () => {
     c.get('#end-turn').click()
     await until(c.outcome, 'squad defeat')
     check(c.get('#result-label').textContent === 'Defeat' && c.get('#result-detail').textContent.includes('friendly units lost'), 'squad defeat needs its own explanation')
+    check(c.count('defeat') === 1 && c.count('victory') === 0, 'squad defeat must play exactly one defeat cue')
     check(c.count('shot') === 3 && c.count('shot-impact') === 3, 'enemy ranged actions need one launch and impact per real hit')
     check(c.win.fixtureErrors.length === 0, `elimination fixture errors: ${c.win.fixtureErrors}`)
     report('Squad defeat and synchronized ranged SFX from the enemy team')
@@ -155,6 +166,8 @@ run.addEventListener('click', async () => {
       await until(() => c.ready() || c.outcome(), 'defense round')
     }
     check(c.outcome() && c.get('#result-label').textContent === 'Victory', 'ten completed survival turns must show victory')
+    check(c.count('victory') === 1 && c.count('defeat') === 0, 'survival victory must play exactly one victory cue')
+    await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/victory.mp3')), 'real native victory playback')
     frame.style.width = '360px'; frame.style.height = '520px'
     await new Promise(requestAnimationFrame)
     const panel = c.get('.map-area').getBoundingClientRect(), label = c.get('#result-label').getBoundingClientRect(), button = c.get('#new-match').getBoundingClientRect()

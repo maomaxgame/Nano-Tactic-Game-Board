@@ -177,7 +177,7 @@ try {
   const cues = win.fixtureSounds.slice(grenadeSounds)
   check(cues.filter(({ cue }) => cue === 'grenade-launch').length === 1 && cues.filter(({ cue }) => cue === 'grenade-impact').length === 1, 'one grenade must play one launch and one explosion, regardless of victim count')
   check(cues.find(({ cue }) => cue === 'grenade-launch').stage === 'travel' && cues.find(({ cue }) => cue === 'grenade-impact').stage === 'hit', 'grenade sounds must synchronize with flight and impact')
-  await until(() => win.fixtureAudioElements.length === 10 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'all audio assets decoded')
+  await until(() => win.fixtureAudioElements.length === 12 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'all audio assets decoded')
   report('Visible grenade flight, exact blast animation/damage, friendly fire, buildings, and decoded synchronized sounds')
 
   get('#restart-match').click()

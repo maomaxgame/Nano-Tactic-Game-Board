@@ -605,6 +605,8 @@ function renderMap(focus?: Position) {
   syncMusic()
   mapScroll.inert = outcome !== null
   if (enteringResult) {
+    sounds.clear()
+    sounds.play(outcome.label === 'Victory' ? 'victory' : 'defeat')
     resultPanel.dataset.outcome = outcome.label.toLowerCase()
     resultLabel.textContent = outcome.label
     resultDetail.textContent = outcome.detail

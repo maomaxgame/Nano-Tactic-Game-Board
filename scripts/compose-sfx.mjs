@@ -1,4 +1,4 @@
-// Original deterministic tactical-game Foley; no recordings or external samples.
+// Original deterministic tactical-game Foley and outcome cues; no recordings or external samples.
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -66,7 +66,15 @@ function render(cue, seconds, targetRms, compose) {
         * Math.exp(-t / decay)
     })
   }
-  compose({ material, texture, pressure })
+  function tone(start, duration, amplitude, frequency, decay, pan = 0) {
+    layer(start, duration, amplitude, pan, (t) => {
+      const phase = 2 * Math.PI * frequency * t
+      const attack = 1 - Math.exp(-t / .012)
+      return (Math.sin(phase) + .28 * Math.sin(2 * phase) + .1 * Math.sin(3 * phase))
+        * attack * Math.exp(-t / decay)
+    })
+  }
+  compose({ material, texture, pressure, tone })
   // A tiny diffuse room gives objects depth without a long reverberant wash.
   for (let i = left.length - 1; i >= Math.round(rate * .043); i--) {
     left[i] += right[i - Math.round(rate * .029)] * .07
@@ -188,3 +196,28 @@ for (const [cue, first, second] of [['confirm', 690, 930], ['back', 820, 530]]) 
     material(.043, .065, .32, second, .011, .08)
   })
 }
+
+render('victory', 1.7, .12, ({ tone, material, pressure }) => {
+  // A rising C-major fanfare resolves into a bright, softly ringing chord.
+  for (const [index, frequency] of [261.63, 329.63, 392, 523.25].entries()) {
+    const start = .012 + index * .16
+    tone(start, .65, .45, frequency, .19, (index - 1.5) * .1)
+    material(start, .11, .07, frequency * 2.1, .018)
+  }
+  for (const [index, frequency] of [261.63, 523.25, 659.25, 783.99].entries()) {
+    tone(.68, .98, index === 0 ? .28 : .36, frequency, .3, (index - 1.5) * .16)
+  }
+  pressure(.012, .15, .15, 145, 98, .035)
+})
+render('defeat', 1.8, .105, ({ tone, material, pressure }) => {
+  // Descending minor tones settle into a lower, darker material resonance.
+  for (const [index, frequency] of [392, 311.13, 293.66, 261.63].entries()) {
+    const start = .012 + index * .19
+    tone(start, .72, .4, frequency, .22, (.15 - index * .1))
+    material(start, .2, .08, frequency * .74, .045)
+  }
+  for (const [index, frequency] of [130.81, 155.56, 196].entries()) {
+    tone(.8, .96, .4, frequency, .31, (index - 1) * .2)
+  }
+  pressure(.8, .5, .13, 95, 52, .14)
+})

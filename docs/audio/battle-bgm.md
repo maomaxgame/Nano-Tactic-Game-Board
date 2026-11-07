@@ -1,59 +1,61 @@
-# Iron Resolve
+# Iron Resolve: Orchestra
 
-Original battle score for Nano Tactic, replacing the calmer *Signal Under Fire*. Asset: [`src/assets/music/battle-bgm.mp3`](../../src/assets/music/battle-bgm.mp3). Reproduce with [`scripts/compose-battle-bgm.mjs`](../../scripts/compose-battle-bgm.mjs); no samples, downloaded instruments, copied soundtrack audio, or application dependencies.
+Original orchestral battle score for Nano Tactic. Production asset: [`src/assets/music/battle-bgm.mp3`](../../src/assets/music/battle-bgm.mp3). Authoring source: [`scripts/compose-battle-bgm.mjs`](../../scripts/compose-battle-bgm.mjs).
 
-## Direction and reference
+## Musical direction
 
-The user chose **00:40–01:10** of the local *Old War Machines / Into the Breach* reference as the desired battle emotion. They want urgency, drama, involvement, and polished tactical-game effects rather than strict physical realism.
+The current reference is **01:40–02:20 (100–140 seconds)** of the user's local *Old War Machines / Into the Breach* file. The user explicitly requested **130 BPM**, more energy and epic development, and classical orchestral instruments instead of synthetic timbres.
 
-Signal analysis of that 30-second excerpt found onset-correlation candidates in the 60/90/180 BPM family and prominent C, Eb, F, G, and Ab pitch classes. This supports a C-minor palette and a broad 90 BPM pulse with fast internal subdivisions; it does not identify the reference's instruments or prove its exact tempo/key. A Hann-windowed FFT analysis at 11,025 Hz found about 68.9% of its energy between 200–2000 Hz, versus 20.4% for the previous score. The replacement brings that band to about 53.7%, making the orchestration less dependent on soft low fundamentals.
+The composition uses **32 bars of 4/4 at 130 BPM**, arranged as four eight-bar phrases of approximately 14.77 seconds. Violins carry a short repeated motor; cello and double bass support the rhythm; French horns state the theme and trumpets reinforce its larger calls. String ensemble, oboe responses and harp accents provide contrasting colors. Timpani and an orchestral percussion kit replace electronic drum synthesis. Dynamics, articulation, register and small deterministic timing/velocity differences provide movement without relying on an increased runtime volume.
 
-The new composition retains **24 bars of 4/4 at 90 BPM, exactly 64 seconds**, preserving the existing player and fixtures. Short bowed-string-like harmonic pulses create a sixteenth-note motor; syncopated saturated bass, layered drum accents, tom fills, and broad brass-like calls provide weight and motion. C-minor/add11, Abmaj7, F-minor, and G7(b9) harmony supplies tension and a dominant return to the opening.
+The harmonic palette moves through C minor, Ab major, F minor and a G dominant return. The four phrases introduce the theme immediately, answer it with lighter woodwind/strings, reach a fuller brass-led climax, then drive back toward the opening. The notes and orchestration are original; no soundtrack audio is sampled.
 
-Three eight-bar phrases create an opening with space for tactical decisions (0–21.33 s), a fuller upper-register middle (21.33–42.67 s), and a reduced motor that rebuilds toward the return (42.67–64 s). The notes and phrase shapes are original. Dramatic development comes from rhythm, harmonic content, register, arrangement, and dynamics; the runtime volume controls are unchanged.
+The instruments use the sampled **GeneralUser GS 2.0.3** bank by S. Christian Collins, rendered with installed FluidSynth. [Author's repository](https://github.com/mrbumpy409/GeneralUser-GS) and [license](https://github.com/mrbumpy409/GeneralUser-GS/blob/main/documentation/LICENSE.txt) document its source and music-production terms. Only the finished MP3 ships in the application; the bank, MIDI and temporary WAV stay in ignored authoring scratch. No application dependency or runtime synthesizer was added.
 
-**Listening limitation:** audio input is unsupported in this session. The reference and replacement were decoded and analyzed, and actual playback was exercised in Chrome. No subjective listening comparison, musical similarity approval, or perceived SFX clarity is claimed. Human listening remains necessary to judge the final character against the selected reference.
+**Listening limitation:** auditory input is unsupported in this session. Signal analysis and actual Chrome playback can establish delivery, tempo structure, continuity and levels, but do not establish subjective orchestral realism or a perceptual match to the reference. The palette page provides a human listening preview.
 
-## Measured asset
+## Measured production asset
 
 | Property | Result |
 | --- | --- |
-| Title | Iron Resolve |
-| Decoded duration / frames | 64 seconds / 2,822,400 |
-| Encoding | MP3, 96 kbps, 44,100 Hz, stereo |
-| File size | 768,781 bytes, below 1 MB |
-| Integrated loudness | −19.52 LUFS (previous score: −20.31 LUFS) |
+| Tempo / meter / bars | 130 BPM / 4/4 / 32 |
+| Decoded frames | 2,605,292 at 44,100 Hz |
+| Decoded duration | 59.0769161 seconds (32 bars rounded to one source frame) |
+| Encoding | MP3, 128 kbps, stereo |
+| File size | 946,451 bytes, below 1 MB |
+| Integrated loudness | −20.71 LUFS |
 | True peak | −5.90 dBTP |
-| Loudness range | 5.40 LU (previous score: 2.10 LU) |
-| Decoded sample peak | 0.506618 |
-| Decoded RMS | 0.087135 |
-| Lowest 50 ms RMS | 0.021779 |
-| Eight-bar RMS contrast | 4.14 dB (previous score: 1.12 dB) |
-| Energy above 250 Hz, one-pole high-pass test | 46.20% |
-| SHA-256 | `693b84756222936c80ee00cb69e11c6a0def78a697e40f7a2ddade412fe59c10` |
+| Loudness range | 5.40 LU |
+| Decoded sample peak / RMS | 0.505024 / 0.073205 |
+| Lowest 50 ms RMS | 0.015285 |
+| Eight-bar RMS contrast | 5.25 dB |
+| Opening beat attack/pre-attack energy ratio | 2.86 on the 130 BPM grid |
+| Energy above 250 Hz, one-pole test | 55.48% |
+| MP3 SHA-256 | `1a312184ada56cf8d785c68b25539a25feebeecce173fd833c5ba3aa4293fc11` |
 
-FFmpeg `loudnorm` values above are the analyzer's **input** measurements, not its normalized output. Frequency-band estimates depend on the analysis window/filter and do not measure perceived musical quality. Existing runtime gain remains 0.5 × master volume, leaving space for effects.
+FFmpeg loudness values are the analyzer's input measurements. Existing music gain remains 0.5 × master volume. The decoded signal test retains size, stereo, headroom, silence-window, harmonic-body, dynamics and loop-discontinuity guards. The duration and phrase count now follow the explicitly requested 130 BPM/32-bar structure, rather than the old 64-second arrangement. The new opening-pulse check first rejected the slower draft before this render.
 
-## Loop and playback checks
+## Rendering and looping
 
-The renderer wraps note tails and stereo ambience into a circular buffer, warms filters for one full period, and applies a fixed mastering gain. There is no fade-out gap. MP3 delay/padding metadata preserves the exact decoded loop length. `BattleMusic` continues to decode once and use `AudioBufferSourceNode.loop`; its lifecycle, trusted-input unlock, error handling, and independent toggle are unchanged.
+The renderer writes a standard MIDI score for three performances, with acoustic GM programs, orchestral percussion, restrained room reverb and chorus disabled. The middle performance supplies the loop so instrument releases and room ambience are already active. A 40 ms continuation blend at the opening aligns the sample phase across the wrap without inserting or dropping time. Constant mastering gain preserves phrase dynamics; the MP3 includes encoder delay/padding metadata.
 
-The Node signal test retains its original size, format, exact duration, headroom, minimum-window energy, stereo-width, and boundary-discontinuity assertions. Added checks pin phrase-level dynamics and useful harmonic body above 250 Hz. These are objective guardrails, not substitutes for listening.
+`BattleMusic` still decodes once and uses a looping AudioBufferSourceNode. Its trusted-input unlock, mute/volume, visibility, restart and failure behavior are unchanged. Victory/defeat cues are separate effects and begin when the visible result stops battle music.
 
-Chrome fixture: [`tests/battle-music.html`](../../tests/battle-music.html). Start the fixture to check decoding, three offline copies and three real-time loops. A separate actual-asset review page, [`tests/audio-palette.html`](../../tests/audio-palette.html), provides individual SFX buttons, a looping music player, native cue checks and representative music/four-effect mix headroom. Browser results are recorded in [`docs/validation/battle-audio-chrome.txt`](../validation/battle-audio-chrome.txt).
+Chrome results: [`docs/validation/energetic-bgm-chrome.txt`](../validation/energetic-bgm-chrome.txt). Review page: [`tests/audio-palette.html`](../../tests/audio-palette.html).
 
-## Reproduce and verify
+## Reproduce
 
-From the front-end repository, with installed Node.js, FFmpeg and FFprobe:
+Requires installed Node.js, FluidSynth and FFmpeg/FFprobe for offline authoring only. From the front-end directory:
 
 ```sh
+mkdir -p .superpowers/instruments
+curl -fL https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/main/GeneralUser-GS.sf2 -o .superpowers/instruments/GeneralUser-GS.sf2
 node scripts/compose-battle-bgm.mjs
-node --test scripts/battle-bgm.test.mjs
-ffmpeg -hide_banner -nostdin -nostats -i src/assets/music/battle-bgm.mp3 -af loudnorm=print_format=json -f null -
+SFX_SIGNAL_TEST=1 node --test scripts/battle-bgm.test.mjs scripts/sfx-assets.test.mjs
 pnpm test
 pnpm lint
 pnpm build
 pnpm test:browser
 ```
 
-In Google Chrome, run `/tests/battle-music.html`, `/tests/music-integration.html`, `/tests/audio-options.html`, and `/tests/audio-palette.html`. The fixture server starting successfully is not a browser-test pass.
+The bank must have SHA-256 `9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`; the renderer rejects a different revision. An existing copy may be passed as the first argument to the composer. Generated MIDI/WAV files are under `.superpowers/orchestra-render/`; encoder/renderer versions may affect exact audio bytes. The bank is not downloaded by the application or included in its bundle.

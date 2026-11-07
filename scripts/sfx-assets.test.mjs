@@ -9,11 +9,12 @@ const durations = {
   move: [.2, .35], shot: [.38, .65], strike: [.2, .4], drown: [1.15, 1.6],
   'shot-impact': [.24, .4], 'strike-impact': [.24, .4], confirm: [.08, .17],
   back: [.08, .17], 'grenade-launch': [.25, .5], 'grenade-impact': [.85, 1.3],
+  victory: [1.3, 1.9], defeat: [1.3, 1.9],
 }
 const files = Object.fromEntries(Object.keys(durations).map((cue) => [cue,
   fileURLToPath(new URL(`../src/assets/sfx/${cue}.mp3`, import.meta.url))]))
 
-test('all ten cue paths contain distinct, bounded MP3 assets', () => {
+test('all twelve cue paths contain distinct, bounded MP3 assets', () => {
   const hashes = new Set()
   for (const [cue, path] of Object.entries(files)) {
     const bytes = readFileSync(path)
@@ -26,19 +27,19 @@ test('all ten cue paths contain distinct, bounded MP3 assets', () => {
     assert.equal((bytes[id3Size + 2] >> 2) & 3, 0, `${cue}: expected 44.1 kHz`)
     hashes.add(createHash('sha256').update(bytes).digest('hex'))
   }
-  assert.equal(hashes.size, 10, 'different actions must not share the same sound file')
+  assert.equal(hashes.size, 12, 'different actions must not share the same sound file')
 })
 
 const signal = process.env.SFX_SIGNAL_TEST === '1'
 test('decoded effects have action bodies, quiet edges, and a restrained UI mix', { skip: !signal }, async (t) => {
   const levels = {}
-  const decodedCues = []
+  const decodedCues = new Map()
   for (const [cue, path] of Object.entries(files)) {
     await t.test(cue, () => {
       const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-ac', '2', '-ar', '44100', '-'], { maxBuffer: 2 * 1024 * 1024 })
       assert.equal(decoded.status, 0, decoded.error?.message ?? decoded.stderr.toString())
       const samples = new Float32Array(decoded.stdout.buffer, decoded.stdout.byteOffset, decoded.stdout.byteLength / 4)
-      decodedCues.push(samples)
+      decodedCues.set(cue, samples)
       const seconds = samples.length / 2 / 44100
       const [min, max] = durations[cue]
       let peak = 0
@@ -62,6 +63,7 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
       assert.ok(Math.abs(sum / samples.length) < .003, `${cue}: DC offset`)
       assert.ok(windowRms(0, .001) < .006, `${cue}: abrupt start`)
       assert.ok(windowRms(seconds - .008, seconds) < .002, `${cue}: tail ends abruptly`)
+      if (cue === 'victory' || cue === 'defeat') assert.ok(windowRms(.45, 1.1) > .025, `${cue}: missing outcome phrase/body`)
       if (cue === 'shot') assert.ok(windowRms(.04, .16) > .035, 'shot: report needs a sustained body')
       if (cue === 'grenade-impact') assert.ok(windowRms(.12, .4) > .035, 'grenade: missing pressure/debris body')
       if (cue === 'drown') assert.ok(windowRms(.35, .9) > .025, 'drown: missing sinking/bubble tail')
@@ -77,12 +79,15 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
     const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', musicFile, '-ac', '2', '-ar', '44100', '-f', 'f32le', '-'], { maxBuffer: 32 * 1024 * 1024 })
     assert.equal(decoded.status, 0, decoded.error?.message ?? decoded.stderr.toString())
     const music = new Float32Array(decoded.stdout.buffer, decoded.stdout.byteOffset, decoded.stdout.byteLength / 4)
+    // Outcomes clear combat; preserve the 210 combinations of the original ten action cues.
+    const combatCues = Object.keys(durations).filter((cue) => cue !== 'victory' && cue !== 'defeat')
+    assert.equal(combatCues.length, 10)
     let worstPeak = 0
     for (let a = 0; a < 7; a++) for (let b = a + 1; b < 8; b++) {
       for (let c = b + 1; c < 9; c++) for (let d = c + 1; d < 10; d++) {
-        const clips = [a, b, c, d].map((index) => decodedCues[index])
+        const clips = [a, b, c, d].map((index) => decodedCues.get(combatCues[index]))
         const length = Math.max(...clips.map((clip) => clip.length))
-        for (const seconds of [0, 16, 32, 48, 63.8]) {
+        for (const seconds of [0, 16, 32, 48, music.length / 2 / 44100 - .2]) {
           const offset = Math.round(seconds * 44100) * 2
           for (let i = 0; i < length; i++) {
             const mixed = (music[(offset + i) % music.length]
@@ -94,7 +99,7 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
       }
     }
     assert.ok(worstPeak < .98, `four-cue/music mix clips or lacks headroom: ${worstPeak}`)
-    console.log(JSON.stringify({ simultaneousCueCombinations: 210, musicOffsets: 5, worstPeak }))
+    console.log(JSON.stringify({ registeredCues: decodedCues.size, combatCues: combatCues.length, simultaneousCueCombinations: 210, musicOffsets: 5, worstPeak }))
   })
 
 })

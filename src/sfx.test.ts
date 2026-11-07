@@ -19,16 +19,16 @@ const sounds = new api.SoundEffects((src) => {
   clips.push(clip)
   return clip as unknown as HTMLAudioElement
 })
-const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact']
+const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'victory', 'defeat']
 sounds.play('move')
 assert(clips.length === 0, 'SFX must wait for user activation')
 sounds.unlock()
-assert(Number(clips.length) === 10 && new Set(clips.map(({ src }) => src)).size === 10 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action including grenade launch and impact must preload a distinct real MP3')
+assert(Number(clips.length) === 12 && new Set(clips.map(({ src }) => src)).size === 12 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action and outcome must preload a distinct real MP3')
 assert(clips.every(({ muted, preload }) => muted && preload === 'auto'), 'unlock must prime native media silently inside input gesture')
 await Promise.resolve()
 assert(clips.every(({ muted, paused, volume }) => !muted && paused && volume > 0 && volume <= .5), 'primed clips must be paused, audible and bounded for gameplay')
 sounds.unlock()
-assert(Number(clips.length) === 10, 'later inputs must reuse cached clips')
+assert(Number(clips.length) === 12, 'later inputs must reuse cached clips')
 for (const cue of cues) sounds.play(cue)
 assert(clips.filter(({ paused }) => !paused).length === 4, 'SFX overlap must remain bounded to four voices')
 const back = clips.find(({ src }) => new URL(src).pathname.endsWith('/back.mp3'))!
@@ -61,7 +61,7 @@ const pending = new api.SoundEffects((src) => {
 pending.unlock()
 pending.clear()
 await Promise.resolve()
-console.log('✓ ten native MP3 clips including grenades prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
+console.log('✓ twelve native MP3 clips including outcomes prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
 
 assert(typeof sounds.setVolume === 'function' && typeof sounds.setEnabled === 'function', 'SFX must expose volume and mute controls')
 const optionClips: typeof clips = []
@@ -116,3 +116,21 @@ assert(delayedClips.every((clip) => clip.paused && clip.volume === .1), 'late pr
 delayed.play('shot')
 assert(delayedClips.every((clip) => clip.paused), 'effects must remain muted after priming completes')
 console.log('✓ global SFX level applies before activation and live; independent mute cancels cues and survives reset/late priming')
+
+for (const cue of ['victory', 'defeat'] as const) {
+  options.setVolume(.6)
+  options.setEnabled(true)
+  options.clear()
+  options.play(cue)
+  const outcome = optionClips.find((clip) => new URL(clip.src).pathname.endsWith(`/${cue}.mp3`))!
+  assert(!outcome.paused && outcome.volume === .3, `${cue}: outcome must use the selected effects volume`)
+  options.setEnabled(false)
+  assert(outcome.paused && outcome.currentTime === 0, `${cue}: mute must cancel the outcome`)
+  const plays = outcome.plays
+  options.setEnabled(true)
+  assert(outcome.plays === plays && outcome.paused, `${cue}: re-enable must not replay an old outcome`)
+  options.play(cue)
+  options.clear()
+  assert(outcome.paused && outcome.currentTime === 0, `${cue}: restart must stop and rewind the outcome`)
+}
+console.log('✓ victory and defeat use the effects controls, cancel on mute/reset and never replay on re-enable')

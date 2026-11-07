@@ -1,4 +1,4 @@
-export type SoundCue = 'move' | 'shot' | 'strike' | 'drown' | 'shot-impact' | 'strike-impact' | 'confirm' | 'back' | 'grenade-launch' | 'grenade-impact'
+export type SoundCue = 'move' | 'shot' | 'strike' | 'drown' | 'shot-impact' | 'strike-impact' | 'confirm' | 'back' | 'grenade-launch' | 'grenade-impact' | 'victory' | 'defeat'
 
 const soundFiles: Record<SoundCue, string> = {
   move: new URL('./assets/sfx/move.mp3?no-inline', import.meta.url).href,
@@ -11,6 +11,8 @@ const soundFiles: Record<SoundCue, string> = {
   back: new URL('./assets/sfx/back.mp3?no-inline', import.meta.url).href,
   'grenade-launch': new URL('./assets/sfx/grenade-launch.mp3?no-inline', import.meta.url).href,
   'grenade-impact': new URL('./assets/sfx/grenade-impact.mp3?no-inline', import.meta.url).href,
+  victory: new URL('./assets/sfx/victory.mp3?no-inline', import.meta.url).href,
+  defeat: new URL('./assets/sfx/defeat.mp3?no-inline', import.meta.url).href,
 }
 
 export class SoundEffects {

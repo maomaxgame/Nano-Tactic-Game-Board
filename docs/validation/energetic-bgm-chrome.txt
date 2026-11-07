@@ -1,0 +1,71 @@
+Orchestral battle music and outcome cues — 2026-11-07
+Chrome 157 on macOS, fixture server 127.0.0.1:5174.
+Plan: docs/superpowers/plans/2026-11-07-22h57-fix-energetic_bgm.md
+Base: d0136860e75fe924e212de7fe15a09a91d186917
+
+FINAL SCOPE
+Latest user instructions: more energetic/epic BGM, reference Old War Machines 100–140s; orchestral/classical instruments rather than synthetic tones; explicitly130 BPM; victory and defeat SFX. Finish with exactly one local main commit; do not push.
+The intermediate150 BPM oscillator draft is superseded and not delivered.
+
+MUSIC
+Original32-bar130 BPM MIDI arrangement rendered with GeneralUser GS 2.0.3 sampled acoustic instruments and installed FluidSynth.
+Programs: strings, violin, cello, contrabass, French horn, trumpet, timpani, oboe, harp, orchestral percussion kit. No reference soundtrack samples.
+BankSHA256=9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe.
+Only MP3 ships; bank/MIDI/WAV stay in ignored scratch. No application dependency.
+MP3SHA256=1a312184ada56cf8d785c68b25539a25feebeecce173fd833c5ba3aa4293fc11.
+44,100 Hz stereo,128kbps,946451 bytes;2605292decoded frames;59.07691609977324 seconds.
+Peak=.505024, RMS=.073205, minimum50msRMS=.015285.
+Four eight-bar phrases contrast5.25dB; opening130 BPM attack/pre-attack ratio2.86.
+Loudness analyzer input:-20.71 LUFS,-5.90 dBTP,5.40LU range.
+All original signal guardrails retained; exact duration now follows32bars at130 BPM instead of the old64-second composition.
+
+THREE MUSIC LOOPS — /tests/battle-music.html
+PASS decode:44100 Hz,2605292 frames,59.07691609977324 seconds,2 channels.
+PASS offline3 loops:7815876 frames,177.2307482993197 seconds,maximumError0.
+Boundary steps:[.0002587605267763138,.0065473951399326324].
+PASS realtime3 loops: scheduled177.2307482993197s,elapsed177.23145124716552s,completedLoops3,suspensions0,context running at completion; playback then stopped.
+Music asset unchanged by subsequent fixture-only corrections.
+
+MUSIC + OUTCOME INTEGRATION — /tests/music-integration.html
+Visible result: All9 music integration checks passed.
+No activation before input; one decoded stereo loop and one context.
+Independent toggle; cached buffer on restart; no overlapping source; visibility lifecycle.
+Victory stops music, clears combat, plays victory exactly once after final playback.
+Resize, visibility and channel re-enable do not replay the result or music.
+New battle cancels/rewinds the outcome. Defeat stops music and plays defeat exactly once.
+Preferences survive matches. Muted outcomes never reach native media; enabling later does not replay them.
+Unavailable WebAudio leaves combat and results functional without errors.
+Native48kHz decode is2835691 frames,59.07689583333333 seconds.
+An initial test compared ideal musical seconds using only one output-frame tolerance and rejected normal double rounding.
+Corrected check compares actual output frames to the already-rounded44.1kHz source length resampled to the actual context rate, within one output frame. Loop/stereo/cache assertions retained.
+
+AUDIO OPTIONS — /tests/audio-options.html
+All5checks passed: global0–100%, accessible percentage, independent music/SFX mute, live volume, retained preferences/buffer on restart,360x240menu bounds and scroll accessibility.
+
+TWELVE ACTUAL CUES — /tests/audio-palette.html
+PASS all12 native clips decode/play through, repeat, overlap, mix headroom and cancellation.
+Victory1.7s;defeat1.8s. Existing10durations unchanged.
+Representative music + four simultaneous cues: offline peak.6269569993019104.
+Repeat rewinds same clip; independent SFX volume/cancellation stops all cues while music remains active.
+Manual buttons and music controls provided for human listening.
+
+COMBAT / RANGED SCENARIOS
+/tests/battle-feedback.html: PASS — 10 battle feedback checks.
+Confirmed final-animation gating before outcome audio, one defeat for building/squad loss, one victory for survival, clearing combat tails, native outcome playback, restart rewind, result focus, narrow-screen result placement, and unavailable-audio resilience.
+The first run timed out waiting for native defeat audio because the existing scenario loader never initialized SFX after navigating to a new iframe document. The loader now sends the same activation event and awaits all twelve clips for each normal scenario; the blocked-audio scenario still exercises failure safely. The native playback assertions were retained, then the complete ten-check run passed.
+/tests/ranged-combat.html: 7 ranged combat checks passed, including grenade presentation and restart cancellation without stale impact/sound, building destruction and readable feedback at minimum zoom.
+
+AUTOMATED / STATIC CHECKS
+pnpm test:38 pass,0 fail; one optional FFmpeg group skipped by default and explicitly run separately.
+SFX_SIGNAL_TEST=1 node --test scripts/battle-bgm.test.mjs scripts/sfx-assets.test.mjs:16 pass,0 fail,0 skip.
+pnpm lint/build and git diff --check passed.
+Original10SFX SHA-256 byte-identical to the base; victory/defeat are two new paths.
+Combat mix sweep retains210four-cue combinations at five positions including the actual loop wrap; maximum mixed peak.8721067234873772.
+Outcome runtime tests cover registration, selected volume, mute cancellation, no replay on re-enable and restart rewind.
+Outcome RED: missing registrations/types/assets. GREEN after registration, synthesis and existing result-entry hook.
+Build emits only hashed MP3s for music and12 effects, not the SoundFont or authoring files.
+
+REVIEW AND LIMITATIONS
+Independent review found authoring scratch ignored only in this checkout's local Git exclude. Added tracked /.superpowers/ rule.
+Fresh nested repository check with global ignores disabled: RED before rule, GREEN after copying the tracked .gitignore.
+No subjective listening approval is claimed: auditory input is unsupported. Instrument source/programs, signal quality, playback and lifecycle were checked; perceived orchestral realism and musical taste remain human listening judgments.

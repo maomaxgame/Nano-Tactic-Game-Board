@@ -1,282 +1,158 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Original score: Iron Resolve. All sounds are synthesized; no reference audio is read.
+// Original orchestral score. The reference soundtrack is never sampled or read.
 const sampleRate = 44100
-const bpm = 90
-const beatSeconds = 60 / bpm
-const bars = 24
-const frames = Math.round(bars * 4 * beatSeconds * sampleRate)
-const left = new Float32Array(frames)
-const right = new Float32Array(frames)
-const sendLeft = new Float32Array(frames)
-const sendRight = new Float32Array(frames)
-const tau = Math.PI * 2
+const bpm = 130
+const bars = 32
+const beats = bars * 4
+const frames = Math.round(beats * 60 / bpm * sampleRate)
+const ticksPerBeat = 480
+const scratch = fileURLToPath(new URL('../.superpowers/orchestra-render/', import.meta.url))
+const bank = resolve(process.argv[2] ?? fileURLToPath(new URL('../.superpowers/instruments/GeneralUser-GS.sf2', import.meta.url)))
+assert.ok(existsSync(bank), 'GeneralUser GS 2.0.3 is required for offline rendering; see docs/audio/battle-bgm.md')
+const bankHash = createHash('sha256').update(readFileSync(bank)).digest('hex')
+assert.equal(bankHash, '9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe', 'Use the documented GeneralUser GS 2.0.3 instrument bank')
+mkdirSync(scratch, { recursive: true })
+
+function variableLength(value) {
+  assert.ok(Number.isInteger(value) && value >= 0 && value <= 0x0fffffff)
+  const bytes = [value & 127]
+  while (value >>= 7) bytes.unshift((value & 127) | 128)
+  return Buffer.from(bytes)
+}
+for (const [value, hex] of [[0, '00'], [127, '7f'], [128, '8100'], [16383, 'ff7f'], [0x0fffffff, 'ffffff7f']]) {
+  assert.equal(variableLength(value).toString('hex'), hex)
+}
+const events = []
+const event = (tick, data) => events.push({ tick, data: Buffer.from(data), order: events.length })
+const tempo = Math.round(60_000_000 / bpm)
+event(0, [255, 81, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255])
+event(0, [255, 88, 4, 4, 2, 24, 8])
+// GM acoustic programs: ensemble, violin, cello, bass, horn, trumpet, timpani, oboe, harp; orchestral kit on channel 10.
+for (const [channel, program, volume, pan] of [
+  [0, 48, 68, 42], [1, 40, 86, 33], [2, 42, 92, 78], [3, 43, 76, 70],
+  [4, 60, 95, 77], [5, 56, 76, 47], [6, 47, 98, 72], [7, 68, 68, 55],
+  [8, 46, 55, 38], [9, 48, 94, 64],
+]) {
+  event(0, [192 + channel, program])
+  for (const [controller, value] of [[7, volume], [10, pan], [91, 32], [93, 0]]) event(0, [176 + channel, controller, value])
+}
 let randomState = 20261107
-function noise() {
+function variation() {
   randomState ^= randomState << 13
   randomState ^= randomState >>> 17
   randomState ^= randomState << 5
-  return (randomState >>> 0) / 2147483648 - 1
+  return (randomState >>> 0) / 4294967296
 }
-const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
-const sine = (cycles) => Math.sin(tau * cycles)
-const envelope = (time, hold, attack, release) =>
-  (1 - Math.exp(-time / attack)) * (time <= hold ? 1 : Math.exp(-(time - hold) / release))
-
-function add(beat, seconds, gain, pan, voice, send = 0.25) {
-  assert.ok(beat >= 0 && seconds > 0 && Number.isFinite(gain))
-  const start = Math.round(beat * beatSeconds * sampleRate)
-  const count = Math.ceil(seconds * sampleRate)
-  const gainLeft = gain * Math.cos((pan + 1) * Math.PI / 4)
-  const gainRight = gain * Math.sin((pan + 1) * Math.PI / 4)
-  for (let i = 0; i < count; i++) {
-    const value = voice(i / sampleRate)
-    const position = (start + i) % frames
-    left[position] += value * gainLeft
-    right[position] += value * gainRight
-    sendLeft[position] += value * gainLeft * send
-    sendRight[position] += value * gainRight * send
-  }
+function note(channel, key, beat, length, velocity) {
+  assert.ok(channel >= 0 && channel < 16 && key >= 0 && key < 128 && length > 0 && beat >= 0)
+  const tick = Math.max(0, Math.round(beat * ticksPerBeat) + Math.round((variation() - .5) * 4))
+  const strength = Math.max(1, Math.min(127, Math.round(velocity + (variation() - .5) * 7)))
+  event(tick, [144 + channel, key, strength])
+  event(tick + Math.round(length * ticksPerBeat), [128 + channel, key, 0])
 }
-
-function pad(beat, notes, gain) {
-  const hold = 8 * beatSeconds
-  for (const [index, midi] of notes.entries()) {
-    const hz = frequency(midi)
-    const phase = index * 0.193
-    add(beat, hold + 3.5, gain, -0.75 + index * 1.5 / (notes.length - 1), (time) => {
-      const a = hz * time + phase + 0.0015 * sine(time * 0.22)
-      const b = hz * 1.0021 * time + phase
-      return (sine(a) + sine(b) + 0.35 * sine(a * 2) + 0.17 * sine(a * 3))
-        * 0.4 * envelope(time, hold - 0.3, 0.35, 0.58)
-    }, 0.75)
-  }
-}
-
-function bass(beat, midi, length, gain) {
-  const hz = frequency(midi)
-  const hold = length * beatSeconds
-  add(beat, hold + 0.3, gain, 0, (time) => {
-    const phase = hz * time
-    const edge = Math.exp(-time * 11)
-    const tone = sine(phase) * 0.6 + sine(phase * 2) * 0.4
-      + sine(phase * 3) * (0.18 + edge * 0.25)
-      + sine(phase * 4) * 0.14 + sine(phase * 5) * edge * 0.12
-    return Math.tanh(tone * 1.7) * envelope(time, hold, 0.004, 0.055)
-  }, 0.06)
-}
-
-function strings(beat, midi, gain, pan, length = 0.18) {
-  const hz = frequency(midi)
-  add(beat, length + 0.35, gain, pan, (time) => {
-    const phase = hz * time
-    let tone = 0
-    for (let harmonic = 1; harmonic <= 7; harmonic++) {
-      tone += (sine(phase * harmonic) + 0.45 * sine(phase * harmonic * 1.003))
-        / harmonic ** 0.85
-    }
-    return tone * 0.38 * envelope(time, length, 0.009, 0.052)
-      * (0.7 + 0.3 * Math.exp(-time * 17))
-  }, 0.22)
-}
-
-function lead(beat, midi, length, gain, pan = -0.1) {
-  const hz = frequency(midi)
-  const hold = length * beatSeconds
-  add(beat, hold + 1.8, gain, pan, (time) => {
-    const phase = hz * time + 0.003 * sine(time * 4.8) * Math.min(1, time * 2)
-    const opening = 0.35 + 0.65 * (1 - Math.exp(-time * 12))
-    const tone = sine(phase) + 0.55 * sine(phase * 2) * opening
-      + 0.33 * sine(phase * 3) * opening + 0.18 * sine(phase * 4)
-      + 0.13 * sine(phase * 5) + 0.32 * sine(phase * 1.0023)
-    return Math.tanh(tone * 0.9) * envelope(time, hold, 0.045, 0.2)
-  }, 0.46)
-}
-
-function kick(beat, gain = 0.36) {
-  add(beat, 0.85, gain, 0, (time) => {
-    const phase = 45 * time + 43 * 0.027 * (1 - Math.exp(-time / 0.027))
-    const body = sine(phase) * Math.exp(-time * 7)
-    const attack = noise() * Math.exp(-time * 180) * 0.12
-    return (body + attack) * (1 - Math.exp(-time * 1800))
-  }, 0.10)
-}
-
-function snare(beat, gain = 0.115, pan = 0.12) {
-  let filtered = 0
-  let previous = 0
-  add(beat, 0.68, gain, pan, (time) => {
-    const white = noise()
-    filtered += 0.27 * (white - filtered)
-    const high = filtered - previous
-    previous += 0.022 * (filtered - previous)
-    const body = (sine(172 * time) * 0.43 + sine(287 * time) * 0.16) * Math.exp(-time * 23)
-    const wires = high * 1.5 * Math.exp(-time * 14)
-    return (body + wires) * (1 - Math.exp(-time * 1800))
-  }, 0.35)
-}
-
-function hat(beat, gain, open = false) {
-  let low = 0
-  add(beat, open ? 0.65 : 0.18, gain, -0.38, (time) => {
-    const white = noise()
-    low += 0.42 * (white - low)
-    return (white - low) * (1 - Math.exp(-time * 2400)) * Math.exp(-time * (open ? 13 : 48))
-  }, 0.12)
-}
-
-function tom(beat, midi, gain, pan) {
-  const hz = frequency(midi)
-  add(beat, 1.1, gain, pan, (time) => {
-    const phase = hz * time + 0.6 * (1 - Math.exp(-time * 28))
-    return (sine(phase) + 0.22 * sine(phase * 1.58) + noise() * 0.035)
-      * (1 - Math.exp(-time * 900)) * Math.exp(-time * 6)
-  }, 0.43)
-}
-
-const chords = [
-  [60, 67, 72, 75, 77], // Cm(add11)
-  [56, 63, 67, 72, 75], // Abmaj7
-  [53, 60, 65, 68, 72], // Fm
-  [55, 62, 65, 68, 71], // G7(b9), resolving at the loop
-]
 const roots = [36, 36, 32, 32, 29, 29, 31, 31]
-const motor = [0, 12, 7, 12, 0, 12, 7, 15, 0, 12, 7, 12, 0, 12, 7, 10]
-for (let bar = 0; bar < bars; bar++) {
-  const beat = bar * 4
-  const section = Math.floor(bar / 8)
-  const position = bar % 8
-  const intensity = [0.70, 1.1, 0.88][section]
-  if (bar % 2 === 0) pad(beat, chords[Math.floor(position / 2)], 0.04 * intensity)
-
-  for (const offset of [0, 0.75, 1.5, 2, 2.75, 3.5]) {
-    bass(beat + offset, roots[position], offset % 1 === 0 ? 0.46 : 0.2, 0.105 * intensity)
-  }
-  // Repeated low strings provide forward motion while leaving the upper register for action cues.
-  for (let step = 0; step < 16; step++) {
-    if (section === 2 && position < 4 && step % 2) continue
-    const accent = step % 4 === 0 ? 1 : step % 2 === 0 ? 0.7 : 0.45
-    const interval = position >= 6 && motor[step] === 15 ? 16 : motor[step]
-    strings(beat + step / 4, roots[position] + 12 + interval,
-      0.125 * intensity * accent, step % 2 ? 0.48 : -0.48)
-    if (section !== 2 || position >= 4) strings(beat + step / 4, roots[position] + 24 + interval,
-      0.028 * intensity * accent, step % 2 ? -0.65 : 0.65)
-  }
-
-  kick(beat, 0.26 * intensity)
-  kick(beat + 1.5, 0.18 * intensity)
-  kick(beat + 2, 0.22 * intensity)
-  kick(beat + 3.5, 0.16 * intensity)
-  snare(beat + 1, 0.19 * intensity)
-  snare(beat + 3, 0.21 * intensity)
-  snare(beat + 2.75, 0.04 * intensity, -0.24)
-  for (let eighth = 0; eighth < 8; eighth++) {
-    hat(beat + eighth / 2, (eighth % 2 ? 0.023 : 0.037) * intensity,
-      eighth === 7 && position % 2 === 1)
-  }
-  tom(beat, 41, 0.12 * intensity, -0.32)
-  tom(beat + 2.5, 48, 0.12 * intensity, 0.36)
-  if (position === 3 || position === 7) {
-    for (const [offset, note, pan] of [[3, 48, -0.4], [3.5, 43, 0.4], [3.75, 36, 0]]) {
-      tom(beat + offset, note, 0.15 * intensity, pan)
-    }
-    snare(beat + 3.25, 0.075 * intensity)
-    snare(beat + 3.75, 0.12 * intensity)
-  }
-  if (position === 0 || position === 4) {
-    hat(beat, 0.095 * intensity, true)
-    lead(beat, roots[position] + 24, 1.7, 0.08 * intensity, 0.22)
-    lead(beat, roots[position] + 19, 1.3, 0.045 * intensity, -0.22)
-  }
-}
-
-// Broad calls contrast with the short motor; the last phrase rebuilds into the opening.
+const chords = [[48, 55, 60, 63], [44, 51, 56, 60], [41, 48, 53, 56], [43, 50, 53, 59]]
+const motor = [0, 7, 12, 7, 3, 7, 12, 7, 0, 7, 12, 7, 3, 7, 10, 7]
 const phrases = [
-  [[0, 60, 2.4], [3, 67, 0.7], [4, 63, 2.5], [8, 68, 2.4], [11, 67, 0.7], [12, 63, 2.4], [16, 65, 2.7], [20, 60, 2.2], [24, 62, 2.3], [28, 59, 2.2]],
-  [[0, 72, 2.5], [3, 67, 0.7], [4, 75, 2.4], [8, 75, 2.2], [11, 74, 0.7], [12, 72, 2.4], [16, 77, 2.5], [19, 75, 0.7], [20, 72, 2.4], [24, 74, 2.4], [27, 71, 0.7], [28, 67, 2.4]],
-  [[0, 63, 2.2], [4, 67, 2.4], [8, 68, 2.5], [12, 67, 2.4], [16, 72, 2.6], [20, 68, 2.4], [24, 71, 2.6], [28, 67, 2.0]],
+  [[0, 60, 1.5], [2, 67, .7], [3, 63, .7], [4, 72, 1.5], [6, 70, .7], [8, 68, 2.5], [12, 67, 1.5], [16, 65, 1.5], [18, 68, .7], [20, 72, 2], [24, 62, 1.5], [26, 65, .7], [28, 67, 2.5]],
+  [[0, 67, 1.5], [2, 72, .7], [4, 75, 2.5], [8, 72, 1.5], [10, 68, .7], [12, 67, 2], [16, 65, 1.5], [18, 68, .7], [20, 72, 2], [24, 74, 1.5], [26, 71, .7], [28, 67, 2]],
+  [[0, 72, 1.5], [2, 75, .7], [3, 77, .7], [4, 79, 2], [8, 80, 1.5], [10, 79, .7], [12, 75, 2], [16, 77, 1.5], [18, 75, .7], [20, 72, 2], [24, 74, 1.5], [26, 71, .7], [28, 79, 2]],
+  [[0, 72, 1.5], [2, 67, .7], [4, 75, 1.5], [6, 72, .7], [8, 68, 1.5], [10, 72, .7], [12, 75, 2], [16, 77, 1.5], [18, 75, .7], [20, 72, 2], [24, 74, 1.5], [26, 71, .7], [28, 67, 2]],
 ]
-for (const [section, phrase] of phrases.entries()) {
-  for (const [beat, note, length] of phrase) {
-    lead(section * 32 + beat, note, length, [0.085, 0.13, 0.1][section])
-    if (section === 1) lead(section * 32 + beat, note - 12, length * 0.9, 0.045, 0.22)
-  }
-}
-
-// Circular taps preserve the previous phrase's ambience at time zero without a fade-out gap.
-const taps = [
-  [0.037, 0.11], [0.053, 0.09], [0.079, 0.085], [0.113, 0.08], [0.157, 0.07],
-  [0.211, 0.065], [0.307, 0.06], [0.443, 0.055], [0.659, 0.05], [0.887, 0.04],
-  [1.117, 0.035], [1.531, 0.022], [beatSeconds * 0.75, 0.18],
-  [beatSeconds * 1.5, 0.09], [beatSeconds * 2.25, 0.045],
-]
-const wetLeft = new Float32Array(frames)
-const wetRight = new Float32Array(frames)
-for (const [index, [seconds, gain]] of taps.entries()) {
-  const delay = Math.round(seconds * sampleRate)
-  const sourceLeft = index % 2 ? sendRight : sendLeft
-  const sourceRight = index % 2 ? sendLeft : sendRight
-  for (let i = 0; i < frames; i++) {
-    const source = (i - delay + frames) % frames
-    wetLeft[i] += sourceLeft[source] * gain
-    wetRight[i] += sourceRight[source] * gain
-  }
-}
-
-function filterCircular(samples, cutoff, highpass = false) {
-  const alpha = 1 - Math.exp(-tau * cutoff / sampleRate)
-  let state = 0
-  // Warm the filter on a full period before writing, preserving its state through the loop boundary.
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < frames; i++) {
-      const sample = samples[i]
-      state += alpha * (sample - state)
-      if (pass === 1) samples[i] = highpass ? sample - state : state
+// Three performances warm instrument releases and room ambience before taking the middle cycle.
+for (let repeat = 0; repeat < 3; repeat++) {
+  randomState = 20261107
+  const origin = repeat * beats
+  for (let bar = 0; bar < bars; bar++) {
+    const beat = origin + bar * 4
+    const section = Math.floor(bar / 8), position = bar % 8
+    const intensity = [1, .78, 1.2, .98][section]
+    const root = roots[position]
+    if (position % 2 === 0) for (const key of chords[Math.floor(position / 2)]) note(0, key, beat, 7.65, 66 * intensity)
+    for (let step = 0; step < 16; step++) {
+      let interval = motor[step]
+      if (position >= 6 && interval === 3) interval = 4
+      note(1, root + 24 + interval, beat + step / 4, .19, (step % 4 === 0 ? 92 : step % 2 ? 60 : 77) * intensity)
     }
+    for (let step = 0; step < 8; step++) note(2, root + 12 + (step % 4 === 3 ? 7 : 0), beat + step / 2, .38, (step % 2 ? 70 : 88) * intensity)
+    note(3, root, beat, 1.75, 85 * intensity)
+    note(3, root, beat + 2, 1.6, 78 * intensity)
+    for (const offset of [0, 1.5, 2, 3.5]) note(9, 35, beat + offset, .35, (offset === 0 ? 101 : 78) * intensity)
+    for (const offset of [1, 3]) note(9, 38, beat + offset, .25, 87 * intensity)
+    note(6, root + 12, beat, .8, 78 * intensity)
+    note(6, root + 19, beat + 2.5, .5, 62 * intensity)
+    if (position === 0 || position === 4) note(9, 49, beat, 2.5, 65 * intensity)
+    if (position === 3 || position === 7) for (const [offset, key] of [[3, root + 19], [3.5, root + 15], [3.75, root + 12]]) note(6, key, beat + offset, .22, 82 * intensity)
+    if (position % 2 === 0) for (let step = 0; step < 4; step++) note(8, chords[Math.floor(position / 2)][step] + 12, beat + step * .125, .8, 57 * intensity)
+  }
+  for (const [section, phrase] of phrases.entries()) for (const [beat, key, length] of phrase) {
+    const onset = origin + section * 32 + beat
+    note(4, section === 2 ? key - 12 : key, onset, length, [91, 76, 106, 94][section])
+    if (section === 0 || section === 2 || section === 3) note(5, key, onset, length * .92, [66, 0, 90, 71][section])
+    if (section === 1) note(7, key + 12, onset + .5, Math.min(length, 1), 68)
   }
 }
-filterCircular(wetLeft, 2800)
-filterCircular(wetRight, 2800)
-filterCircular(wetLeft, 220, true)
-filterCircular(wetRight, 220, true)
-for (let i = 0; i < frames; i++) {
-  left[i] = Math.tanh((left[i] + wetLeft[i]) * 2.4) / 2.4
-  right[i] = Math.tanh((right[i] + wetRight[i]) * 2.4) / 2.4
-}
-for (const channel of [left, right]) {
-  filterCircular(channel, 28, true)
-  filterCircular(channel, 11500)
+event((3 * beats + 4) * ticksPerBeat, [255, 47, 0])
+events.sort((a, b) => a.tick - b.tick || a.order - b.order)
+let previousTick = 0
+const track = Buffer.concat(events.flatMap(({ tick, data }) => {
+  const delta = variableLength(tick - previousTick)
+  previousTick = tick
+  return [delta, data]
+}))
+const header = Buffer.alloc(14)
+header.write('MThd')
+header.writeUInt32BE(6, 4)
+header.writeUInt16BE(1, 10)
+header.writeUInt16BE(ticksPerBeat, 12)
+const trackHeader = Buffer.alloc(8)
+trackHeader.write('MTrk')
+trackHeader.writeUInt32BE(track.length, 4)
+const midi = `${scratch}battle-score.mid`
+writeFileSync(midi, Buffer.concat([header, trackHeader, track]))
+const wav = `${scratch}orchestra.wav`
+const performance = spawnSync('fluidsynth', ['-niq', '-r', String(sampleRate), '-g', '.4', '-C', '0', '-R', '1',
+  '-o', 'synth.reverb.room-size=.64', '-o', 'synth.reverb.damp=.35', '-o', 'synth.reverb.width=70',
+  '-o', 'synth.reverb.level=.28', '-o', 'synth.polyphony=512', '-T', 'wav', '-O', 'float', '-F', wav, bank, midi], { maxBuffer: 1024 * 1024 })
+if (performance.error) throw performance.error
+assert.equal(performance.status, 0, performance.stderr.toString())
+assert.ok(!/instrument not found/i.test(performance.stderr.toString()), performance.stderr.toString())
+const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', wav, '-ar', String(sampleRate), '-ac', '2', '-f', 'f32le', '-'], { maxBuffer: 128 * 1024 * 1024 })
+assert.equal(decoded.status, 0, decoded.stderr.toString())
+const rendered = new Float32Array(decoded.stdout.buffer, decoded.stdout.byteOffset, decoded.stdout.length / 4)
+const stereo = rendered.slice(frames * 2, frames * 4)
+const blendFrames = Math.round(.04 * sampleRate)
+assert.ok(rendered.length >= frames * 4 + blendFrames * 2 && stereo.length === frames * 2, 'rendered performance is shorter than the loop')
+// Continue the next downbeat into the opening, feathering its sample-phase difference without a timing gap.
+for (let i = 0; i < blendFrames; i++) for (let channel = 0; channel < 2; channel++) {
+  const blend = i / (blendFrames - 1)
+  stereo[i * 2 + channel] = rendered[frames * 4 + i * 2 + channel] * (1 - blend) + stereo[i * 2 + channel] * blend
 }
 let peak = 0
-for (let i = 0; i < frames; i++) peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]))
-assert.ok(peak > 0 && Number.isFinite(peak))
-const gain = 10 ** (-5.5 / 20) / peak
-const stereo = new Float32Array(frames * 2)
-for (let i = 0; i < frames; i++) {
-  stereo[i * 2] = left[i] * gain
-  stereo[i * 2 + 1] = right[i] * gain
+for (const sample of stereo) {
+  assert.ok(Number.isFinite(sample))
+  peak = Math.max(peak, Math.abs(sample))
 }
-
+assert.ok(peak > 0)
+const gain = 10 ** (-5.5 / 20) / peak
+for (let i = 0; i < stereo.length; i++) stereo[i] *= gain
 const destination = fileURLToPath(new URL('../src/assets/music/battle-bgm.mp3', import.meta.url))
 const temporary = `${destination}.tmp.mp3`
-mkdirSync(dirname(destination), { recursive: true })
 try {
-  const encoded = spawnSync('ffmpeg', [
-    '-hide_banner', '-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(sampleRate), '-ac', '2', '-i', 'pipe:0',
-    '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '96k', '-ar', String(sampleRate), '-write_xing', '1',
-    '-id3v2_version', '3', '-metadata', 'title=Iron Resolve', '-metadata', 'comment=Original synthesized battle score; 90 BPM; 24 bars; 64-second loop',
-    temporary,
-  ], { input: Buffer.from(stereo.buffer), maxBuffer: 1024 * 1024 })
+  const encoded = spawnSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(sampleRate), '-ac', '2', '-i', 'pipe:0',
+    '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '128k', '-write_xing', '1', '-id3v2_version', '3',
+    '-metadata', 'title=Iron Resolve: Orchestra', '-metadata', `bpm=${bpm}`, '-metadata', `comment=Original acoustic orchestral score; ${bpm} BPM; ${bars} bars; GeneralUser GS 2.0.3`, temporary],
+  { input: Buffer.from(stereo.buffer), maxBuffer: 1024 * 1024 })
   if (encoded.error) throw encoded.error
   assert.equal(encoded.status, 0, encoded.stderr.toString())
   renameSync(temporary, destination)
-} finally {
-  rmSync(temporary, { force: true })
-}
+} finally { rmSync(temporary, { force: true }) }
 const result = readFileSync(destination)
-console.log(JSON.stringify({ destination, title: 'Iron Resolve', bpm, bars, seconds: frames / sampleRate, sampleRate, channels: 2, bitrate: 96000, bytes: result.length, sha256: createHash('sha256').update(result).digest('hex') }, null, 2))
+console.log(JSON.stringify({ title: 'Iron Resolve: Orchestra', bpm, bars, seconds: frames / sampleRate, frames, sampleRate, channels: 2, bitrate: 128000,
+  bytes: result.length, sha256: createHash('sha256').update(result).digest('hex'), bankHash, midi }, null, 2))

@@ -15,12 +15,12 @@
 <p id="status" role="status">Ready.</p>
 <pre id="results" aria-label="Verification results"></pre>
 <h2>Listening review</h2>
-<p>Play individual cues, repeat them, or combine them with music. Compare the music's quieter opening, fuller middle and rebuilding final phrase. Listen across a loop wrap.</p>
+<p>Play individual cues, repeat them, or combine them with music. Compare the music's four energetic orchestral phrases at 130 BPM. Listen across a loop wrap.</p>
 <audio controls loop preload="metadata" src="/src/assets/music/battle-bgm.mp3"></audio>
 <fieldset id="manual"><legend>Individual sound effects</legend></fieldset>
 <script type="module">
   import { SoundEffects } from '/src/sfx.ts'
-  const cues = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact']
+  const cues = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'victory', 'defeat']
   const clips = new Map()
   const sounds = new SoundEffects((path) => {
     const clip = new Audio(path)
@@ -49,7 +49,7 @@
   for (const cue of cues) {
     const button = document.createElement('button')
     button.textContent = cue
-    button.onclick = () => { sounds.setEnabled(true); sounds.unlock(); sounds.play(cue) }
+    button.onclick = () => { sounds.setEnabled(true); sounds.unlock(); if (cue === 'victory' || cue === 'defeat') sounds.clear(); sounds.play(cue) }
     manual.append(button)
   }
   run.onclick = async () => {
@@ -64,7 +64,7 @@
       await context.resume()
       sounds.setEnabled(true)
       sounds.unlock()
-      await until(() => clips.size === 10 && [...clips.values()].every((clip) => clip.readyState >= 2 && !clip.muted), 'native clips failed to load or prime')
+      await until(() => clips.size === 12 && [...clips.values()].every((clip) => clip.readyState >= 2 && !clip.muted), 'native clips failed to load or prime')
       const buffers = new Map()
       for (const cue of cues) {
         const response = await fetch(clips.get(cue).src)
@@ -115,7 +115,7 @@
       check([...clips.values()].every((clip) => clip.paused), 'mute did not cancel all voices')
       check(context.state === 'running', 'SFX mute stopped music')
       log('PASS cancellation and independent volume', 'all native voices stop while music remains active')
-      status.textContent = 'PASS: all 10 cues, repeat, overlap, mix headroom and cancellation.'
+      status.textContent = 'PASS: all 12 cues, repeat, overlap, mix headroom and cancellation.'
     } catch (error) {
       status.textContent = `FAIL: ${error.message}`
       console.error(error)

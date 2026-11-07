@@ -50,9 +50,9 @@
       c.music.controller.unlock()
       await until(() => active(c.music).length === 1, 'user-activated music')
       const buffer = active(c.music)[0].node.buffer
-      check(active(c.music)[0].node.loop && buffer.duration === 64 && buffer.numberOfChannels === 2, 'real decoded MP3 must loop continuously')
+      check(active(c.music)[0].node.loop && Math.abs(buffer.length - Math.round(32 * 4 * 60 / 130 * 44100) * buffer.sampleRate / 44100) <= 1 && buffer.numberOfChannels === 2, `real decoded MP3 must loop continuously: ${JSON.stringify({ seconds: buffer.duration, frames: buffer.length, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels, loop: active(c.music)[0].node.loop })}`)
       check(c.music.contexts.length === 1 && c.music.decodes === 1, 'one context and one decode')
-      report('No music before activation; real 64-second stereo MP3 decoded once and loop enabled')
+      report('No music before activation; real 32-bar, 130 BPM stereo MP3 decoded once and loop enabled')
 
       c.cell(1, 1).click()
       c.cell(2, 1).focus()
@@ -60,7 +60,7 @@
       c.get('#music-toggle').click()
       await until(() => active(c.music).length === 0 && c.music.contexts[0].state === 'suspended', 'music disabled')
       check(c.get('#music-toggle').getAttribute('aria-pressed') === 'false' && c.get('#music-toggle').textContent.includes('désactivée'), 'toggle must expose disabled state')
-      await until(() => c.win.fixtureAudioElements.length === 10 && c.win.fixtureAudioElements.every((clip) => !clip.muted && clip.volume > 0), 'independent effects remain enabled')
+      await until(() => c.win.fixtureAudioElements.length === 12 && c.win.fixtureAudioElements.every((clip) => !clip.muted && clip.volume > 0), 'independent effects remain enabled')
       report('Music toggle is accessible and stops its source without muting sound effects')
 
       c.get('#music-toggle').click()
@@ -82,19 +82,40 @@
 
       c.cell(1, 1).click()
       c.cell(2, 1).click()
+      check(!c.win.fixtureSounds.some(({ cue }) => cue === 'victory'), 'victory cue must wait for final action playback')
       await until(() => !c.get('#battle-result').hidden, 'victory result')
       await until(() => active(c.music).length === 0, 'victory stops music')
       check(c.get('#result-label').textContent === 'Victory', 'real attack must resolve to victory')
-      report('Victory stops battle music when the result becomes visible')
+      await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/victory.mp3')), 'native victory playback')
+      const victoryClip = c.win.fixtureAudioElements.find((clip) => clip.src.includes('/victory.mp3'))
+      const victoryCount = () => c.win.fixtureSounds.filter(({ cue }) => cue === 'victory').length
+      check(victoryCount() === 1 && !c.win.fixtureSounds.some(({ cue }) => cue === 'defeat'), 'victory must issue its distinct cue exactly once')
+      check(c.win.fixtureAudioElements.every((clip) => clip === victoryClip || clip.paused), 'victory must stop lingering combat cues')
+      c.win.dispatchEvent(new c.win.Event('resize'))
+      Object.defineProperty(c.doc, 'hidden', { configurable: true, value: true })
+      c.doc.dispatchEvent(new c.win.Event('visibilitychange'))
+      Object.defineProperty(c.doc, 'hidden', { configurable: true, value: false })
+      c.doc.dispatchEvent(new c.win.Event('visibilitychange'))
+      delete c.doc.hidden
+      c.get('#sfx-toggle').click()
+      c.get('#sfx-toggle').click()
+      c.get('#music-toggle').click()
+      c.get('#music-toggle').click()
+      await new Promise(requestAnimationFrame)
+      check(victoryCount() === 1 && active(c.music).length === 0, 'render, visibility and channel re-enable must not replay the result or music')
+      report('Victory stops music, clears combat and plays once; render/visibility/re-enable cannot replay it')
 
       c.get('#new-match').click()
+      check(victoryClip.paused && victoryClip.currentTime === 0, 'New battle must rewind the outcome cue')
       await until(() => ready(c) && active(c.music).length === 1, 'new battle music')
       c.win.fixtureGame.map[1][1].unit.health = 1
       c.get('#end-turn').click()
       await until(() => !c.get('#battle-result').hidden, 'defeat result')
       await until(() => active(c.music).length === 0, 'defeat stops music')
       check(c.get('#result-label').textContent === 'Defeat', 'enemy attack must resolve to defeat')
-      report('New battle starts music; defeat stops it after action playback')
+      await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/defeat.mp3')), 'native defeat playback')
+      check(c.win.fixtureSounds.filter(({ cue }) => cue === 'defeat').length === 1, 'defeat must issue its distinct cue exactly once')
+      report('New battle starts music; defeat stops it and plays its distinct cue once after action playback')
 
       c.get('#music-toggle').click()
       c.get('#new-match').click()
@@ -102,6 +123,19 @@
       check(active(c.music).length === 0 && c.get('#music-toggle').getAttribute('aria-pressed') === 'false', 'disabled preference must survive a new battle')
       check(c.win.fixtureErrors.length === 0, `music/game runtime errors: ${c.win.fixtureErrors}`)
       report('Disabled music stays disabled across matches; no runtime errors')
+
+      c.get('#sfx-toggle').click()
+      const mutedVictoryPlays = c.win.fixtureMediaPlays.filter(({ source }) => source.includes('/victory.mp3')).length
+      c.cell(1, 1).click()
+      c.cell(2, 1).click()
+      await until(() => !c.get('#battle-result').hidden, 'victory with effects muted')
+      const mutedVictoryRequests = victoryCount()
+      check(c.win.fixtureMediaPlays.filter(({ source }) => source.includes('/victory.mp3')).length === mutedVictoryPlays, 'muted outcomes must not play through native media')
+      c.get('#sfx-toggle').click()
+      await new Promise(requestAnimationFrame)
+      check(victoryCount() === mutedVictoryRequests && c.win.fixtureAudioElements.find((clip) => clip.src.includes('/victory.mp3')).paused, 're-enable after a muted result must not replay that outcome')
+      report('Effects mute suppresses the outcome; re-enable leaves the old result silent')
+
 
       frame.src = '/tests/fixture.html?fixture=mission-clear&music=blocked'
       await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))

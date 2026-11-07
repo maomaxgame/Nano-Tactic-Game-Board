@@ -9,7 +9,7 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f3f5; padding: 1rem; }
 </style>
 <h1>Battle music loop verification</h1>
-<p>Iron Resolve · 64 seconds · 90 BPM. Playback starts at 25% gain after clicking Start.</p>
+<p>Iron Resolve: Orchestra · 59.08 seconds · 130 BPM. Playback starts at 25% gain after clicking Start.</p>
 <p>This fixture checks decoding and continuity. Musical taste and perceived compression quality need a human listening review.</p>
 <button id="start">Start three-loop verification</button>
 <button id="stop" disabled>Stop</button>
@@ -61,7 +61,7 @@
       check(response.ok, `MP3 fetch failed: ${response.status}`)
       const buffer = await context.decodeAudioData(await response.arrayBuffer())
       if (finished) return
-      check(buffer.numberOfChannels === 2 && buffer.sampleRate === 44100 && buffer.length === 2822400, 'Unexpected decoded audio format or untrimmed MP3 padding')
+      check(buffer.numberOfChannels === 2 && buffer.sampleRate === 44100 && buffer.length === Math.round(32 * 4 * 60 / 130 * 44100), 'Unexpected decoded audio format or untrimmed MP3 padding')
       log('PASS decode', { sampleRate: buffer.sampleRate, frames: buffer.length, seconds: buffer.duration, channels: buffer.numberOfChannels })
 
       const offline = new OfflineAudioContext(2, buffer.length * 3, buffer.sampleRate)
@@ -112,7 +112,7 @@
         const elapsed = Math.max(0, context.currentTime - start)
         const completed = Math.floor(elapsed / buffer.duration)
         if (completed > reportedLoops) { reportedLoops = completed; log('Completed loops', completed) }
-        progress.textContent = `Playing: ${elapsed.toFixed(1)} / 192 seconds; ${completed} complete loops; context ${context.state}.`
+        progress.textContent = `Playing: ${elapsed.toFixed(1)} / ${(buffer.duration * 3).toFixed(2)} seconds; ${completed} complete loops; context ${context.state}.`
       }, 500)
     } catch (error) {
       if (!finished) { log('FAIL', error.message); progress.textContent = 'FAIL: see results.' }
