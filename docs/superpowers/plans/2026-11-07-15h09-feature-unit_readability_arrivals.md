@@ -85,9 +85,9 @@ Assumptions: “above” means screen-vertical translation; units within each te
 - [x] Run all registered Chrome regression scenarios, plus `tests/battle-feedback.html`, in normal and reduced motion. Read reported results and inspect desktop/mobile occupied-building layout and arrival behavior; do not count server startup as success.
 - [x] Record final checks, visual observations, changed files, and limitations in the validation document. Update this plan's checkboxes and baseline browser result.
 - [x] Obtain one independent whole-branch review as required by `executing-plans`; address important findings with focused RED→GREEN coverage and a green suite.
-- [ ] Merge the latest local `main` into the exact plan branch. Rerun required checks after integration if the base advanced.
-- [ ] Squash merge into local `main` and commit `feat: improve unit readability and match arrivals`. Keep the plan branch; do not push or deploy.
-- [ ] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build`, the registered Chrome suite, and battle-feedback checks. Report resulting squash SHA and any unverified limitation.
+- [x] Merge the latest local `main` into the exact plan branch. Rerun required checks after integration if the base advanced.
+- [x] Squash merge into local `main` and commit `feat: improve unit readability and match arrivals`. Keep the plan branch; do not push or deploy.
+- [x] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build`, the registered Chrome suite, and battle-feedback checks. Report resulting squash SHA and any unverified limitation.
 
 ## Exact validation commands
 

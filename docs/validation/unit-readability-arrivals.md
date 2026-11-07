@@ -72,3 +72,15 @@ One independent whole-branch review found one important movement presentation is
 - `tests/fixture.html`, `tests/unit-arrivals.html`, `tests/unit-sizing.html`, and existing scenarios: real introduction coverage, controlled loading/preference edge cases, mid-movement geometry checks, and readiness waits that retain prior gameplay assertions.
 
 No dependencies, game rules, or sprite artwork changed. No push or deployment is part of this work.
+
+## Local integration and final verification
+
+The latest local `main` was integrated into the exact plan branch before the local squash merge. Feature squash commit: `52b23c41309d63d90b36e607f44fbe75cf9f15f6`. The plan branch is retained; no remote push or deployment was performed.
+
+On resulting `main`, `pnpm test` passed 33/33 entries with 0 failures, `pnpm lint` passed, and `pnpm build` passed. Git verified that the source, tests, dependency manifest, and lockfile exactly match the validated plan branch. The actual application at `http://127.0.0.1:5174/` was opened in Google Chrome and its real settings restart generated a fresh playable match.
+
+This final documentation update does not change source or tests; source parity with the verified feature squash is checked again after integration. Browser emulation was restored to desktop/no media override.
+
+Implementation decisions: wait for decoded artwork and real animation completion (requiring tested async playback callbacks); preserve existing enemy-entry and building-collision rules (changing them would be separate gameplay work). No review findings remain deferred.
+
+Limitations: browser validation used Google Chrome only. Other browsers and remote hosting were not tested.
