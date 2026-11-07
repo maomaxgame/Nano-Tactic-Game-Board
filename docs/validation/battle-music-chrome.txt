@@ -1,0 +1,15 @@
+2026-11-07 — Google Chrome, macOS
+URL: http://127.0.0.1:5174/tests/battle-music.html
+Observed through the native Google Chrome window; final status and full results confirmed by accessibility text and screenshot.
+
+PASS: three complete real-time loops, playback stopped.
+
+PASS decode: {"sampleRate":44100,"frames":2822400,"seconds":64,"channels":2}
+PASS offline three loops: {"frames":8467200,"seconds":192,"maximumError":0,"boundarySteps":[0.007950705708935857,0.0050015803426504135]}
+Environment: {"userAgent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36","contextSampleRate":44100}
+Completed loops: 1
+Completed loops: 2
+PASS real-time three loops: {"scheduledSeconds":192,"elapsedSeconds":192.00514739229024,"completedLoops":3,"suspensions":0,"contextState":"running"}
+
+Start button enabled, Stop button disabled after completion. No audio playing after the automatic stop.
+These observations verify decoding and continuous playback, not subjective musical similarity or perceived codec quality.

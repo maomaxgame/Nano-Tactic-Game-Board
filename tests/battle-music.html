@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle music loop verification</title>
+<style>
+  body { max-width: 60rem; margin: 3rem auto; padding: 0 1rem; font: 16px/1.6 system-ui; }
+  button { margin-right: 1rem; padding: .6rem 1rem; font: inherit; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f3f5; padding: 1rem; }
+</style>
+<h1>Battle music loop verification</h1>
+<p>Signal Under Fire · 64 seconds · 90 BPM. Playback starts at 25% gain after clicking Start.</p>
+<p>This fixture checks decoding and continuity. Musical taste and perceived compression quality need a human listening review.</p>
+<button id="start">Start three-loop verification</button>
+<button id="stop" disabled>Stop</button>
+<p id="progress" role="status">Ready. No audio is playing.</p>
+<pre id="results" aria-label="Verification results"></pre>
+<script type="module">
+  const startButton = document.querySelector('#start')
+  const stopButton = document.querySelector('#stop')
+  const progress = document.querySelector('#progress')
+  const results = document.querySelector('#results')
+  let cancel
+  const log = (label, value) => { results.textContent += `${label}: ${JSON.stringify(value)}\n` }
+  const check = (condition, message) => { if (!condition) throw new Error(message) }
+
+  startButton.onclick = async () => {
+    startButton.disabled = true
+    stopButton.disabled = false
+    results.textContent = ''
+    const context = new AudioContext({ sampleRate: 44100 })
+    let source
+    let timer
+    let finished = false
+    let suspensions = 0
+    const cleanup = () => {
+      finished = true
+      clearInterval(timer)
+      stopButton.disabled = true
+      startButton.disabled = false
+      cancel = undefined
+      if (context.state !== 'closed') void context.close()
+    }
+    cancel = () => {
+      if (finished) return
+      finished = true
+      source?.stop()
+      log('CANCELLED', 'Playback stopped before completion; no real-time pass claimed.')
+      progress.textContent = 'Stopped.'
+      cleanup()
+    }
+    context.onstatechange = () => {
+      if (!finished && source && context.state !== 'running') {
+        suspensions++
+        log('Context interruption', context.state)
+      }
+    }
+    try {
+      await context.resume()
+      const response = await fetch('/src/assets/music/battle-bgm.mp3')
+      check(response.ok, `MP3 fetch failed: ${response.status}`)
+      const buffer = await context.decodeAudioData(await response.arrayBuffer())
+      if (finished) return
+      check(buffer.numberOfChannels === 2 && buffer.sampleRate === 44100 && buffer.length === 2822400, 'Unexpected decoded audio format or untrimmed MP3 padding')
+      log('PASS decode', { sampleRate: buffer.sampleRate, frames: buffer.length, seconds: buffer.duration, channels: buffer.numberOfChannels })
+
+      const offline = new OfflineAudioContext(2, buffer.length * 3, buffer.sampleRate)
+      const loop = offline.createBufferSource()
+      loop.buffer = buffer
+      loop.loop = true
+      loop.connect(offline.destination)
+      loop.start(0)
+      const rendered = await offline.startRendering()
+      if (finished) return
+      let maximumError = 0
+      const boundarySteps = []
+      for (let channel = 0; channel < 2; channel++) {
+        const original = buffer.getChannelData(channel)
+        const repeated = rendered.getChannelData(channel)
+        for (let i = 0; i < repeated.length; i++) maximumError = Math.max(maximumError, Math.abs(repeated[i] - original[i % buffer.length]))
+        boundarySteps.push(Math.abs(original[0] - original[original.length - 1]))
+      }
+      check(maximumError < 0.000001 && boundarySteps.every((step) => step < 0.025), 'Offline looping introduced a gap or large boundary step')
+      log('PASS offline three loops', { frames: rendered.length, seconds: rendered.duration, maximumError, boundarySteps })
+      log('Environment', { userAgent: navigator.userAgent, contextSampleRate: context.sampleRate })
+
+      source = context.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const volume = context.createGain()
+      volume.gain.value = 0.25
+      source.connect(volume).connect(context.destination)
+      const start = context.currentTime + 0.05
+      let reportedLoops = 0
+      source.onended = () => {
+        if (finished) return
+        const elapsed = context.currentTime - start
+        try {
+          check(elapsed >= buffer.duration * 3 - 0.01 && suspensions === 0, 'Real-time playback was interrupted or ended early')
+          log('PASS real-time three loops', { scheduledSeconds: buffer.duration * 3, elapsedSeconds: elapsed, completedLoops: 3, suspensions, contextState: context.state })
+          progress.textContent = 'PASS: three complete real-time loops, playback stopped.'
+        } catch (error) {
+          log('FAIL', error.message)
+          progress.textContent = 'FAIL: see results.'
+        } finally {
+          cleanup()
+        }
+      }
+      source.start(start)
+      source.stop(start + buffer.duration * 3)
+      timer = setInterval(() => {
+        const elapsed = Math.max(0, context.currentTime - start)
+        const completed = Math.floor(elapsed / buffer.duration)
+        if (completed > reportedLoops) { reportedLoops = completed; log('Completed loops', completed) }
+        progress.textContent = `Playing: ${elapsed.toFixed(1)} / 192 seconds; ${completed} complete loops; context ${context.state}.`
+      }, 500)
+    } catch (error) {
+      if (!finished) { log('FAIL', error.message); progress.textContent = 'FAIL: see results.' }
+      cleanup()
+    }
+  }
+  stopButton.onclick = () => cancel?.()
+</script>
+</html>
