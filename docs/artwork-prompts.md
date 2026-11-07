@@ -22,3 +22,17 @@ Exact generation prompt:
 ## Isometric unit animation atlas (2026-11-06)
 
 The eight existing human unit/team variants now have two drawn frames for each idle, attack and hurt state. The runtime atlas is `src/assets/unit-animations.png` (1086×1448 RGBA; six columns × eight rows; 181×181 cells). Actual artwork → reference model → isometric base → animation sources, full prompts, grid mapping and alpha-bound geometry audit are retained in [docs/artwork/isometric/prompts.md](artwork/isometric/prompts.md). Generated with the built-in image generation tool; no CLI/API fallback.
+
+## Forest fire and unit burn (2026-11-07)
+
+Original code-native SVG, drawn directly rather than generated as a raster image. The artwork follows `../readme_flow_artwork.md` in sequence: original 2D concept → derived neutral 2D reference model → isometric base → four coherent drawn poses. Existing human identities and terrain are retained.
+
+Exact drawing instructions, visually inspected references, palette, source inspection results, runtime geometry and CSS integration notes are recorded in [docs/artwork/forest-fire/README.md](artwork/forest-fire/README.md).
+
+Exact drawing brief:
+
+> Draw an original compact pixel-style forest-fire effect in warm copper and amber. Begin with a single stepped 2D flame concept, derive a neutral three-tongue reference model, then place the same tongues along the foreground V of the existing 2D isometric cell. Keep the central unit/body area clear, retain transparent padding and a stable ground pivot, and avoid smoke, blur, glow, full-tile wash, or decorative particles. Derive exactly four coherent drawn animation frames by changing tongue contours and inner heat shapes rather than moving or scaling the whole effect. Keep the maximum flame height at 13 source pixels. Reuse the same frames at a smaller size for a subtle attached unit burn. Preserve all sources and document the dimensions, pivot, background positions and reduced-motion static frame.
+
+Actual visual sources inspected: `src/assets/pieces-atlas.png`, `docs/artwork/isometric/unit-isometric-base.png`, and `../documents/my_request/graphical_reference/isometric_board/Capture d’écran 2026-11-07 à 13.45.22.png`. The existing map projection matrix determines the tile footprint.
+
+Retained results in `docs/artwork/forest-fire/`: `01-fire-artwork.svg`, `02-fire-reference-model.svg`, `03-fire-isometric-base.svg`, `04-fire-animation-source.svg`, `contact-sheet.svg`, `preview.html`, `geometry-audit.json`, and `README.md`. Runtime: `src/assets/fire-frames.svg`, 256×64 transparent strip, four 64×64 square frames, local ground pivot (32,32); source and runtime are identical. No more than four frames are used for terrain or unit burn.

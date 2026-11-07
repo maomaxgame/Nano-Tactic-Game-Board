@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="64" viewBox="0 0 256 64" shape-rendering="crispEdges">
+  <title>Forest fire — four drawn isometric flame frames</title>
+  <desc>Transparent 4×1 strip of 64px square frames. Stable local ground pivot (32,32). Three compact flame tongues on the foreground diamond edge preserve the central occupant silhouette. Copper, amber and pale cores; no glow or smoke.</desc>
+  <defs>
+    <g id="flame-a">
+      <path fill="#71432b" d="M-5 0V-3H-4V-6H-2V-9H-1V-12H0V-7H2V-5H3V-8H4V-5H5V-2H4V0H2V1H-3V0Z"/>
+      <path fill="#d57b3e" d="M-3-1V-5H-1V-8H0V-5H2V-3H3V-1H2V0H-2V-1Z"/>
+      <path fill="#efb75c" d="M-1 0V-4H0V-2H1V-3H2V0Z"/>
+      <path fill="#ffe0a0" d="M0 0V-2H1V0Z"/>
+    </g>
+    <g id="flame-b">
+      <path fill="#71432b" d="M-5 0V-4H-3V-7H-2V-10H0V-8H1V-5H3V-6H4V-3H5V-1H3V1H-3V0Z"/>
+      <path fill="#d57b3e" d="M-3-1V-4H-1V-7H0V-4H2V-3H3V-1H2V0H-2V-1Z"/>
+      <path fill="#efb75c" d="M-1 0V-3H0V-5H1V-2H2V0Z"/>
+      <path fill="#ffe0a0" d="M0 0V-2H1V0Z"/>
+    </g>
+    <g id="flame-c">
+      <path fill="#71432b" d="M-5 0V-3H-4V-7H-3V-5H-1V-9H1V-12H2V-8H3V-5H4V-3H5V-1H3V1H-3V0Z"/>
+      <path fill="#d57b3e" d="M-3-1V-4H-2V-3H0V-7H1V-9H2V-5H3V-2H2V0H-2V-1Z"/>
+      <path fill="#efb75c" d="M-1 0V-2H0V-5H1V-3H2V0Z"/>
+      <path fill="#ffe0a0" d="M0 0V-2H1V0Z"/>
+    </g>
+    <g id="flame-d">
+      <path fill="#71432b" d="M-5 0V-2H-4V-5H-3V-9H-2V-11H-1V-7H1V-5H2V-8H3V-6H4V-3H5V0H2V1H-3V0Z"/>
+      <path fill="#d57b3e" d="M-3-1V-4H-2V-7H-1V-4H1V-3H2V-5H3V-2H2V0H-2V-1Z"/>
+      <path fill="#efb75c" d="M-1 0V-4H0V-2H1V-3H2V0Z"/>
+      <path fill="#ffe0a0" d="M0 0V-2H1V0Z"/>
+    </g>
+  </defs>
+    <g id="frame-0" transform="translate(0 0)">
+      <use href="#flame-a" x="14" y="43"/>
+      <use href="#flame-a" x="32" y="54"/>
+      <use href="#flame-a" x="50" y="43"/>
+    </g>
+    <g id="frame-1" transform="translate(64 0)">
+      <use href="#flame-b" x="14" y="43"/>
+      <use href="#flame-c" x="32" y="54"/>
+      <use href="#flame-d" x="50" y="43"/>
+    </g>
+    <g id="frame-2" transform="translate(128 0)">
+      <use href="#flame-c" x="14" y="43"/>
+      <use href="#flame-d" x="32" y="54"/>
+      <use href="#flame-b" x="50" y="43"/>
+    </g>
+    <g id="frame-3" transform="translate(192 0)">
+      <use href="#flame-d" x="14" y="43"/>
+      <use href="#flame-b" x="32" y="54"/>
+      <use href="#flame-c" x="50" y="43"/>
+    </g>
+</svg>

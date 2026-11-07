@@ -29,7 +29,7 @@ export function intentConnections(plans: EnemyAttackPreview[], hovered?: Positio
   })
 }
 
-export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'death', effects: StrikeEffect[] }
+export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'burn' | 'death', effects: StrikeEffect[] }
 
 type BadgeBounds = { left: number, top: number, right: number, bottom: number }
 
@@ -78,11 +78,16 @@ export function displayedEnemyOrder(current: ReturnType<typeof enemyTurnOrder>, 
 
 export function strikeSequence(outcome: AttackForecast, targetPresent = false): StrikeStage[] {
   const blocking = outcome.effects.some(({ cause }) => cause === 'reinforcement')
-  const stages: StrikeStage[] = blocking ? [] : [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] }]
+  const burning = outcome.effects.length > 0 && outcome.effects.every(({ cause }) => cause === 'fire') && !outcome.blast && !outcome.push
+  const stages: StrikeStage[] = blocking || burning ? [] : [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] }]
   const hits = outcome.effects.filter(({ cause }) => cause === 'hit' || cause === 'reinforcement')
-  if (hits.length || !outcome.push && !targetPresent) stages.push({ kind: 'hit', effects: hits })
-  else stages.push({ kind: 'contact', effects: [] })
+  if (!burning) {
+    if (hits.length || !outcome.push && !targetPresent) stages.push({ kind: 'hit', effects: hits })
+    else stages.push({ kind: 'contact', effects: [] })
+  }
   if (outcome.push) stages.push({ kind: outcome.push.blocked ? 'collision' : 'push', effects: outcome.effects.filter(({ cause }) => cause === 'collision') })
+  const fire = outcome.effects.filter(({ cause }) => cause === 'fire')
+  if (fire.length) stages.push({ kind: 'burn', effects: fire })
   const deaths = outcome.effects.filter(({ defeated }) => defeated)
   if (deaths.length) stages.push({ kind: 'death', effects: deaths })
   return stages

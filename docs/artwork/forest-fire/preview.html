@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest-fire artwork preview</title>
+<style>
+  body { margin: 24px; color: #e1e8d8; background: #10171c; font: 15px system-ui, sans-serif; }
+  h1 { font-size: 20px; }
+  .samples { display: flex; flex-wrap: wrap; gap: 32px; align-items: end; margin-block: 28px; }
+  figure { margin: 0; text-align: center; }
+  figcaption { margin-top: 12px; color: #afc1ac; }
+  .cell { position: relative; width: var(--size, 64px); height: var(--size, 64px); margin: auto; isolation: isolate; }
+  .ground { position: absolute; inset: 0; background: #435a40; clip-path: polygon(0 50%, 50% 12.5%, 100% 50%, 50% 87.5%); }
+  .occupant { position: absolute; inset: 0; background: url('../../../src/assets/unit-animations.png') 0 0 / 600% 800% no-repeat; image-rendering: pixelated; transform: translateY(-28%); }
+  .building { background-image: url('../../../src/assets/pieces-atlas.png'); background-size: 400% 400%; background-position: 0 33.333333%; }
+  .kneeling { background-position-y: 28.571429%; }
+  .fire { position: absolute; z-index: 2; inset: 0; background: url('../../../src/assets/fire-frames.svg') 0 0 / 400% 100% no-repeat; opacity: .85; image-rendering: pixelated; animation: fire 920ms step-end infinite; }
+  .unit-burn { transform: translateY(-19.5%) scale(.42); transform-origin: 50% 84.375%; opacity: .75; }
+  @keyframes fire { 0%, 100% { background-position-x: 0%; } 25% { background-position-x: 33.333333%; } 50% { background-position-x: 66.666667%; } 75% { background-position-x: 100%; } }
+  @media (prefers-reduced-motion: reduce) { .fire { animation: none; } }
+  .sheet { display: block; max-width: 100%; height: auto; }
+</style>
+<h1>Compact foreground fire — retained artwork preview</h1>
+<p>Four drawn poses, 920 ms loop. Flames remain below the central body. Reduced motion holds frame A.</p>
+<img class="sheet" src="contact-sheet.svg" width="768" height="192" alt="Four compact amber flame poses along the front edge of isometric diamonds">
+<div class="samples">
+  <figure><div class="cell" style="--size:48px"><span class="ground"></span><span class="occupant"></span><span class="fire"></span></div><figcaption>Soldier · 48 px</figcaption></figure>
+  <figure><div class="cell"><span class="ground"></span><span class="occupant"></span><span class="fire"></span></div><figcaption>Soldier · 64 px</figcaption></figure>
+  <figure><div class="cell" style="--size:88px"><span class="ground"></span><span class="occupant kneeling"></span><span class="fire"></span></div><figcaption>Kneeling · 88 px</figcaption></figure>
+  <figure><div class="cell" style="--size:88px"><span class="ground"></span><span class="occupant building"></span><span class="fire"></span></div><figcaption>House · 88 px</figcaption></figure>
+  <figure><div class="cell"><span class="ground"></span><span class="occupant"></span><span class="fire unit-burn"></span></div><figcaption>Attached unit burn · 64 px</figcaption></figure>
+</div>
+<p>This isolated preview has no gameplay. Game zoom, layering, movement, health bars and reduced-motion playback must also be verified in the integrated Google Chrome fixture.</p>
+</html>

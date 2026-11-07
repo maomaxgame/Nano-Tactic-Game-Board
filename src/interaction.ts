@@ -1,4 +1,4 @@
-import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveUnit, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
+import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type Position } from './game.js'
 import type { TeamID } from './map.js'
 
 export type CombatEffect =
@@ -146,7 +146,10 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
       : forecast.defeated && !push ? `KO\n−${forecast.damage} HP`
         : forecast.damage ? `−${forecast.damage} HP${push ? '\n+ PUSH' : ''}` : push ? 'PUSH\n0 DIRECT' : 'BLOCKED\n0 HP',
   }]
-  if (push && !push.blocked) marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? 'SINK' : 'LAND' })
+  if (push && !push.blocked) {
+    const death = forecast.effects.some(effect => effect.defeated && effect.cause === 'water') ? 'SINK' : 'KO'
+    marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? death : 'LAND' })
+  }
   for (const [index, effect] of forecast.effects.entries()) {
     if (effect.cause !== 'collision' || effect.position.row === impact.row && effect.position.column === impact.column) continue
     marks.push({ position: unitPositions?.[index] ?? effect.position, kind: effect.defeated ? 'death' : 'collateral', text: `${effect.defeated ? (effect.target === 'building' ? 'RUIN' : 'KO') : 'COLLISION'}\n−${effect.damage} HP` })
@@ -217,7 +220,8 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   if (cell?.unit?.teamID === 1) return result(position, 'Enemy inspection: dashed moves · red possible range. Numbered intentions show the exact locked attacks.')
   if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unit deselected.')
   if (!friendly || !selected) return result(selected, 'Select a friendly unit to move, or an enemy to inspect.')
-  const path = movementPath(game, selected, position)
-  if (moveUnit(game, selected, position)) return result(position, 'Unit moved. Attack remains available if unused.', { kind: 'move', from: selected, to: position, path })
+  const movement = moveOutcome(game, selected, position)
+  if (movement) return result(game.map[movement.to.row][movement.to.column].unit === friendly ? movement.to : null,
+    movement.effects?.length ? `Unit moved. Fire: ${movement.effects.map(effect => `${effect.damage} damage, ${effect.remainingHealth} HP remaining`).join('; ')}.` : 'Unit moved. Attack remains available if unused.', movement)
   return result(cell ? null : selected, cell ? 'Unit deselected.' : 'Choose a cell on the map.')
 }

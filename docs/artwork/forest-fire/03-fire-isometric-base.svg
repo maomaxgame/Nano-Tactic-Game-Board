@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <title>Forest-fire isometric 2D base sprite</title>
+  <desc>Derived from 01-fire-artwork.svg. Three compact tongues share the model palette. Ground pivot (32,32); foreground diamond anchors (14,43), (32,54), (50,43). Transparent background.</desc>
+  <defs>
+    <g id="flame">
+      <path fill="#71432b" d="M-5 0V-3H-4V-6H-2V-9H-1V-12H0V-7H2V-5H3V-8H4V-5H5V-2H4V0H2V1H-3V0Z"/>
+      <path fill="#d57b3e" d="M-3-1V-5H-1V-8H0V-5H2V-3H3V-1H2V0H-2V-1Z"/>
+      <path fill="#efb75c" d="M-1 0V-4H0V-2H1V-3H2V0Z"/>
+      <path fill="#ffe0a0" d="M0 0V-2H1V0Z"/>
+    </g>
+  </defs>
+  <use href="#flame" x="14" y="43"/>
+  <use href="#flame" x="32" y="54"/>
+  <use href="#flame" x="50" y="43"/>
+</svg>

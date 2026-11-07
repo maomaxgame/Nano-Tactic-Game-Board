@@ -74,7 +74,7 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
           if (mode.startsWith('mission-') || mode === 'victory') {
@@ -150,6 +150,14 @@ const server = await createServer({
             unit(5, 7, 3, 1); unit(5, 8, 0, 0); map[5][9].groundTypeID = 4
             unit(7, 7, 2, 1); unit(7, 8, 0, 0); unit(8, 8, 0, 0); map[8][9].buildingID = 1
           }
+          if (mode === 'forest-fire') {
+            for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
+            map[9][11].buildingID = 2
+            for (const [row, column] of [[4, 4], [4, 3], [3, 4], [5, 4], [4, 5], [3, 5]]) map[row][column].groundTypeID = 3
+            map[4][5].buildingID = 1
+            unit(4, 1, 2, 0); unit(4, 3, 1, 0); unit(6, 3, 0, 0)
+            unit(4, 4, 3, 1); unit(9, 10, 3, 1)
+          }
           if (mode === 'movement') {
             map[1][2].buildingID = 1
             map[2][8].buildingID = 0
@@ -171,4 +179,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html')
+console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html')

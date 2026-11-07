@@ -1,4 +1,4 @@
-import { createGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
+import { attackForecast, createGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
 import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
@@ -16,6 +16,24 @@ function test(name: string, run: () => void) {
     throw error
   }
 }
+
+test('fatal fire push previews show KO while water deaths still show SINK for both factions', () => {
+  for (const teamID of [0, 1] as const) for (const cause of ['fire', 'water']) {
+    const map: Cell[][] = Array.from({ length: 2 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+    map[1][6].buildingID = 1
+    map[0][0].unit = { unitID: 3, teamID }
+    map[0][1].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    map[0][2].groundTypeID = cause === 'water' ? 1 : 3
+    const game = createGame(map, () => 0)
+    game.turn = teamID
+    game.map[0][1].unit!.health = 1
+    if (cause === 'fire') game.map[0][2].fireUntilRound = 3
+    const outcome = attackForecast(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
+    const destination = interactionExports.attackPreviewMarks(outcome, { row: 0, column: 1 }).find(mark => mark.position.column === 2)!
+    assert(outcome.defeated && destination.kind === 'death', 'lethal landing must remain marked as a death')
+    assert(destination.text === (cause === 'water' ? 'SINK' : 'KO'), 'death label must use the actual damage cause')
+  }
+})
 
 type Effect = { kind: 'attack', damage: number, defeated: boolean } | { kind: 'failure', reason: string } | { kind: 'move', from: Position, to: Position, path: Position[] }
 type Result = { selected: Position | null, message: string, effect: Effect | null }

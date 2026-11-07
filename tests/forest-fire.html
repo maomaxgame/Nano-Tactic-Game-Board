@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest fire browser checks</title>
+<style>
+  body { margin: 16px; background: #15251e; color: #edf3e8; font: 14px system-ui; }
+  h1 { font-size: 20px; }
+  li { margin: 5px 0; }
+  iframe { display: block; width: 1200px; max-width: 100%; height: 760px; border: 1px solid #78916b; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Running forest fire checks…</h1>
+<p>For <code>?reduced</code>, enable Chrome’s “prefers-reduced-motion: reduce” rendering emulation before loading.</p>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=forest-fire" title="Forest fire fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise((resolve) => setTimeout(resolve, 16))
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture ready')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = (selector) => doc.querySelector(selector)
+  const all = (selector) => [...doc.querySelectorAll(selector)]
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const game = () => win.fixtureGame
+  const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (new URLSearchParams(location.search).has('reduced')) check(reduced, 'enable native Chrome reduced-motion emulation for ?reduced')
+  const burnFrames = new Map()
+  const captureBurn = () => {
+    if (get('#map-table').dataset.stage !== 'burn') return
+    for (const tile of all('.tile--burn-hit')) {
+      const button = tile.querySelector('.tile-button')
+      burnFrames.set(`${game().playerTurn}:${button.dataset.row},${button.dataset.column}`, {
+        badge: tile.querySelector('.effect-badge')?.textContent ?? '',
+        attached: Boolean(tile.querySelector('.unit-group .unit-burn')),
+      })
+    }
+  }
+  new win.MutationObserver(captureBurn).observe(get('#map-table'), { childList: true, subtree: true, attributes: true })
+  async function nextRound() {
+    // Isolate authored fire timing from unrelated AI target ranking and repositioning.
+    game().enemyIntents = []
+    const round = game().playerTurn
+    get('#end-turn').click()
+    await until(() => ready() && game().playerTurn === round + 1, 'next player round and fire playback finished')
+  }
+  async function restart() {
+    get('#restart-match').click()
+    await until(ready, 'restart ready')
+    check(game().playerTurn === 1 && game().map.flat().every((tile) => tile.fireUntilRound === undefined && tile.unit?.burnUntilRound === undefined), 'restart must clear every terrain and unit fire deadline')
+    check(!get('.cell-fire, .unit-burn, .tile--burn-hit'), 'restart must remove all temporary fire artwork and damage accents')
+  }
+  const blast = [[4, 4], [4, 3], [3, 4], [5, 4], [4, 5]]
+  const center = game().map[4][4].unit, rifle = game().map[4][3].unit, cutter = game().map[6][3].unit
+  const initial = { center: center.health, rifle: rifle.health }
+  cell(4, 1).click()
+  cell(4, 4).click()
+  await until(ready, 'grenade explosion completed')
+  check(all('.cell-fire').length === 5, 'the exact five affected forest cells must render foreground fire')
+  check(blast.every(([row, column]) => cell(row, column).querySelector('.tile-content > .cell-fire')), 'each burning cell must carry fire in its projected tile content')
+  check(center.health === initial.center - 3 && rifle.health === initial.rifle - 2, 'grenade center/splash damage must remain in addition to immediate 1 HP fire contact')
+  check(cell(4, 4).querySelector('.unit-group .unit-burn') && cell(4, 3).querySelector('.unit-group .unit-burn'), 'both factions must show attached burn effects')
+  report('Real grenade ignition uses the exact forest cross, preserves blast damage and adds immediate contact damage')
+  check(blast.every(([row, column]) => game().map[row][column].fireUntilRound === 3), 'terrain must keep its N+2 deadline independently on every blast cell')
+  check(game().map[3][5].groundTypeID === 3 && game().map[3][5].fireUntilRound === undefined && !cell(3, 5).querySelector('.cell-fire'), 'diagonal forest must stay unburned; fire never spreads')
+  check(game().map.flat().filter((tile) => tile.fireUntilRound !== undefined).length === 5, 'non-forest cells and off-blast forest must never ignite')
+  check(cell(3, 4).querySelector('.cell-fire') && !cell(3, 4).querySelector('.tile-unit, .tile-building'), 'empty forest must visibly burn')
+  check(game().map[4][5].buildingHealth === 3 && cell(4, 5).querySelector('.tile-building') && cell(4, 5).querySelector('.tile-health--building'), 'house must retain its grenade damage and visible art/health under the flames')
+  check(/burning forest/i.test(cell(4, 4).getAttribute('aria-label')) && /burn/i.test(cell(4, 4).getAttribute('aria-label').replace(/burning forest/i, '')), 'accessible tile description must identify terrain fire and unit burn separately')
+  for (const position of [[4, 4], [4, 3]]) {
+    const tick = burnFrames.get(`1:${position.join(',')}`)
+    check(tick?.badge.includes('−1') && tick.attached, 'first contact must have synchronized 1 HP feedback and attached flames')
+  }
+  report('Empty/occupied forests, building health, independent accessible burn states, exact deadlines and no spread')
+
+  const flame = cell(3, 4).querySelector('.cell-fire'), embers = cell(4, 3).querySelector('.unit-burn')
+  for (const effect of [flame, embers]) {
+    check(effect.getAttribute('aria-hidden') === 'true' && win.getComputedStyle(effect).pointerEvents === 'none', 'fire artwork must neither capture controls nor duplicate accessible status')
+    check(effect.getBoundingClientRect().width > 0 && effect.getBoundingClientRect().height > 0, 'fire sprites must have nonzero rendered dimensions')
+    check(reduced ? win.getComputedStyle(effect).animationName === 'none' : win.getComputedStyle(effect).animationName.includes('fire-poses'), 'fire and unit effects must animate the four drawn poses, or remain static with reduced motion')
+  }
+  const rules = [...doc.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+  const nestedRules = rules.flatMap((rule) => rule.cssRules ? [rule, ...rule.cssRules] : [rule])
+  const poses = nestedRules.find((rule) => rule.name === 'fire-poses')
+  check(poses && poses.cssRules.length <= 4, 'fire animation must use at most four drawn poses')
+  report(`Foreground fire and attached embers remain noninteractive and ${reduced ? 'static with reduced motion' : 'use at most four animated poses'}`)
+
+  cell(4, 3).click()
+  cell(4, 3).focus()
+  cell(4, 3).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  check(doc.activeElement === cell(4, 2) && cell(4, 2).querySelector('.movement-preview-unit'), 'keyboard focus must expose an available exit from burning forest')
+  doc.activeElement.click()
+  await until(ready, 'burning rifle moved out')
+  check(game().map[4][2].unit === rifle && rifle.health === initial.rifle - 2 && cell(4, 2).querySelector('.unit-group .unit-burn'), 'unit burn must follow movement away from terrain without an extra tick')
+  check(!get('#undo-move').disabled, 'movement away from fire must retain undo')
+  get('#undo-move').click()
+  check(game().map[4][3].unit === rifle && rifle.health === initial.rifle - 2 && rifle.burnUntilRound === 2, 'undo must restore position without healing or clearing the burn')
+  cell(4, 2).click()
+  await until(ready, 'rifle left forest again')
+  cell(4, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  check(!get('.tile--selected') && cell(4, 2).querySelector('.unit-burn'), 'Escape must clear selection while preserving attached burn status')
+  report('Keyboard exit, persistent attached unit effect, undo without healing and Escape keep working')
+
+  for (const width of [1200, 360, 320]) {
+    frame.style.width = `${width}px`
+    await paint()
+    check(win.getComputedStyle(get('#map-table')).transform !== 'none', `${width}px: map must remain isometric`)
+    check(win.getComputedStyle(get('.game-controls')).transform === 'none', `${width}px: HUD must remain flat`)
+    check(cell(4, 4).querySelector('.tile-unit') && cell(4, 4).querySelector('.tile-health--1') && cell(4, 5).querySelector('.tile-building') && cell(4, 5).querySelector('.tile-health--building'), `${width}px: burning units and buildings must retain artwork and separate health indicators`)
+    check(all('.cell-fire').every((effect) => effect.getBoundingClientRect().width > 0), `${width}px: foreground fire must remain visible`)
+  }
+  frame.style.width = '1200px'
+  await paint()
+  const scroll = get('.map-scroll'), fitted = parseFloat(scroll.style.getPropertyValue('--tile-size'))
+  const bounds = scroll.getBoundingClientRect()
+  for (let step = 0; step < 5; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
+  await until(() => parseFloat(scroll.style.getPropertyValue('--tile-size')) === fitted / 2, 'minimum zoom settled')
+  check(cell(4, 4).querySelector('.cell-fire').getBoundingClientRect().width > 0 && cell(4, 2).querySelector('.unit-burn').getBoundingClientRect().width > 0, 'minimum supported zoom must retain both terrain and detached unit fire')
+  for (let step = 0; step < 8; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -1000, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
+  await until(() => parseFloat(scroll.style.getPropertyValue('--tile-size')) === fitted * 2, 'maximum zoom settled')
+  check(cell(4, 4).querySelector('.tile-unit').getBoundingClientRect().width > 0 && cell(4, 5).querySelector('.tile-building').getBoundingClientRect().width > 0, 'maximum supported zoom must retain burning occupants')
+  report('Desktop, narrow layouts and supported zoom extremes retain projected fire, occupant sprites and health')
+
+  await nextRound()
+  check(game().playerTurn === 2 && blast.every(([row, column]) => game().map[row][column].groundTypeID === 3 && game().map[row][column].fireUntilRound === 3), 'all ignited cells must remain burning forest for N+1')
+  check(center.health === initial.center - 4 && rifle.health === initial.rifle - 3 && cutter.health === 12, 'next round must apply exactly one second 1 HP tick to the original victims only')
+  check(center.burnUntilRound === undefined && rifle.burnUntilRound === undefined && !get('.unit-burn'), 'second tick must end both unit effects even while terrain remains burning')
+  for (const position of [[4, 4], [4, 2]]) {
+    const tick = burnFrames.get(`2:${position.join(',')}`)
+    check(tick?.badge.includes('−1') && tick.attached, 'final tick must visibly accent its real 1 HP damage before cleaning up attached flames')
+  }
+  check(all('.cell-fire').length === 5 && game().map[4][5].buildingHealth === 3, 'fire must remain visible without dealing new damage to the house')
+  report('N+1 preserves burning forest; exactly one second HP tick is displayed for both teams before unit-effect cleanup')
+
+  cell(6, 3).click()
+  cell(3, 3).click()
+  await until(ready, 'cutter crossed intermediate burning cell')
+  check(game().map[3][3].unit === cutter && cutter.health === 11 && cutter.burnUntilRound === 3, 'crossing intermediate burning forest must cause immediate 1 HP with a separate N+2 deadline')
+  check(cell(3, 3).querySelector('.unit-group .unit-burn') && !cell(3, 3).querySelector('.cell-fire'), 'contact effect must follow cutter to its safe destination')
+  check([...burnFrames.entries()].some(([key, tick]) => key.startsWith('2:') && key !== '2:4,4' && key !== '2:4,2' && tick.badge.includes('−1')), 'intermediate path contact must receive actual damage feedback')
+  report('Late path contact burns on the intermediate cell and follows the unit onto safe ground')
+
+  await nextRound()
+  check(game().playerTurn === 3 && blast.every(([row, column]) => game().map[row][column].groundTypeID === 2 && game().map[row][column].fireUntilRound === undefined), 'start of N+2 must convert each ignited forest to grass and clear its deadline')
+  check(blast.every(([row, column]) => cell(row, column).closest('.tile').classList.contains('tile--ground-2') && !cell(row, column).querySelector('.tile-terrain, .cell-fire')), 'grass replacement must synchronize data, tile class and artwork')
+  check(cutter.health === 10 && cutter.burnUntilRound === undefined && !get('.unit-burn, .tile--burn-hit'), 'late contact must still receive its second HP tick after source terrain becomes grass, then stop')
+  check(burnFrames.get('3:3,3')?.badge.includes('−1') && burnFrames.get('3:3,3')?.attached, 'post-conversion final tick must retain synchronized damage and temporary unit flame')
+  check(game().map[3][5].groundTypeID === 3 && game().map[3][5].fireUntilRound === undefined, 'neighboring forest must survive the entire lifecycle without spread')
+  report('N+2 replaces only burned forests with grass; independent late-contact tick survives conversion and cleans up')
+
+  for (const occupied of [false, true]) {
+    await restart()
+    cell(4, 1).click(); cell(4, 4).click()
+    await until(ready, 'fresh fire for movement snapshot regression')
+    if (!occupied) {
+      cell(4, 3).click(); cell(4, 2).click()
+      await until(ready, 'clear contact cell')
+    }
+    const samples = [], approach = []
+    const observer = new win.MutationObserver(() => {
+      if (get('#map-table').dataset.stage !== 'move') return
+      if (cell(4, 3).closest('.tile').classList.contains('tile--moving')) {
+        const mover = get('.map-movement .unit-group') ?? cell(4, 3).querySelector('.unit-group')
+        approach.push(Boolean(mover?.querySelector('.unit-burn')))
+      }
+      if (!cell(3, 3).closest('.tile').classList.contains('tile--moving')) return
+      const stationary = cell(4, 3).querySelector('.unit-group .tile-unit')
+      samples.push(occupied ? stationary?.classList.contains('piece-unit-1') : !stationary)
+    })
+    observer.observe(get('#map-table'), { childList: true, subtree: true, attributes: true })
+    cell(6, 3).click(); cell(3, 3).click()
+    await until(ready, 'second fire movement segment')
+    observer.disconnect()
+    check(samples.length > 0 && samples.every(Boolean), `second movement segment must restore ${occupied ? 'the crossed ally' : 'the empty contact cell'} without duplicating the mover`)
+    check(approach.length > 0 && approach.every(value => !value), 'approaching fire must not show a burn before contact')
+    report(`Intermediate fire contact preserves ${occupied ? 'the crossed ally' : 'an empty cell'} during the continuing movement animation`)
+  }
+  await restart()
+  cell(4, 1).click()
+  cell(4, 4).click()
+  await until(() => get('#map-table').dataset.stage === 'burn', 'restart during fire damage playback')
+  await restart()
+  const fresh = game(), snapshot = JSON.stringify(fresh)
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  check(game() === fresh && JSON.stringify(game()) === snapshot && ready() && !get('.cell-fire, .unit-burn, .tile--burn-hit'), 'cancelled fire playback must never mutate or repaint the fresh game later')
+  report('Restart during burn playback clears temporary state and cancels stale callbacks')
+  check(win.fixtureErrors.length === 0, win.fixtureErrors.join('; '))
+  report('No browser runtime errors or unhandled rejections')
+  status.textContent = `${results.children.length} forest fire checks passed${reduced ? ' (reduced motion)' : ''}`
+  document.body.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAILED: ${error.message}`
+  document.body.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

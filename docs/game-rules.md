@@ -54,7 +54,15 @@ The flat HUD button **annuler dernier deplacement** undoes the latest currently 
 
 If a return cell is occupied, its record is skipped temporarily and the previous possible movement is undone. The skipped record keeps its original chronological priority and becomes available again if the cell is freed while the actor has not acted. Occupants are never displaced to force an undo. The button is disabled during playback, enemy turns, terminal results, or when no movement can currently be undone, including when all origins are occupied. Ending the turn clears the history.
 
-Grass uses a quiet flat surface, water uses sparse lines, and forest/mountain retain their existing upright silhouettes. Movement borders are dashed, selection is solid, and announced danger cells use diagonal hatching alongside existing attack direction, damage and health cues. The board always remains isometric; HUD and menus stay screen-aligned.
+Grass uses a quiet flat surface and water uses sparse lines. Forest clusters expose the ground and tile footprint; trees become lighter around an occupant so units, paths and selections remain readable. Mountains retain their existing upright silhouettes. Movement borders are dashed, selection is solid, and announced danger cells use diagonal hatching alongside existing attack direction, damage and health cues. The board always remains isometric; HUD and menus stay screen-aligned.
+
+### Forest fires and unit burns
+
+A grenade ignites every forest cell in its existing center-plus-orthogonal-neighbors blast, after applying its normal damage. Empty forest cells ignite too. Fire never spreads or ignites other terrain. If ignition happens in round N, the forest burns immediately and throughout N+1; at the start of N+2 it becomes ordinary grass. Repeated explosions do not extend an active fire. Burning forest retains its existing traversal rules and has no cover bonus. Buildings retain normal grenade damage and do not take additional fire damage.
+
+One round is a complete player/enemy cycle. A unit occupying a newly ignited cell, entering or crossing fire, being pushed into fire, or arriving there as a reinforcement loses **1 HP immediately**, then **1 HP at the start of the next round**. The second tick follows the unit even after it leaves the cell or the terrain becomes grass. An active burn does not stack or refresh from further contact; there is at most one fire-damage tick per unit per round. Existing death, victory/defeat and secondary-objective rules apply. Undo restores movement without healing damage or clearing a burn. A new battle clears all temporary fire state.
+
+Four small drawn flame poses follow the foreground edge of each burning tile, keeping the center, unit/building silhouettes and health information clear. A smaller attached flame effect follows a burning unit and briefly brightens with each actual 1 HP tick; animation does not apply damage. The last tick remains visible before the attached effect disappears. Reduced-motion settings show static fire with readable damage feedback. Fire and unit burn status are also included in accessible cell descriptions.
 
 Attack range uses Manhattan distance: count horizontal and vertical steps, so diagonal cells are two steps apart. Attacks can cross terrain and other units; there is no line-of-sight rule.
 

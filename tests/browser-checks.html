@@ -12,12 +12,14 @@ const frame = document.querySelector('iframe'), status = document.querySelector(
 await new Promise((resolve) => document.querySelector('#run').addEventListener('click', resolve, { once: true }))
 document.querySelector('#run').remove()
 status.textContent = `Running browser regression suite (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)…`
-const scenarios = ['unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'enemy-ai', 'missions']
+const scenarios = ['unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'missions']
 let failures = 0
 for (const name of scenarios) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
   frame.src = `/tests/${name}.html${reduced ? '?reduced' : ''}`
+  // Nested scenarios need document focus for keyboard previews and focus-visible styles.
+  frame.contentWindow.focus()
   await loaded
   const deadline = performance.now() + 150000
   let result

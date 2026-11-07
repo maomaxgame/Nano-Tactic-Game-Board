@@ -1,0 +1,115 @@
+{
+  "image": "src/assets/fire-frames.svg",
+  "width": 256,
+  "height": 64,
+  "frameSize": 64,
+  "frameCount": 4,
+  "sourceEqualsRuntime": true,
+  "groundPivot": [
+    32,
+    32
+  ],
+  "centralClearRectangle": [
+    20,
+    0,
+    44,
+    40
+  ],
+  "drawnPoses": 4,
+  "maximumFlameHeight": 13,
+  "boundaryCrossings": 0,
+  "frames": [
+    {
+      "frame": 0,
+      "anchors": [
+        [
+          14,
+          43
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          50,
+          43
+        ]
+      ],
+      "bounds": [
+        9.0,
+        31.0,
+        55.0,
+        55.0
+      ]
+    },
+    {
+      "frame": 1,
+      "anchors": [
+        [
+          14,
+          43
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          50,
+          43
+        ]
+      ],
+      "bounds": [
+        9.0,
+        32.0,
+        55.0,
+        55.0
+      ]
+    },
+    {
+      "frame": 2,
+      "anchors": [
+        [
+          14,
+          43
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          50,
+          43
+        ]
+      ],
+      "bounds": [
+        9.0,
+        31.0,
+        55.0,
+        55.0
+      ]
+    },
+    {
+      "frame": 3,
+      "anchors": [
+        [
+          14,
+          43
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          50,
+          43
+        ]
+      ],
+      "bounds": [
+        9.0,
+        31.0,
+        55.0,
+        55.0
+      ]
+    }
+  ]
+}

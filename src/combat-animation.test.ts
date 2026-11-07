@@ -74,6 +74,28 @@ for (const team of [0, 1] as const) {
 assert(api.strikeSequence({ damage: 0, defeated: false, remainingHealth: 0, push: null, effects: [] }).map(({ kind }) => kind).join(',') === 'aim,travel,hit', 'empty locked attack still needs source and miss feedback')
 console.log('✓ both teams present hit, push, collision, collateral and terminal deaths in causal order')
 
+{
+  const game = field()
+  game.map[1][1].unit!.unitID = 2
+  game.map[1][2].groundTypeID = 3
+  game.map[1][2].unit!.health = 3
+  const outcome = attackOutcome(game, { row: 1, column: 1 }, { row: 1, column: 2 })!
+  const sequence = api.strikeSequence(outcome)
+  assert(sequence.map(({ kind }) => kind).join(',') === 'aim,travel,hit,burn,death', 'grenade hit must precede immediate burn damage and fire death')
+  const fire = outcome.effects.filter(({ cause }) => cause === 'fire')
+  const tick = { ...outcome, blast: undefined, push: null, effects: fire }
+  assert(api.strikeSequence(tick).map(({ kind }) => kind).join(',') === 'burn,death', 'scheduled fire damage must not fake an attack, projectile or miss')
+  assert(sequence.at(-1)!.effects[0].unit?.health === 1, 'fire death stage must retain its actual last victim snapshot')
+  assert(api.strikeFeedback(2, { kind: 'burn', effects: fire }).cue === null, 'burn tick must not replay the grenade weapon sound')
+
+  const pushed = field()
+  pushed.map[1][3].groundTypeID = 3
+  pushed.map[1][3].fireUntilRound = 3
+  const push = attackOutcome(pushed, { row: 1, column: 1 }, { row: 1, column: 2 })!
+  assert(api.strikeSequence(push).map(({ kind }) => kind).join(',') === 'aim,travel,hit,push,burn', 'push landing must happen before fire damage feedback')
+}
+console.log('✓ fire follows actual hit or movement contact, presents its own tick, and retains final death feedback')
+
 for (const team of [0, 1] as const) for (const scenario of ['push', 'water', 'blocked']) {
   const game = field(team)
   game.map[1][1].unit!.unitID = 3
