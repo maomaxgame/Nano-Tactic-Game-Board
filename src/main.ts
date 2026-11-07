@@ -884,7 +884,8 @@ function isSimpleLeftClick(event: MouseEvent): boolean {
 
 app.addEventListener('click', (event) => {
   const target = event.target as Element
-  if (playback.busy || target.closest('button, summary, input, label, select, textarea, dialog, a') || !selected) return
+  const fromControl = event.composedPath().some((node) => node instanceof Element && node.matches('button, summary, input, label, select, textarea, dialog, a'))
+  if (playback.busy || fromControl || !selected) return
   const team = game.map[selected.row]?.[selected.column]?.unit?.teamID
   if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null

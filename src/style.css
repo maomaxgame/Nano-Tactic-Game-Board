@@ -317,6 +317,19 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   --sprite-gutter: 0%;
 }
 .tile-unit::before { background-position: var(--pose-a) var(--unit-row); transform: scaleX(var(--unit-facing, 1)); }
+/* Follow the helmet and shoulders within the 181px atlas frame and 169px ground anchor. */
+.tile-unit::after {
+  --hit-top: calc(var(--unit-head) * 100% - var(--unit-anchor, 0%));
+  --hit-bottom: calc(169 / 181 * 100% - var(--unit-anchor, 0%));
+  --hit-shoulder: calc(var(--hit-top) * .65 + var(--hit-bottom) * .35);
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(52% var(--hit-top), 68% var(--hit-top), 88% var(--hit-shoulder), 88% var(--hit-bottom), 22% var(--hit-bottom), 22% var(--hit-shoulder));
+  transform: scaleX(var(--unit-facing, 1));
+  pointer-events: auto;
+}
+.movement-preview-unit .tile-unit::after, .map-movement .tile-unit::after { pointer-events: none; }
 .tile-unit[data-animation='idle']::before { animation: sprite-poses 1.2s step-end infinite; animation-delay: var(--idle-phase); }
 .tile-unit[data-animation='attack']::before { animation: sprite-poses 280ms step-end forwards; }
 .tile-unit[data-animation='hurt']::before { animation: sprite-poses 400ms step-end forwards; }

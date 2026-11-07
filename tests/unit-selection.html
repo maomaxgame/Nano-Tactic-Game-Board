@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Unit selection browser checks</title>
+<style>body{font:14px system-ui;background:#111b19;color:#e8eee7}iframe{width:1200px;height:760px;border:0}li{margin:6px 0}[data-state='failed']{color:#ffaaa0}</style>
+<p id="status" role="status">Running unit selection checks…</p>
+<ol id="results"></ol>
+<iframe id="game" src="/tests/fixture.html?fixture=unit-sizing" title="Unit selection fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('#game'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+const until = async (condition, message) => {
+  const deadline = performance.now() + 20000
+  while (!condition()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady, 'fixture introduction')
+  const doc = frame.contentDocument, win = frame.contentWindow, game = win.fixtureGame
+  const { UNIT_STATS } = await import('/src/game.ts')
+  const idlePose = doc.createElement('style')
+  idlePose.textContent = '.tile-unit::before { animation: none !important; }'
+  doc.head.append(idlePose)
+  const cell = (row, column) => doc.querySelector(`.tile-button[data-row="${row}"][data-column="${column}"]`)
+  const map = doc.querySelector('.map-scroll'), table = doc.querySelector('#map-table')
+  const selected = () => doc.querySelector('.tile-button[aria-pressed="true"]')
+  const cancel = () => selected()?.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  // Hand-checked opaque atlas pixels: helmet, torso, and shield; not the empty frame center.
+  const samples = [
+    [3, 1, 'Pusher', [[130, 90], [100, 70]]],
+    [3, 6, 'bridge Pusher', [[130, 90], [100, 70]]],
+    [0, 1, 'Cutter', [[75, 110], [110, 52], [110, 65]]],
+    [1, 1, 'Rifle', [[70, 90], [100, 80]]],
+    [2, 1, 'Grenade', [[90, 125], [100, 80]]],
+    [8, 1, 'Cutter on a ground border', [[90, 70], [110, 65]]],
+  ]
+  function hitSprite(button, x, y) {
+    button.scrollIntoView({ block: 'center', inline: 'center' })
+    const sprite = button.querySelector('.unit-group:not(.movement-preview-unit) .tile-unit')
+    const box = sprite.getBoundingClientRect()
+    return doc.elementFromPoint(box.left + box.width * x / 181, box.top + box.height * y / 181)
+  }
+  function selectSprite(row, column, label, points) {
+    for (const [x, y] of points) {
+      const other = row === 0 ? cell(8, 1) : cell(0, 1)
+      if (selected() !== other) other.click()
+      const button = cell(row, column), before = JSON.stringify(game)
+      const hit = hitSprite(button, x, y)
+      const actual = hit?.closest('.tile-button')
+      check(actual === button, `${label} visible pixel ${x},${y} must hit its own button ${row},${column}; got ${actual ? `${actual.dataset.row},${actual.dataset.column}` : hit?.className}`)
+      win.fixtureSounds.length = 0
+      hit.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+      check(!button.closest('.tile').classList.contains('tile--move-destination'), `${label} hover must not preview a move onto a neighboring tile`)
+      hit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+      check(selected() === button, `${label} visible body/head click must select the unit`)
+      check(!win.fixtureSounds.some(({ cue }) => cue === 'back'), `${label} valid selection must not play cancellation`)
+      check(JSON.stringify(game) === before, `${label} selection must not move, attack, or change game state`)
+    }
+  }
+  {
+    cell(0, 1).click()
+    const button = cell(3, 6)
+    button.scrollIntoView({ block: 'center', inline: 'center' })
+    const box = button.getBoundingClientRect()
+    const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    check(hit?.closest('.tile-button') === button, 'bridge center must reach its own button')
+    hit.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+    check(button.querySelector('.preview-badge'), 'targeted bridge must show its incoming damage before selection')
+    win.fixtureSounds.length = 0
+    hit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+    check(selected() === button, `targeted bridge center must keep its unit selected after rendering; target connected=${hit.isConnected}, sounds=${win.fixtureSounds.map(({cue})=>cue).join(',')}`)
+    check(!win.fixtureSounds.some(({cue})=>cue === 'back'), 'bridge selection must not turn into background cancellation')
+    report('Targeted bridge selection survives replacing the clicked child during rendering')
+  }
+  const intents = game.enemyIntents
+  for (const targeted of [true, false]) {
+    game.enemyIntents = targeted ? intents : []
+    cancel()
+    cell(0, 1).click()
+    check(cell(3, 1).closest('.tile').classList.contains('tile--intent') === targeted, 'Pusher fixture must compare real enemy targeting with no targeting')
+    check(cell(8, 1).closest('.tile').classList.contains('tile--intent') === targeted, 'border regression must compare real enemy targeting with no targeting')
+    const target = game.map[3][1].unit
+    for (const [unitID, label, points] of [
+      [0, 'Cutter', [[75, 110], [110, 65]]], [1, 'Rifle', [[70, 90], [100, 80]]],
+      [2, 'Grenade', [[90, 125], [100, 80]]], [3, 'Pusher', [[130, 90], [100, 70]]],
+    ]) {
+      target.unitID = unitID
+      target.health = UNIT_STATS[unitID].health
+      cancel()
+      cell(0, 1).click()
+      check(cell(3, 1).closest('.tile').classList.contains('tile--intent') === targeted, `type ${unitID} must have the expected incoming targeting state`)
+      selectSprite(3, 1, `${targeted ? 'Targeted' : 'Untargeted'} ${label}`, points)
+    }
+    for (const [row, column, label, points] of samples) selectSprite(row, column, `${targeted ? 'Targeted' : 'Untargeted'} ${label}`, points)
+    report(`${targeted ? 'Targeted' : 'Untargeted'} heads, bodies, shield centers, bridges, and border pixels select their own friendly unit without cancellation`)
+  }
+  game.enemyIntents = intents
+  cancel()
+  for (const row of [4, 5, 6, 7]) {
+    const enemy = cell(row, 1), hit = hitSprite(enemy, 90, 110)
+    check(hit?.closest('.tile-button') === enemy, `enemy type ${row - 4} body must remain reachable between neighboring sprites`)
+    hit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+    check(selected() === enemy && doc.querySelector('#action-feedback').textContent.includes('Enemy inspection'), 'enemy sprite click must inspect when no player is selected')
+    cancel()
+  }
+  report('All four enemy unit bodies retain inspection through the existing buttons')
+  for (const row of [0, 1, 2, 3]) {
+    const button = cell(row, 1), sprite = button.querySelector('.tile-unit')
+    const hit = hitSprite(button, 10, 10)
+    check(hit?.closest('.tile-unit') !== sprite, 'transparent atlas margin must not intercept the ground or unit behind it')
+  }
+  report('Transparent atlas corners remain passive')
+  cell(8, 1).click()
+  const destination = cell(8, 0)
+  destination.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  const copy = destination.querySelector('.movement-preview-unit .tile-unit')
+  check(copy, 'fixture must show a real movement preview copy')
+  destination.scrollIntoView({ block: 'center', inline: 'center' })
+  const copyBox = copy.getBoundingClientRect()
+  const throughCopy = doc.elementFromPoint(copyBox.left + copyBox.width * .5, copyBox.top + copyBox.height * .5)
+  check(!throughCopy?.closest('.movement-preview-unit'), 'preview artwork must not become a pointer target')
+  check(game.map[8][1].unit && !game.map[8][0].unit, 'hover preview must not mutate occupancy')
+  report('Movement preview clones remain passive and do not move the unit')
+  win.fixtureSounds.length = 0
+  cancel()
+  check(!selected() && win.fixtureSounds.at(-1)?.cue === 'back', 'Escape must still deselect with the existing back sound')
+  cell(8, 1).click()
+  map.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  check(!selected() && win.fixtureSounds.at(-1)?.cue === 'back', 'right-click must still deselect with the existing back sound')
+  for (const [row, column] of [[8, 1], [4, 1]]) {
+    cell(row, column).click()
+    win.fixtureSounds.length = 0
+    map.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+    check(!selected() && win.fixtureSounds.at(-1)?.cue === 'back', 'background click must still deselect friendly and inspected enemy units with the back sound')
+  }
+  report('Escape, right-click, and background clicks retain cancellation and its sound')
+  const baseSize = parseFloat(map.style.getPropertyValue('--tile-size'))
+  for (const [deltaY, scale] of [[1000, .5], [-1000, 2]]) {
+    const bounds = map.getBoundingClientRect()
+    for (let index = 0; index < 30; index++) map.dispatchEvent(new win.WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2,
+    }))
+    await until(() => Math.abs(parseFloat(map.style.getPropertyValue('--tile-size')) - baseSize * scale) < .001, 'zoom limit')
+    selectSprite(3, 1, `${scale * 100}% Pusher`, [[130, 90], [100, 70]])
+    selectSprite(1, 1, `${scale * 100}% Rifle`, [[70, 90], [100, 80]])
+    report(`Head and body selection still reaches the correct unit at ${scale * 100}% zoom after scrolling`)
+  }
+  check(win.fixtureErrors.length === 0, `no runtime errors: ${win.fixtureErrors.join('; ')}`)
+  check(win.getComputedStyle(table).transform !== 'none', 'playable map must remain isometric')
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} unit selection browser checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+}
+</script>
+</html>
