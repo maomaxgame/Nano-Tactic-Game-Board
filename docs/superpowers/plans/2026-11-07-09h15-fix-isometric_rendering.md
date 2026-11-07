@@ -84,12 +84,16 @@
 ## Integration and Completion
 
 - [x] Request one fresh whole-branch review; resolve important findings with regression proof.
-- [ ] Integrate latest local `main` on the plan branch. Rerun affected gates if integration changes code.
-- [ ] Once all criteria pass, follow `readme_flow_implement.md`: local squash merge into `main`, commit `fix: correct isometric rendering and playback`, retain the plan branch, and rerun test/lint/build on resulting `main`.
-- [ ] Report plan/branch/commit, actual behavior, Chrome results, screenshots, measured before/after performance and remaining limits. Do not mark the goal complete until every explicit requirement is verified.
+- [x] Integrate latest local `main` on the plan branch. Rerun affected gates if integration changes code.
+- [x] Once all criteria pass, follow `readme_flow_implement.md`: local squash merge into `main`, commit `fix: correct isometric rendering and playback`, retain the plan branch, and rerun test/lint/build on resulting `main`.
+- [x] Report plan/branch/commit, actual behavior, Chrome results, screenshots, measured before/after performance and remaining limits. Do not mark the goal complete until every explicit requirement is verified.
 
 ## Evidence-driven adjustment after review
 
 A Chrome paint-order regression reproduced a bridge deck covering an exiting unit when its destination preceded the source in table order. Animating the whole destination tile was insufficient. Keep stationary tiles at fixed even depths and animate only the mobile sprite in a temporary, aria-hidden table group at intermediate odd depths. Remove that group after playback and on reset. `tests/bridge-exits.html` samples the actual paint stack at bridge/sprite overlap points for all four player types and all four cardinal exits (16 cases); the general unit-facing scenario covers both factions. Existing resize, reduced-motion, push and restart assertions remain.
 
 The automatic browser driver runs ten noninteractive scenarios, including bridge exits. `tests/battle-feedback.html` requires a real click to unlock native audio and is run separately in each motion mode; its existing assertions remain unchanged.
+
+## Final verification
+
+Local squash commit `d846a1ab16b163d4d827a30a761756ca22f1b417` contains the complete implementation and evidence. On that `main`, `pnpm test` passed 33/33, `pnpm lint` passed, and `pnpm build` passed. The real game at `http://127.0.0.1:5174/` was also inspected in Chrome after the merge. The plan branch is retained. Final documentation records these observed gates; game code is unchanged.

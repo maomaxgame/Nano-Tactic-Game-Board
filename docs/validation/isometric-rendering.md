@@ -86,6 +86,6 @@ Le benchmark couvre un scénario actif représentatif sur cette machine, pas tou
 
 ## Commandes et intégration
 
-`pnpm test` : 33 tests Node passent. `pnpm lint` et `pnpm build` passent. Ces commandes seront également exécutées sur le résultat de la fusion locale dans `main`, conformément à `readme_flow_implement.md`.
+`pnpm test` : 33 tests Node passent. `pnpm lint` et `pnpm build` passent. Les trois commandes ont aussi réussi après la fusion locale dans `main`, sur le commit `d846a1ab16b163d4d827a30a761756ca22f1b417`. La vraie page de jeu a été inspectée après cette fusion. La branche `maxime_a/2026_11_07/09h15_fix_isometric_rendering` est conservée ; aucun changement de jeu ne suit cette validation.
 
 La revue indépendante a signalé le problème de profondeur en sortie arrière de pont ; sa régression a échoué avant correction puis les 16 cas ont réussi. Aucun autre point critique, important ou mineur n'a été laissé en attente.
