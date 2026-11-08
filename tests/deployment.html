@@ -27,6 +27,28 @@ try {
   check(all('#unit-roster button').length === 4 && get('#selected-unit-detail').textContent.includes('Cutter'), 'roster includes reserve and current unit card')
   report('Whole army starts pending with its active unit, count and locked confirmation')
 
+  for (let unitID = 0; unitID < 4; unitID++) {
+    for (let index = 0; index < unitID; index++) cell(0, index).click()
+    const incoming = pending()[0]
+    check(incoming.unitID === unitID, 'exercise every pending sprite in roster order')
+    const destination = cell(4, 1)
+    destination.scrollIntoView({ block: 'center', inline: 'center' })
+    destination.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+    const box = destination.getBoundingClientRect()
+    const offsets = [[0, 0], [-.38, 0], [.38, 0], [0, -.38], [0, .38], [-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]
+    for (const [dx, dy] of offsets) {
+      const hit = doc.elementFromPoint(box.left + box.width * (.5 + dx), box.top + box.height * (.5 + dy))
+      check(hit?.closest('.tile-button') === destination, `sprite ${unitID}: diamond point ${dx},${dy} must reach its cell`)
+      check(!hit.closest('.deployment-ghost'), `sprite ${unitID}: deployment ghost must not intercept point ${dx},${dy}`)
+    }
+    const [dx, dy] = offsets[unitID]
+    doc.elementFromPoint(box.left + box.width * (.5 + dx), box.top + box.height * (.5 + dy)).click()
+    check(win.fixtureGame.map[4][1].unit === incoming, `sprite ${unitID}: clicking actual hit target places on the correct cell`)
+    get('#restart-match').click()
+    await until(restartReady, 'fresh reserve for next hit-test sprite')
+  }
+  report('All four pending sprites leave nine diamond points clickable and actual hit targets place correctly')
+
   const initial = JSON.stringify(win.fixtureGame)
   cell(2, 0).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(cell(2, 0).parentElement.dataset.deploymentPreview === 'place' && cell(2, 0).querySelector('.deployment-ghost .piece-unit-0'), 'valid hover shows active unit ghost and placement marker')

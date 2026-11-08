@@ -335,7 +335,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   transform: scaleX(var(--unit-facing, 1));
   pointer-events: auto;
 }
-.movement-preview-unit .tile-unit::after, .map-movement .tile-unit::after { pointer-events: none; }
+.movement-preview-unit .tile-unit::after, .map-movement .tile-unit::after, .deployment-ghost .tile-unit::after { pointer-events: none; }
 .tile-unit[data-animation='idle']::before { animation: sprite-poses 1.2s step-end infinite; animation-delay: var(--idle-phase); }
 .tile-unit[data-animation='attack']::before { animation: sprite-poses 280ms step-end forwards; }
 .tile-unit[data-animation='hurt']::before { animation: sprite-poses 400ms step-end forwards; }
