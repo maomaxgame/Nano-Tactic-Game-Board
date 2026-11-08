@@ -45,6 +45,7 @@ export type Game = {
   map: GameCell[][]
   turn: TeamID
   phase: 'deployment' | 'opening' | 'battle'
+  pendingDeployment: GameUnit[]
   winner: TeamID | null
   playerTurn: number
   completedRounds: number
@@ -90,7 +91,7 @@ function updateResult(game: Game) {
   if (game.protectBuildings && protectedBuildings(game).length === 0) {
     game.winner = 1
     game.resultReason = 'buildings'
-  } else if (!game.map.some((row) => row.some((cell) => cell.unit?.teamID === 0))) {
+  } else if (!game.pendingDeployment.length && !game.map.some((row) => row.some((cell) => cell.unit?.teamID === 0))) {
     game.winner = 1
     game.resultReason = 'elimination'
   } else if (!game.map.some((row) => row.some((cell) => cell.unit?.teamID === 1))) {
@@ -118,8 +119,16 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
     },
   })))
   const survival = map.some((row) => row.some((cell) => cell.buildingID === 2))
+  const pendingDeployment: GameUnit[] = []
+  if (deployment) {
+    for (const row of gameMap) for (const cell of row) if (cell.unit?.teamID === 0) {
+      pendingDeployment.push(cell.unit)
+      cell.unit = null
+    }
+    pendingDeployment.sort((a, b) => a.unitID - b.unitID)
+  }
   const game: Game = {
-    map: gameMap, phase: deployment ? 'deployment' : 'battle', turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [], movementHistory: [],
+    map: gameMap, phase: deployment ? 'deployment' : 'battle', pendingDeployment, turn: 0, winner: null, playerTurn: 1, completedRounds: 0, resultReason: null, enemyIntents: [], movementHistory: [],
     protectBuildings: gameMap.some((row) => row.some(liveBuilding)),
     mission: { kind: survival ? 'survival' : 'elimination', turnLimit: survival ? 10 + Math.floor(random() * 16) : null, nextWaveTurn: null, spawns: [] },
     waveReport: [],
@@ -133,23 +142,34 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
 
 export function deploymentCells(game: Game): Position[] {
   if (game.phase !== 'deployment' || game.winner !== null) return []
-  return game.map.flatMap((cells, row) => cells.flatMap((cell, column) =>
-    column < Math.ceil(cells.length / 4) && cell.unit === null && canTraverse(game, { row, column }, 0) ? [{ row, column }] : []))
+  return game.map.flatMap((cells, row) => cells.flatMap((_, column) =>
+    column < Math.ceil(cells.length / 4) && canTraverse(game, { row, column }, 0) ? [{ row, column }] : []))
 }
 
-export function deployUnit(game: Game, from: Position, to: Position): boolean {
-  const unit = game.map[from.row]?.[from.column]?.unit
-  if (unit?.teamID !== 0 || !deploymentCells(game).some(cell => cell.row === to.row && cell.column === to.column)) return false
-  game.map[from.row][from.column].unit = null
+export function deployUnit(game: Game, from: Position | null, to: Position): boolean {
+  const unit = from ? game.map[from.row]?.[from.column]?.unit : game.pendingDeployment[0]
+  const cells = deploymentCells(game)
+  const valid = (position: Position) => cells.some(cell => cell.row === position.row && cell.column === position.column)
+  if (unit?.teamID !== 0 || !valid(to) || from && (!valid(from) || from.row === to.row && from.column === to.column)) return false
+  const displaced = game.map[to.row][to.column].unit
+  if (from) game.map[from.row][from.column].unit = displaced
+  else {
+    game.pendingDeployment.shift()
+    if (displaced) game.pendingDeployment.unshift(displaced)
+  }
   game.map[to.row][to.column].unit = unit
   planEnemyAttacks(game)
   return true
 }
 
-export function startBattle(game: Game): boolean {
-  if (game.phase !== 'deployment' || game.winner !== null) return false
+export function canStartBattle(game: Game): boolean {
+  if (game.phase !== 'deployment' || game.winner !== null || game.pendingDeployment.length) return false
   const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
-  if (!players.length || players.some(position => position.column >= Math.ceil(game.map[position.row].length / 4) || !canTraverse(game, position, 0))) return false
+  return players.length > 0 && players.every(position => position.column < Math.ceil(game.map[position.row].length / 4) && canTraverse(game, position, 0))
+}
+
+export function startBattle(game: Game): boolean {
+  if (!canStartBattle(game)) return false
   game.phase = 'opening'
   game.turn = 1
   refreshTeam(game, 1)

@@ -31,9 +31,11 @@ try {
   const all = (selector) => [...doc.querySelectorAll(selector)]
   const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
-  const deployReady = () => win.fixtureGame.phase === 'deployment' && !get('#start-battle')?.disabled
+  const deployReady = () => win.fixtureGame.phase === 'deployment' && get('#map-table').getAttribute('aria-busy') === 'false'
+  const placeArmy = () => { for (const row of [2, 4, 6, 8]) cell(row, 0).click() }
   check(get('#unit-roster'), 'friendly unit roster must exist')
   await until(deployReady, 'enemy arrival followed by editable deployment')
+  placeArmy()
   check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden, 'all friendly units stay listed without a selected card')
   check(get('#end-turn').disabled && get('#undo-move').disabled, 'combat controls must be locked during deployment')
   check(all('.tile--deployment').length > 0 && all('.tile--deployment').every(tile => Number(tile.firstElementChild.dataset.column) < 3), 'deployment cells must stay within existing left quarter')
@@ -52,7 +54,7 @@ try {
   check(win.fixtureGame.map[2][1].unit === player && !player.moved && !player.attacked && player.health === health, 'placement must spend no health or combat action')
   cell(1, 1).click()
   check(win.fixtureGame.map[1][1].unit === player, 'same unit may be repositioned repeatedly before confirmation')
-  cell(8, 0).click(); cell(7, 0).click()
+  get('#unit-roster [data-unit-id="3"]').click(); cell(7, 0).click()
   frame.style.width = '360px'; frame.style.height = '568px'
   await new Promise(win.requestAnimationFrame)
   await new Promise(win.requestAnimationFrame)
@@ -115,11 +117,13 @@ try {
 
   get('#restart-match').click()
   await until(deployReady, 'restart deployment')
+  placeArmy()
   check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden && win.fixtureGame.map[6][4].fireUntilRound === undefined, 'restart must restore fresh roster and clear old selection and fire')
   get('#start-battle').click()
   get('#restart-match').click()
   const restarted = win.fixtureGame
   await until(deployReady, 'restart during opening phase')
+  placeArmy()
   check(win.fixtureGame === restarted && restarted.phase === 'deployment' && restarted.map[4][0].unit.health === 7, 'stale opening playback must not damage restarted match')
   report('Restart cancels opening playback and restores unspent deployment state')
   get('#start-battle').click()
@@ -127,7 +131,7 @@ try {
   cell(6, 0).click(); cell(6, 4).focus()
   cell(6, 4).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }))
   await until(ready, 'keyboard empty-cell grenade attack')
-  check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, 'keyboard A must fire at a focused empty cell')
+  check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, `keyboard A must fire at a focused empty cell (focus ${doc.activeElement?.getAttribute('aria-label')}; feedback ${get('#action-feedback').textContent})`)
   report('Keyboard targeting fires at empty terrain with the same blast and action rules')
   status.textContent = `${count} tactical flow checks passed`
   status.dataset.state = 'passed'

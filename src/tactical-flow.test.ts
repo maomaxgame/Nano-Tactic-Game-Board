@@ -121,7 +121,11 @@ type DeploymentAPI = {
 }
 const deployment = engine as unknown as DeploymentAPI
 function setup(map = field()) {
-  return deployment.createGame(map, () => 0, true)
+  const game = deployment.createGame(map, () => 0, true)
+  const players = map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column, unitID: cell.unit.unitID }] : []))
+    .sort((a, b) => a.unitID - b.unitID)
+  for (const position of players) assert(engine.deployUnit(game, null, position), 'deploy authored fixture before testing repositioning and opening')
+  return game
 }
 
 test('deployment is reusable validated placement without combat actions, damage or undo history', () => {
@@ -137,15 +141,17 @@ test('deployment is reusable validated placement without combat actions, damage 
   assert(deployment.deploymentCells && deployment.deployUnit, 'placement API exists')
   const cells = deployment.deploymentCells(game)
   assert(cells.some(cell => cell.row === 2 && cell.column === 1), 'bridge is traversable')
-  assert(cells.every(cell => cell.column < 3 && !game.map[cell.row][cell.column].unit && game.map[cell.row][cell.column].groundTypeID !== 4), 'zone is left ceil(width/4), empty and traversable')
+  assert(cells.every(cell => cell.column < 3 && game.map[cell.row][cell.column].unit?.teamID !== 1 && game.map[cell.row][cell.column].groundTypeID !== 4), 'zone is left ceil(width/4), allied or empty and traversable')
   const unit = game.map[3][0].unit!
-  for (const invalid of [p(0, 0), p(0, 1), p(1, 1), p(0, 3), p(-1, 0), p(99, 0)]) assert(!deployment.deployUnit(game, p(3, 0), invalid), 'reject invalid deployment destination')
+  for (const invalid of [p(0, 0), p(0, 1), p(0, 3), p(-1, 0), p(99, 0)]) assert(!deployment.deployUnit(game, p(3, 0), invalid), 'reject invalid deployment destination')
   assert(!deployment.deployUnit(game, p(3, 11), p(1, 0)), 'enemy cannot be deployed')
   assert(!engine.moveUnit(game, p(3, 0), p(4, 0)) && !engine.attack(game, p(3, 0), p(3, 1)) && !engine.endTurn(game), 'combat is locked')
   assert(!engine.canUndoMovement(game) && engine.undoLastMovement(game) === null, 'undo is locked')
   game.map[2][0].fireUntilRound = 3
   assert(deployment.deployUnit(game, p(3, 0), p(2, 0)) && deployment.deployUnit(game, p(2, 0), p(4, 2)), 'free reposition works repeatedly')
   assert(game.map[4][2].unit === unit && unit.health === 5 && !unit.moved && !unit.attacked && unit.burnUntilRound === undefined && !game.movementHistory.length, 'deployment preserves identity, health and actions')
+  const ally = game.map[1][1].unit
+  assert(deployment.deployUnit(game, p(4, 2), p(1, 1)) && game.map[1][1].unit === unit && game.map[4][2].unit === ally, 'occupied allied destinations exchange both units')
 })
 
 test('startBattle replans after placement and completes enemy attack and movement before player turn one', () => {
