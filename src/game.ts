@@ -780,7 +780,7 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
   if (game.phase === 'deployment' || game.turn !== 1 || game.winner !== null) return
   for (const intent of game.enemyIntents) {
     if (game.turn !== 1 || game.winner !== null) return
-    const attack = intentPreview(game, intent)
+    const attack = game.phase === 'opening' ? null : intentPreview(game, intent)
     intent.resolved = true
     if (attack?.to && attack.outcome) {
       updateResult(game)

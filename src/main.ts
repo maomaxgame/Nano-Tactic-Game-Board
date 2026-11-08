@@ -725,7 +725,7 @@ function renderMap(focus?: Position) {
   const remaining = game.pendingDeployment.length
   document.querySelector<HTMLElement>('#deployment-info')!.textContent = !deploying ? '' : remaining
     ? `${UNIT_STATS[game.pendingDeployment[0].unitID].name} à placer · ${remaining} unité${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}. Placez toutes vos unités pour confirmer.`
-    : 'Déploiement terminé. Modifiez vos positions ou confirmez. Les ennemis joueront en premier.'
+    : 'Déploiement terminé. Ajustez ou confirmez : les ennemis se déplacent et annoncent leurs actions.'
   startBattleButton.hidden = !deploying
   startBattleButton.disabled = !canStartBattle(game) || playback.busy
   endTurnButton.innerHTML = game.turn === 1 && displayedGame.winner === null ? 'Tour ennemi…' : 'Fin du tour <span aria-hidden="true">↗</span>'
@@ -1269,7 +1269,7 @@ async function beginEnemyTurn(opening = false) {
   touchDestination = null
   highlightedEnemyOrder = null
   visual = null
-  feedback = 'Resolving locked attacks, then enemy repositioning.'
+  feedback = opening ? 'Les ennemis se positionnent et préparent leurs prochaines actions.' : 'Resolving locked attacks, then enemy repositioning.'
   const currentGame = game
   if (!await playback.play([{ duration: 350, show: () => renderMap() }])) return
   const actions = enemyTurnActions(currentGame)
@@ -1289,7 +1289,7 @@ async function beginEnemyTurn(opening = false) {
     if (!await presentAction(effect, before)) return
   }
   if (game !== currentGame) return
-  feedback = game.winner === null ? 'Enemy intentions ready. Select a unit and plan your response.' : 'Mission resolved.'
+  feedback = game.winner === null ? opening ? 'À vous de jouer. Consultez les actions ennemies annoncées avant de terminer votre tour.' : 'Enemy intentions ready. Select a unit and plan your response.' : 'Mission resolved.'
   renderMap()
 }
 

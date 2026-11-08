@@ -154,7 +154,7 @@ test('deployment is reusable validated placement without combat actions, damage 
   assert(deployment.deployUnit(game, p(4, 2), p(1, 1)) && game.map[1][1].unit === unit && game.map[4][2].unit === ally, 'occupied allied destinations exchange both units')
 })
 
-test('startBattle replans after placement and completes enemy attack and movement before player turn one', () => {
+test('startBattle repositions enemies and announces actions before player turn one without advancing clocks', () => {
   const map = field()
   map[3][11].unit = null
   map[3][5].unit = { unitID: 1, teamID: 1 }
@@ -177,17 +177,51 @@ test('startBattle replans after placement and completes enemy attack and movemen
   assert(game.enemyIntents[0].offset === null, 'opening replans after deployment removes old rifle alignment')
   const actions = Array.from(engine.enemyTurnActions(game, () => 0))
   assert(actions.some(action => action.kind === 'move'), 'enemy repositions in opening')
+  assert(actions.every(action => action.kind === 'move'), 'opening resolves movement only')
   assert(String(game.phase) === 'battle' && Number(game.turn) === 0 && game.playerTurn === 1 && game.completedRounds === 0, 'first playable turn remains one')
   assert(JSON.stringify(game.mission) === wave && game.map[1][0].fireUntilRound === 2 && game.map[2][0].unit!.health === 5 && game.map[2][0].unit!.burnUntilRound === 1, 'opening preserves wave clocks, forest expiry and burn ticks')
   assert(!game.map[2][0].unit!.moved && !game.map[2][0].unit!.attacked, 'player actions ready after opening')
-  const attacking = setup(field())
-  attacking.map[3][11].unit!.unitID = 1
-  assert(deployment.startBattle(attacking), 'start attack fixture')
-  const first = engine.enemyTurnActions(attacking).next().value
-  assert(first?.kind === 'attack' && first.outcome.damage === 3 && attacking.map[3][0].unit?.health === 2, 'enemy fires before any player action')
 })
 
-test('invalid placements cannot confirm and terminal opening stops without advancing rounds', () => {
+test('every enemy role waits for the player before attacking or pushing even a one-health ally', () => {
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const map = field()
+    map[3][11].unit = null
+    map[3][1].unit = { unitID, teamID: 1 }
+    const game = setup(map), player = game.map[3][0].unit!
+    player.health = 1
+    assert(engine.startBattle(game), 'confirm deployment')
+    const actions = Array.from(engine.enemyTurnActions(game, () => 0))
+    assert(actions.every(action => action.kind === 'move'), `role ${unitID}: no opening attack or push`)
+    assert(game.map[3][0].unit === player && player.health === 1 && game.winner === null, `role ${unitID}: ally stays alive in chosen cell`)
+    assert(game.phase === 'battle' && game.turn === 0 && !player.moved && !player.attacked, `role ${unitID}: player gets a full first turn`)
+    assert(game.enemyIntents.some(intent => intent.offset !== null && !intent.resolved), `role ${unitID}: next action is announced`)
+  }
+})
+
+test('opening preserves buildings and forest then the first normal enemy turn executes its forecast', () => {
+  const map = field()
+  map[3][11].unit = null
+  map[3][5].unit = { unitID: 2, teamID: 1 }
+  map[3][2].buildingID = 2
+  map[3][1].groundTypeID = 3
+  map[3][2].groundTypeID = 3
+  const game = setup(map), player = game.map[3][0].unit!
+  const terrain = () => JSON.stringify(game.map.map(row => row.map(cell => [cell.groundTypeID, cell.buildingHealth, cell.fireUntilRound])))
+  const before = terrain(), mission = JSON.stringify(game.mission)
+  assert(engine.startBattle(game), 'confirm grenade fixture')
+  const opening = Array.from(engine.enemyTurnActions(game, () => 0))
+  assert(opening.every(action => action.kind === 'move') && terrain() === before && player.health === 5, 'opening cannot damage structures, ignite forest or hurt player')
+  assert(JSON.stringify(game.mission) === mission && !game.completedRounds && game.playerTurn === 1, 'opening preserves mission clocks')
+  const state = JSON.stringify(game)
+  const forecast = engine.enemyAttackPreviews(game).find(preview => preview.status === 'attack')
+  assert(forecast?.outcome && JSON.stringify(game) === state, 'first player sees a read-only next-action forecast')
+  assert(engine.endTurn(game), 'player can finish responding to forecast')
+  const action = engine.enemyTurnActions(game, () => 0).next().value
+  assert(action?.kind === 'attack' && JSON.stringify(action.outcome) === JSON.stringify(forecast.outcome), 'next enemy turn executes the advertised action')
+})
+
+test('invalid placements cannot confirm and a terminal attack waits until after the first player turn', () => {
   assert(deployment.startBattle, 'start API exists')
   const invalid = setup()
   const unit = invalid.map[3][0].unit
@@ -198,8 +232,11 @@ test('invalid placements cannot confirm and terminal opening stops without advan
   game.map[3][11].unit!.unitID = 1
   game.map[3][0].unit!.health = 1
   assert(deployment.startBattle(game), 'valid placement confirms')
+  const opening = Array.from(engine.enemyTurnActions(game))
+  assert(opening.every(action => action.kind === 'move') && game.winner === null && game.map[3][0].unit?.health === 1, 'lethal attack is only announced during opening')
+  assert(engine.endTurn(game), 'player gets control before lethal attack')
   const actions = Array.from(engine.enemyTurnActions(game))
-  assert(actions.length === 1 && game.winner === 1 && game.completedRounds === 0 && game.playerTurn === 1, 'opening defeat stops immediately without survival progress')
+  assert(actions.length === 1 && actions[0].kind === 'attack' && game.winner === 1 && game.completedRounds === 0 && game.playerTurn === 1, 'terminal normal attack still stops immediately without survival progress')
 })
 
 if (failures) throw new Error(`${failures} tactical flow checks failed`)
