@@ -45,6 +45,10 @@ const server = await createServer({
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
           if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
+          if (mode === 'sequential-allied-push') for (const intent of game.enemyIntents) {
+            intent.offset = intent.attacker === game.map[1][1].unit ? { row: 0, column: 1 }
+              : intent.attacker === game.map[2][3].unit ? { row: -1, column: 0 } : null
+          }
           // Presentation scenarios keep authored shots independent of AI target ranking.
           if (mode === 'ranged') for (const column of [7, 10, 11]) {
             const intent = game.enemyIntents.find(({ attacker }) => attacker === game.map[1][column].unit)
@@ -125,6 +129,36 @@ const server = await createServer({
             map[8][2].buildingID = 1
             map[8][4].buildingID = 2
           }
+          if (mode.startsWith('allied-') || mode === 'protective-push' || mode === 'ongoing-enemies' || mode === 'sequential-allied-push') {
+            for (const row of map) for (const cell of row) { cell.groundTypeID = 2; cell.buildingID = 0; cell.unit = null }
+            if (mode.startsWith('allied-')) {
+              map[0][11].buildingID = 2
+              unit(3, 2, 3, 0); unit(3, 3, 1, 0); unit(9, 11, 3, 1)
+              if (mode === 'allied-water' || mode === 'allied-bridge') map[3][4].groundTypeID = 1
+              if (mode === 'allied-bridge') map[3][4].buildingID = 3
+              if (mode === 'allied-collision') map[3][4].groundTypeID = 4
+            } else if (mode === 'protective-push') {
+              map[0][11].buildingID = 2
+              unit(3, 2, 3, 1); unit(3, 3, 1, 1); unit(2, 3, 0, 0); unit(6, 8, 0, 0)
+              map[4][3].groundTypeID = 1
+            } else if (mode === 'sequential-allied-push') {
+              map[5][6].buildingID = 2
+              unit(1, 1, 3, 1); unit(1, 2, 0, 1); unit(2, 3, 3, 1); unit(5, 5, 0, 0)
+            } else {
+              map[1][4].buildingID = 1
+              for (const row of [1, 3, 5]) unit(row, 1, 0, 1)
+              for (const row of [3, 5]) unit(row, 4, 0, 0)
+            }
+          }
+          if (mode.startsWith('terrain-edges')) {
+            for (let row = 0; row < 10; row++) for (let column = 0; column < 12; column++) {
+              const edge = row === 0 || row === 9 || column === 0 || column === 11
+              map[row][column] = { groundTypeID: edge ? 3 + (row + column + Number(mode.endsWith('swapped'))) % 2 : 2, buildingID: 0, unit: null }
+            }
+            for (const [row, column, ground] of [[4, 4, 3], [4, 5, 3], [5, 4, 4], [5, 5, 4], [0, 4, 3], [3, 0, 3], [5, 11, 3]]) map[row][column].groundTypeID = ground
+            map[0][4].buildingID = 2
+            unit(0, 4, 1, 0); unit(3, 0, 0, 0); unit(5, 11, 1, 1)
+          }
           if (mode === 'ranged') {
             for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
             map[9][11].buildingID = 2
@@ -179,4 +213,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html')
+console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html, /tests/terrain-edges.html, /tests/tactical-support.html')

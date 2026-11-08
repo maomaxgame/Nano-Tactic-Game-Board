@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>Terrain edge browser checks</title>
+<style>body{margin:16px;font:14px system-ui;background:#10171c;color:#edf3e8}iframe{display:block;width:1200px;height:760px;border:1px solid #52605b}li{margin:5px 0}</style>
+<h1 id="status" role="status">Running terrain edge checks…</h1>
+<ol id="results"></ol>
+<iframe title="Terrain edge fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = (message) => { const li = document.createElement('li'); li.textContent = `PASS: ${message}`; results.append(li) }
+const until = async (predicate, message) => {
+  const start = performance.now()
+  while (!predicate()) {
+    check(performance.now() - start < 15000, `Timed out: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+const paint = async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) }
+try {
+  const atlas = new Image()
+  atlas.src = '/src/assets/pieces-atlas.png'
+  await atlas.decode()
+  const frames = new Map()
+  for (const ground of [3, 4]) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const context = canvas.getContext('2d')
+    context.drawImage(atlas, (ground - 1) * atlas.width / 4, 0, atlas.width / 4, atlas.height / 4, 0, 0, 256, 256)
+    frames.set(ground, context.getImageData(0, 0, 256, 256).data)
+  }
+  for (const mode of ['terrain-edges', 'terrain-edges-swapped']) {
+    frame.src = `/tests/fixture.html?fixture=${mode}`
+    await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
+    const win = frame.contentWindow, doc = frame.contentDocument
+    await until(() => win.fixtureReady && doc.querySelector('#map-table')?.dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled, 'terrain fixture ready')
+    const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+    const board = doc.querySelector('.board'), scroll = doc.querySelector('.map-scroll')
+    const perimeter = [[0, 0], [0, 5], [0, 11], [4, 0], [4, 11], [9, 0], [9, 5], [9, 11], [9, 6], [5, 11], [0, 4], [3, 0]]
+    for (const width of [1200, 360]) {
+      frame.style.width = `${width}px`
+      await paint()
+      // First settle at minimum so the fitted size can be recovered after a previous viewport.
+      const wheel = (delta) => {
+        const rect = scroll.getBoundingClientRect()
+        for (let i = 0; i < 8; i++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: delta, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true }))
+      }
+      wheel(1000)
+      let previous, stable = 0
+      await until(() => {
+        const size = scroll.style.getPropertyValue('--tile-size')
+        stable = size === previous ? stable + 1 : 0
+        previous = size
+        return stable >= 3
+      }, 'minimum zoom settled')
+      const minimum = parseFloat(scroll.style.getPropertyValue('--tile-size'))
+      for (const zoom of [.5, 1, 2]) {
+        if (zoom === 1) {
+          const rect = scroll.getBoundingClientRect()
+          for (let i = 0; i < 4; i++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -Math.log(2) / .0015 / 4, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true }))
+        }
+        if (zoom === 2) wheel(-1000)
+        await until(() => Math.abs(parseFloat(scroll.style.getPropertyValue('--tile-size')) - minimum * zoom * 2) < .02, `${zoom * 100}% zoom`)
+        let clipped = 0, relief = 0
+        for (const [row, column] of perimeter) {
+          const button = cell(row, column), terrain = button.querySelector('.tile-terrain')
+          button.scrollIntoView({ block: 'center', inline: 'center' })
+          const rect = terrain.getBoundingClientRect(), boardRect = board.getBoundingClientRect(), style = win.getComputedStyle(board)
+          const leftY = boardRect.top + parseFloat(style.getPropertyValue('--edge-left-y'))
+          const rightY = boardRect.top + parseFloat(style.getPropertyValue('--edge-right-y'))
+          const bottomX = boardRect.left + parseFloat(style.getPropertyValue('--edge-bottom-x'))
+          const pixels = frames.get(win.fixtureGame.map[row][column].groundTypeID)
+          terrain.style.pointerEvents = 'auto'
+          for (let y = 4; y < 256; y += 8) for (let x = 4; x < 256; x += 8) {
+            if (pixels[(y * 256 + x) * 4 + 3] < 220) continue
+            const px = rect.left + rect.width * x / 256, py = rect.top + rect.height * y / 256
+            const viewport = scroll.getBoundingClientRect()
+            if (px <= viewport.left + 2 || px >= viewport.right - 2 || py <= viewport.top + 2 || py >= viewport.bottom - 2) continue
+            const edgeY = px <= bottomX ? leftY + (px - boardRect.left) * .75 : rightY + (boardRect.right - px) * .75
+            if (py > edgeY + .5) {
+              clipped++
+              check(!doc.elementsFromPoint(px, py).includes(terrain), `${mode}/${width}/${zoom}: opaque ${row},${column} terrain base spills below board surface at ${x},${y}`)
+            } else if (y < 128 && py < button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2) {
+              relief++
+              check(doc.elementsFromPoint(px, py).includes(terrain), 'legitimate upright relief must remain visible above the tile')
+            }
+          }
+          terrain.style.removeProperty('pointer-events')
+          check(win.getComputedStyle(button.querySelector('.tile-content')).clipPath === 'none', 'shared tile contents must not be clipped')
+        }
+        check(clipped > 0 && relief > 0, `fixture must exercise opaque overflow pixels and retained relief: ${JSON.stringify({ mode, width, zoom, clipped, relief })}`)
+        for (const [row, column] of [[4, 4], [4, 5], [5, 4], [5, 5]]) {
+          const terrain = cell(row, column).querySelector('.tile-terrain')
+          check(win.getComputedStyle(terrain).clipPath === 'none', 'interior terrain must keep its full original artwork')
+          check(terrain.getBoundingClientRect().width >= cell(row, column).getBoundingClientRect().width - 1.5, 'interior terrain must keep full cell coverage')
+        }
+        check(doc.querySelectorAll('.tile-unit').length === 3 && doc.querySelectorAll('.tile-health').length === 4, 'edge occupants and separate health indicators must remain present')
+        check(win.getComputedStyle(doc.querySelector('.mission-panel')).transform === 'none', 'HUD must remain flat')
+        check(win.getComputedStyle(doc.querySelector('#map-table')).transform !== 'none', 'map must remain isometric')
+        report(`${mode}, ${width}px, ${zoom * 100}%: ${clipped} opaque base samples contained; relief, interior coverage and occupants preserved`)
+      }
+    }
+  }
+  status.textContent = `PASS — ${results.children.length} terrain edge configurations`
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

@@ -310,6 +310,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 :is(.tile--player-building, .tile--preview-stacked) .tile-unit.piece-team-0 { --piece-outline: #a4e4ed; }
 :is(.tile--player-building, .tile--preview-stacked) .tile-button:is(:hover, :focus-visible) .tile-unit { --piece-highlight: brightness(1.2) drop-shadow(0 0 3px #fff); }
 .tile-content .tile-terrain { z-index: 0; --sprite-gutter: 0%; --sprite-y: 0%; transform: translateY(-10%); }
+/* Trim baked terrain skirts at the ground edges, retaining the upright relief above them. */
+.tile-terrain--last-row { clip-path: polygon(0 0, 100% 0, 100% 135%, 0 60%); }
+.tile-terrain--last-column { clip-path: polygon(0 0, 100% 0, 100% 60%, 0 135%); }
+.tile-terrain--last-row.tile-terrain--last-column { clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 97.5%, 0 60%); }
 .piece-ground-3 { --sprite-x: 66.6667%; }
 .piece-ground-4 { --sprite-x: 100%; }
 .tile-piece.tile-unit {

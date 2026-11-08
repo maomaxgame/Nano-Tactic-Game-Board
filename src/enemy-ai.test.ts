@@ -1,4 +1,4 @@
-import { createGame, endTurn, enemyAttackPreviews, enemyTurnActions, UNIT_STATS } from './game.js'
+import { attack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, UNIT_STATS } from './game.js'
 import type { Game, GameUnit } from './game.js'
 import type { Cell, TeamID, UnitID } from './map.js'
 
@@ -399,6 +399,148 @@ test('Pusher advances around allies when the shortest route offers no free three
   const moves = prepareMovement(game, stationary)
   assert(moves[0] && Math.abs(moves[0].to.row - 3) + Math.abs(moves[0].to.column - 8) < 8, 'choose a free advancing stop around the allied line instead of waiting')
   assert(moves[0].path.length <= 3 && game.map[moves[0].to.row][moves[0].to.column].unit?.teamID === 1, 'advance must respect budget and retain unit identity')
+})
+
+test('all three enemies keep useful movement when the first prepares a winning next attack', () => {
+  const map = field()
+  map[0][8].buildingID = 0
+  map[1][4].buildingID = 1
+  for (const row of [1, 3, 5]) unit(map, row, 1, 0, 1)
+  for (const row of [3, 5]) unit(map, row, 4, 0, 0)
+  const game = createGame(map, () => 0)
+  endTurn(game)
+  const moves = Array.from(enemyTurnActions(game, () => 0)).filter(({ kind }) => kind === 'move')
+  assert(game.winner === null, 'preparing a winning attack must leave the live match ongoing')
+  assert(moves.length === 3, 'each enemy must use its available useful movement instead of relying on predicted victory')
+  assert(game.enemyIntents.every(({ offset }) => offset !== null), 'every enemy must retain a useful next attack')
+  assert(enemyAttackPreviews(game).length === 3, 'winning forecasts must not hide the other living enemies intentions')
+})
+
+function winningSquad() {
+  const map = field()
+  map[0][8].buildingID = 0
+  map[1][2].buildingID = 1
+  unit(map, 1, 1, 0, 1)
+  for (const row of [3, 5]) {
+    unit(map, row, 3, 0, 1)
+    unit(map, row, 4, 0, 0)
+  }
+  return map
+}
+
+test('later enemies keep announced attacks after the predicted winning actor is drowned', () => {
+  const map = winningSquad()
+  unit(map, 0, 1, 0, 0)
+  map[2][1].groundTypeID = 1
+  const game = createGame(map, () => 0)
+  assert(game.enemyIntents.every(({ offset }) => offset !== null), 'a potentially winning ally must not cancel later attack plans')
+  assert(attack(game, { row: 0, column: 1 }, { row: 1, column: 1 }), 'player must legally drown the predicted winning actor')
+  assert(game.winner === null && game.map[1][1].unit === null, 'other enemies and the final building must keep the match ongoing')
+  endTurn(game)
+  const attacks = Array.from(enemyTurnActions(game, () => 0)).filter((action) => action.kind === 'attack')
+  assert(attacks.length === 2 && attacks.every((action) => action.kind === 'attack' && action.damage === 4), 'both remaining announced strikes must execute useful damage')
+})
+
+test('remaining announced attacks continue when a player shields the predicted last-building strike', () => {
+  const map = winningSquad()
+  unit(map, 0, 2, 0, 0)
+  const game = createGame(map, () => 0)
+  assert(moveUnit(game, { row: 0, column: 2 }, { row: 1, column: 2 }), 'player must legally occupy and shield the building')
+  endTurn(game)
+  const attacks = Array.from(enemyTurnActions(game, () => 0)).filter((action) => action.kind === 'attack')
+  assert(game.winner === null && game.map[1][2].buildingHealth === 4, 'shielded attack must leave the building and match alive')
+  assert(attacks.length === 3 && attacks.every((action) => action.kind === 'attack' && action.damage === 4), 'all living enemies must execute their useful announced strikes')
+})
+
+test('actual victory stops the enemy generator before any later strike or movement', () => {
+  const game = createGame(winningSquad(), () => 0)
+  endTurn(game)
+  const sequence = enemyTurnActions(game, () => 0)
+  assert(sequence.next().value?.kind === 'attack' && game.winner === 1, 'first actual strike must destroy the final building')
+  const ended = JSON.stringify(game)
+  assert(sequence.next().done === true && sequence.next().done === true, 'no subsequent enemy action may execute')
+  assert(JSON.stringify(game) === ended, 'resuming after actual victory must preserve terminal state exactly')
+})
+
+function protectionMap() {
+  const map = field()
+  unit(map, 3, 2, 3, 1)
+  unit(map, 3, 3, 1, 1)
+  unit(map, 2, 3, 0, 0)
+  unit(map, 6, 8, 0, 0)
+  map[4][3].groundTypeID = 1
+  return map
+}
+
+test('enemy Pusher saves an ally from a lethal player push and translates the allies later shot', () => {
+  const map = protectionMap()
+  const source = JSON.stringify(map)
+  const game = createGame(map, () => 0)
+  const before = JSON.stringify(game)
+  const plans = enemyAttackPreviews(game)
+  assert(plans[0]?.to?.row === 3 && plans[0].to.column === 3 && plans[0].outcome?.push?.to.column === 4, 'Pusher must announce a safe allied rescue rather than wait')
+  assert(plans[0].outcome.damage === 0 && plans[1]?.from.column === 4 && plans[1].to?.row === 2 && plans[1].to.column === 3, 'rescued Rifle must keep a useful shot from its projected displaced position')
+  assert(JSON.stringify(game) === before && JSON.stringify(map) === source, 'defensive planning and forecasts must remain pure')
+  const ally = game.map[3][3].unit!
+  endTurn(game)
+  const sequence = enemyTurnActions(game, () => 0)
+  const push = sequence.next().value
+  assert(push?.kind === 'attack' && JSON.stringify(push.outcome) === JSON.stringify(plans[0].outcome), 'actual rescue must match its forecast')
+  assert(game.map[3][4].unit === ally && ally.health === 10 && !ally.moved && !ally.attacked, 'rescue must leave the ally alive with its own actions available')
+  const shot = sequence.next().value
+  assert(shot?.kind === 'attack' && shot.from.column === 4 && shot.damage === 3, 'Rifle must execute its announced shot after being pushed')
+})
+
+test('enemy protective push recognizes safe bridges and refuses water, blockers and lethal fire', () => {
+  for (const landing of ['water', 'bridge', 'mountain', 'building', 'unit', 'edge', 'fire']) {
+    const game = createGame(protectionMap(), () => 0)
+    if (landing === 'water' || landing === 'bridge') game.map[3][4].groundTypeID = 1
+    if (landing === 'bridge') game.map[3][4].buildingID = 3
+    if (landing === 'mountain') game.map[3][4].groundTypeID = 4
+    if (landing === 'building') {
+      game.map[3][4].buildingID = 1
+      game.map[3][4].buildingHealth = 4
+    }
+    if (landing === 'unit') game.map[3][4].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
+    if (landing === 'edge') game.map[3].length = 4
+    if (['mountain', 'building', 'unit', 'edge'].includes(landing)) game.map[3][3].unit!.health = 1
+    if (landing === 'fire') {
+      game.map[3][4].groundTypeID = 3
+      game.map[3][4].fireUntilRound = 4
+      game.map[3][3].unit!.health = 2
+    }
+    replan(game)
+    const plan = target(game, 3, 2)
+    assert(landing === 'bridge' ? plan?.to?.column === 3 : plan?.status === 'wait', `${landing}: rescue must reject drowning, blocked displacement or lethal burn rather than replace one death with another`)
+  }
+})
+
+test('enemy Pusher does not shuffle an unthreatened ally and reconsiders when the danger disappears', () => {
+  const game = createGame(protectionMap(), () => 0)
+  game.map[2][3].unit = null
+  replan(game)
+  assert(target(game, 3, 2)?.status === 'wait', 'safe ally with no exposure reduction must not be pushed just to spend an action')
+})
+
+test('protective scoring respects Rifle interception instead of inventing danger behind a blocker', () => {
+  const map = protectionMap()
+  map[2][3].unit = null
+  unit(map, 3, 6, 1, 0)
+  unit(map, 3, 5, 0, 1)
+  const game = createGame(map, () => 0)
+  assert(target(game, 3, 2)?.status === 'wait', 'a Rifle shot intercepted by another unit must not count as harm to this ally')
+})
+
+test('moving outside direct Grenade range is not protection when adjacent splash remains lethal', () => {
+  const map = field(7, 11)
+  unit(map, 2, 3, 3, 1)
+  unit(map, 3, 3, 1, 1)
+  unit(map, 4, 4, 3, 1)
+  unit(map, 3, 8, 2, 0)
+  const game = createGame(map, () => 0)
+  game.map[3][3].unit!.health = 1
+  replan(game)
+  assert(target(game, 2, 3)?.status === 'wait', 'a legal shot at the neighboring enemy still kills the pushed ally through splash')
 })
 
 if (failures) throw new Error(`${failures} enemy AI test(s) failed`)

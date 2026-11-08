@@ -1,0 +1,10 @@
+PASS — 9 unit selection browser checks
+PASS: Targeted bridge selection survives replacing the clicked child during rendering
+PASS: Targeted heads, bodies, shield centers, bridges, and border pixels select their own friendly unit without cancellation
+PASS: Untargeted heads, bodies, shield centers, bridges, and border pixels select their own friendly unit without cancellation
+PASS: All four enemy unit bodies retain inspection through the existing buttons
+PASS: Transparent atlas corners remain passive
+PASS: Movement preview clones remain passive and do not move the unit
+PASS: Escape, right-click, and background clicks retain cancellation and its sound
+PASS: Head and body selection still reaches the correct unit at 50% zoom after scrolling
+PASS: Head and body selection still reaches the correct unit at 200% zoom after scrolling

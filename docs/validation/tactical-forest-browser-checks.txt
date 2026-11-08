@@ -1,0 +1,14 @@
+13 forest fire checks passed
+PASS: Empty and occupied forest cells retain full-cell forest artwork
+PASS: Real grenade ignition uses the exact forest cross, preserves blast damage and adds immediate contact damage
+PASS: Empty/occupied forests, building health, independent accessible burn states, exact deadlines and no spread
+PASS: Foreground fire and attached embers remain noninteractive and use at most four animated poses
+PASS: Keyboard exit, persistent attached unit effect, undo without healing and Escape keep working
+PASS: Desktop, narrow layouts and supported zoom extremes retain projected fire, occupant sprites and health
+PASS: N+1 preserves burning forest; exactly one second HP tick is displayed for both teams before unit-effect cleanup
+PASS: Late path contact burns on the intermediate cell and follows the unit onto safe ground
+PASS: N+2 replaces only burned forests with grass; independent late-contact tick survives conversion and cleans up
+PASS: Intermediate fire contact preserves an empty cell during the continuing movement animation
+PASS: Intermediate fire contact preserves the crossed ally during the continuing movement animation
+PASS: Restart during burn playback clears temporary state and cancels stale callbacks
+PASS: No browser runtime errors or unhandled rejections

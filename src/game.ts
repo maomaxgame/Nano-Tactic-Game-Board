@@ -68,6 +68,8 @@ export type EnemyAttackPreview = {
   outcome: AttackForecast | null
   // Current unit locations, indexed like outcome.effects, before simulated pushes.
   unitPositions?: (Position | null)[]
+  // Zero-damage pushes still need the visible target's original location.
+  targetPosition?: Position
   target: { unitID: UnitID | null, buildingID: Cell['buildingID'] } | null
 }
 export type EnemyAction =
@@ -299,7 +301,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
   const unit = game.map[from.row]?.[from.column]?.unit
   return attackRange(game, from).filter(({ row, column }) => {
     const target = game.map[row][column].unit
-    return target !== null && target.teamID !== unit!.teamID
+    return target !== null && (target.teamID !== unit!.teamID || unit!.unitID === 3)
   })
 }
 
@@ -507,7 +509,37 @@ function projectStrike(game: Game, from: Position, to: Position): { game: Game, 
   return { game: projected, outcome }
 }
 
-function bestEnemyAttack(game: Game, from: Position): { target: Position, score: number[] } | null {
+function resolvePlanningStrike(game: Game, from: Position, to: Position): AttackForecast {
+  const projected = projectStrike(game, from, to)
+  // A predicted win can be prevented; keep an ongoing board for the remaining units' plans.
+  return projected.game.winner !== null ? projected.outcome : resolveStrike(game, from, to)
+}
+
+function incomingDamage(game: Game, position: Position): number {
+  const subject = game.map[position.row][position.column].unit!
+  let damage = subject.burnUntilRound !== undefined ? 1 : 0
+  for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
+    if (cell.unit?.teamID !== 0) continue
+    const from = { row, column }
+    const view = { ...game, turn: 0 as const, map: game.map.slice() }
+    view.map[row] = cells.slice()
+    view.map[row][column] = { ...cell, unit: { ...cell.unit, attacked: false } }
+    let worst = 0
+    // shortcut: assess current firing positions; add reachable-position search if deeper defense is needed.
+    for (const target of attackableCells(view, from)) {
+      if (distance(target, position) > 1) continue
+      const outcome = projectStrike(view, from, target).outcome
+      const impact = outcome.impact!
+      const harm = impact.row === position.row && impact.column === position.column ? outcome.damage
+        : outcome.effects.reduce((total, effect) => total + (effect.target === 'unit' && effect.position.row === position.row && effect.position.column === position.column ? effect.damage : 0), 0)
+      worst = Math.max(worst, harm)
+    }
+    damage += worst
+  }
+  return Math.min(subject.health, damage)
+}
+
+function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { target: Position, score: number[] } | null {
   const cell = game.map[from.row][from.column]
   const unit = cell.unit!
   const view = { ...game, turn: 1 as const, map: game.map.slice() }
@@ -516,7 +548,9 @@ function bestEnemyAttack(game: Game, from: Position): { target: Position, score:
   let best: { target: Position, score: number[] } | null = null
   for (const target of attackRange(view, from)) {
     const victim = game.map[target.row][target.column]
-    if (unit.unitID !== 2 && victim.unit?.teamID !== 0 && (unit.unitID === 3 || !liveBuilding(victim))) continue
+    const alliedPush = unit.unitID === 3 && victim.unit?.teamID === 1
+    if (alliedPush && !protectAllies) continue
+    if (unit.unitID !== 2 && victim.unit?.teamID !== 0 && !alliedPush && (unit.unitID === 3 || !liveBuilding(victim))) continue
     const projected = projectStrike(game, from, target)
     if (projected.game.winner === 0) continue
     let damage = 0, friendlyDamage = 0, eliminations = 0, friendlyLosses = 0, buildingDamage = 0, drownings = 0
@@ -531,8 +565,21 @@ function bestEnemyAttack(game: Game, from: Position): { target: Position, score:
         if (effect.cause === 'water') drownings++
       }
     }
-    const push = projected.outcome.push && !projected.outcome.push.blocked ? 1 : 0
-    const score = [projected.game.winner === 1 ? 1 : 0, drownings, damage - friendlyDamage * 2 - friendlyLosses * 4, eliminations, buildingDamage, push]
+    let protection = 0
+    if (alliedPush) {
+      const push = projected.outcome.push
+      if (!push || push.blocked || friendlyLosses) continue
+      const remaining = incomingDamage(projected.game, push.to)
+      if (remaining >= projected.game.map[push.to.row][push.to.column].unit!.health) continue
+      protection = incomingDamage(game, target) - remaining
+      const beforeAttack = bestEnemyAttack(game, target, false)?.score
+      const afterAttack = bestEnemyAttack(projected.game, push.to, false)?.score
+      if ((beforeAttack?.[0] ?? 0) > (afterAttack?.[0] ?? 0)) continue
+      protection -= Math.max(0, (beforeAttack?.[2] ?? 0) - (afterAttack?.[2] ?? 0))
+      if (protection <= 0) continue
+    }
+    const push = !alliedPush && projected.outcome.push && !projected.outcome.push.blocked ? 1 : 0
+    const score = [projected.game.winner === 1 ? 1 : 0, drownings, damage + protection - friendlyDamage * 2 - friendlyLosses * 4, eliminations, buildingDamage, push]
     if (betterScore(score, best?.score ?? [0, 0, 0, 0, 0, 0])) best = { target, score }
   }
   return best
@@ -547,16 +594,15 @@ function planEnemyAttacks(game: Game) {
   }))
   for (const attacker of attackers) {
     const from = unitPosition(projected, attacker.projected)
-    const target = from && projected.winner === null ? nextTarget(projected, from) : null
+    const target = from ? nextTarget(projected, from) : null
     game.enemyIntents.push({ attacker: attacker.live, offset: from && target ? { row: target.row - from.row, column: target.column - from.column } : null, order: game.enemyIntents.length + 1, resolved: false })
     if (from && target) {
-      resolveStrike(projected, from, target)
-      updateResult(projected)
+      resolvePlanningStrike(projected, from, target)
     }
   }
 }
 
-function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | null {
+function intentPreview(game: Game, intent: EnemyIntent, planning = false): EnemyAttackPreview | null {
   const from = unitPosition(game, intent.attacker)
   if (!from || intent.resolved) return null
   if (!intent.offset) return { order: intent.order, from, to: null, status: 'wait', outcome: null, target: null }
@@ -566,7 +612,7 @@ function intentPreview(game: Game, intent: EnemyIntent): EnemyAttackPreview | nu
   const impact = intent.attacker.unitID === 1 ? directImpact(game, from, to) : to
   const victim = game.map[impact.row]?.[impact.column]
   const target = { unitID: victim?.unit?.unitID ?? null, buildingID: victim?.buildingID ?? 0 }
-  const outcome = resolveStrike(game, from, to)
+  const outcome = planning ? resolvePlanningStrike(game, from, to) : resolveStrike(game, from, to)
   return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome, target }
 }
 
@@ -580,14 +626,17 @@ export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {
   const attacks: EnemyAttackPreview[] = []
   for (const intent of preview.enemyIntents) {
     const units = preview.map.map((cells) => cells.map(({ unit }) => unit))
-    const attack = intentPreview(preview, intent)
-    if (attack?.outcome) attack.unitPositions = attack.outcome.effects.map((effect) => {
-      const position = effect.cause === 'water' ? attack.outcome!.push!.from : effect.position
-      return effect.target === 'unit' ? origins.get(units[position.row][position.column]!) ?? null : null
-    })
+    const attack = intentPreview(preview, intent, true)
+    if (attack?.outcome) {
+      const impact = attack.outcome.impact ?? attack.to!
+      const victim = units[impact.row]?.[impact.column]
+      attack.targetPosition = victim ? origins.get(victim) ?? impact : impact
+      attack.unitPositions = attack.outcome.effects.map((effect) => {
+        const position = effect.cause === 'water' ? attack.outcome!.push!.from : effect.position
+        return effect.target === 'unit' ? origins.get(units[position.row][position.column]!) ?? null : null
+      })
+    }
     if (attack) attacks.push(attack)
-    updateResult(preview)
-    if (preview.winner !== null) break
   }
   return attacks
 }
@@ -637,10 +686,9 @@ function beforeEnemyAttack(game: Game, from: Position): { game: Game, from: Posi
   const attackers = earlier.map(({ row, column }) => projected.map[row][column].unit!)
   for (const attacker of attackers) {
     const position = unitPosition(projected, attacker)
-    const target = position && projected.winner === null ? nextTarget(projected, position) : null
+    const target = position ? nextTarget(projected, position) : null
     if (position && target) {
-      resolveStrike(projected, position, target)
-      updateResult(projected)
+      resolvePlanningStrike(projected, position, target)
     }
   }
   return { game: projected, from: unitPosition(projected, subject) }
@@ -673,7 +721,7 @@ function pathToGoal(game: Game, from: Position): Position[] {
 function enemyMovementPath(game: Game, from: Position): Position[] {
   const ranged = !UNIT_STATS[game.map[from.row][from.column].unit!.unitID].pushes
   const staying = beforeEnemyAttack(game, from)
-  if (staying.game.winner !== null) return []
+  if (game.winner !== null) return []
   let best: { path: Position[], score: number[] } | null = null
   for (const { position, path } of [{ position: from, path: [] }, ...movementOptions(game, from)]) {
     const projected = path.length ? beforeEnemyAttack(positionedGame(game, from, position), position) : staying

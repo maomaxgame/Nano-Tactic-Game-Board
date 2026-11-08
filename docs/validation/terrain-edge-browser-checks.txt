@@ -1,0 +1,13 @@
+PASS — 12 terrain edge configurations
+PASS: terrain-edges, 1200px, 50%: 258 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges, 1200px, 100%: 346 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges, 1200px, 200%: 410 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges, 360px, 50%: 82 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges, 360px, 100%: 258 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges, 360px, 200%: 346 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 1200px, 50%: 257 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 1200px, 100%: 345 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 1200px, 200%: 409 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 360px, 50%: 81 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 360px, 100%: 257 opaque base samples contained; relief, interior coverage and occupants preserved
+PASS: terrain-edges-swapped, 360px, 200%: 345 opaque base samples contained; relief, interior coverage and occupants preserved

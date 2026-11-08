@@ -1,0 +1,12 @@
+PASS — 11 isometric browser checks
+PASS: Projected map and upright tile objects coexist with a flat HUD
+PASS: Bridges follow the ground plane while soldiers and buildings stand upright
+PASS: All unit types and both factions stand above their bridge decks
+PASS: All four corner diamonds and interior edges remain reachable and select the correct logical tile
+PASS: All eight variants use the new atlas and animate drawn idle poses
+PASS: All eight variants use opposing faction defaults without an active target
+PASS: Repeated projected zoom preserves cursor anchors at different viewport positions
+PASS: Combat emphasis preserves the painter order of nearer units
+PASS: Building-only or empty impacts do not animate a colocated unit as injured
+PASS: In-flight movement stays attached to its projected route while the viewport changes
+PASS: Every weapon type faces both left and right projected targets during real attacks

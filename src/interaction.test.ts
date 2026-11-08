@@ -39,6 +39,53 @@ type Effect = { kind: 'attack', damage: number, defeated: boolean } | { kind: 'f
 type Result = { selected: Position | null, message: string, effect: Effect | null }
 const choose = (interactionExports as unknown as { chooseCell?: (game: Game, selected: Position | null, to: Position, attackIntent?: boolean, deselectEnemy?: boolean) => Result }).chooseCell
 
+function alliedPushMatch() {
+  const game = match(6)
+  game.map[0][0].unit!.unitID = 3
+  game.map[0][1].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  return game
+}
+
+test('normal allied click while Pusher selected pushes instead of selecting the ally', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle allied pushing')
+  for (const explicit of [false, true]) {
+    const game = alliedPushMatch()
+    const selected = choose(game, null, { row: 0, column: 0 }).selected
+    const ally = game.map[0][1].unit!
+    const result = choose(game, selected, { row: 0, column: 1 }, explicit)
+    assert(result.effect?.kind === 'attack' && result.selected?.column === 0, 'normal click and explicit keyboard attack must push while retaining Pusher selection')
+    assert(game.map[0][1].unit === null && game.map[0][2].unit === ally && ally.health === 12, 'allied click must execute the actual safe push')
+  }
+})
+
+test('deselecting Pusher first permits normal ally selection without spending actions', () => {
+  assert(typeof choose === 'function', 'chooseCell must preserve selection controls')
+  const game = alliedPushMatch()
+  game.map[0][4].unit = { unitID: 1, teamID: 0, health: 10, moved: false, attacked: false }
+  const before = JSON.stringify(game)
+  const deselected = choose(game, { row: 0, column: 0 }, { row: 0, column: 0 })
+  assert(deselected.selected === null && deselected.effect === null, 'choosing selected Pusher must deselect it')
+  const ally = choose(game, deselected.selected, { row: 0, column: 1 })
+  assert(ally.selected?.column === 1 && ally.effect === null, 'ally must be normally selectable after deselection')
+  const distant = choose(game, { row: 0, column: 0 }, { row: 0, column: 4 })
+  assert(distant.selected?.column === 4 && distant.effect === null, 'out-of-range ally selection must remain available')
+  assert(JSON.stringify(game) === before, 'selection and deselection must not spend actions or move units')
+})
+
+test('allied water push exposes SINK before a normal click commits the risk', () => {
+  assert(typeof choose === 'function', 'chooseCell must handle allied water pushes')
+  const game = alliedPushMatch()
+  game.map[0][2].groundTypeID = 1
+  const before = JSON.stringify(game)
+  const outcome = attackForecast(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(outcome !== null, 'allied target must have a readable danger forecast')
+  const marks = interactionExports.attackPreviewMarks(outcome, { row: 0, column: 1 })
+  assert(marks.some(({ position, text }) => position.column === 2 && text === 'SINK'), 'water destination must visibly announce allied drowning')
+  assert(JSON.stringify(game) === before, 'danger preview must not commit the push')
+  const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(result.effect?.kind === 'attack' && result.effect.defeated && game.map[0][1].unit === null && game.map[0][2].unit === null, 'normal click must apply the announced allied drowning')
+})
+
 function match(distance: number): Game {
   const map: Cell[][] = Array.from({ length: 2 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
   map[1][6].buildingID = 2
@@ -623,6 +670,30 @@ test('later enemy damage stays anchored to the current unit after an earlier for
   assert(marks.some(({ position, text }) => position.row === 1 && position.column === 2 && text.includes('−3 HP')), 'later shot must label the ally at its current position before the predicted push')
   assert(!marks.some(({ position }) => position.row === 1 && position.column === 3), 'currently empty future impact must not receive a damage badge')
   assert(JSON.stringify(game) === before, 'tracking the current victim must not move or damage real units')
+})
+
+test('sequential zero-damage pushes keep badges on the current recipient for both factions', () => {
+  for (const teamID of [0, 1] as const) {
+    const map: Cell[][] = Array.from({ length: 6 }, () => Array.from({ length: 7 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+    map[5][6].buildingID = 2
+    map[1][1].unit = { unitID: 3, teamID: 1 }
+    map[2][3].unit = { unitID: 3, teamID: 1 }
+    map[1][2].unit = { unitID: 0, teamID }
+    map[5][5].unit = { unitID: 0, teamID: 0 }
+    const game = createGame(map, () => 0)
+    if (teamID === 1) for (const intent of game.enemyIntents) {
+      intent.offset = intent.attacker === game.map[1][1].unit ? { row: 0, column: 1 }
+        : intent.attacker === game.map[2][3].unit ? { row: -1, column: 0 } : null
+    }
+    const before = JSON.stringify(game)
+    const later = importGamePreviews(game).find(({ from }) => from.row === 2 && from.column === 3)!
+    assert(later.outcome?.effects.length === 0 && later.outcome.push?.to.row === 0, 'fixture must exercise a second safe push with no damage effects')
+    const marks = interactionExports.attackPreviewMarks(later.outcome, later.to!, later.unitPositions, later.targetPosition)
+    assert(marks.some(({ position, kind }) => position.row === 1 && position.column === 2 && kind === 'target'), 'second PUSH badge must identify the recipient still visible at its current origin')
+    assert(!marks.some(({ position, kind }) => position.row === 1 && position.column === 3 && kind === 'target'), 'future empty impact must not receive the second target badge')
+    assert(marks.some(({ position, kind }) => position.row === 0 && position.column === 3 && kind === 'destination'), 'projected landing must retain its actual future coordinate')
+    assert(JSON.stringify(game) === before, 'identity tracking must leave live state unchanged')
+  }
 })
 
 function movePreview(game: Game, selected: Position | null, destination: Position | null) {

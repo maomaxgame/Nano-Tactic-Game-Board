@@ -690,4 +690,80 @@ test('undo ignores removed actors, enforces turn and winner guards, and clears a
   assert(!canUndoMovement(game), 'new turn cannot undo old movement')
 })
 
+test('Pushers on either team can push every allied role without spending the recipients actions', () => {
+  for (const team of [0, 1] as const) for (const unitID of [0, 1, 2, 3] as const) {
+    for (const moved of [false, true]) for (const attacked of [false, true]) {
+      const map = field()
+      map[2][1].unit = { unitID: 3, teamID: team }
+      map[2][2].unit = { unitID, teamID: team }
+      map[4][7].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+      const game = createGame(map, () => 0)
+      game.turn = team
+      const ally = game.map[2][2].unit!
+      ally.moved = moved
+      ally.attacked = attacked
+      const before = JSON.stringify(game)
+      const forecast = attackForecast(game, p(2, 1), p(2, 2))
+      assert(forecast?.damage === 0 && forecast.push?.to.column === 3 && !forecast.push.blocked, 'allied push must have a legal one-cell destination and no direct damage')
+      assert(previewUnit(game, p(2, 1)).targets.some(({ row, column }) => row === 2 && column === 2), 'allied target must appear in the shared target preview')
+      assert(JSON.stringify(game) === before, 'allied forecast must leave the entire game unchanged')
+      const outcome = engine.attackOutcome(game, p(2, 1), p(2, 2))
+      assert(JSON.stringify(outcome) === JSON.stringify(forecast), 'allied forecast and actual outcome must agree exactly')
+      assert(game.map[2][2].unit === null && game.map[2][3].unit === ally, 'push must move the same allied unit')
+      assert(ally.moved === moved && ally.attacked === attacked, 'push must neither spend nor restore the recipients actions')
+      assert(game.map[2][1].unit!.attacked && game.map[2][1].unit!.moved === (team === 0), 'Pusher must pay the original actor action cost for its team')
+      assert(!attack(game, p(2, 1), p(2, 3)), 'spent Pusher must not push twice')
+    }
+  }
+})
+
+test('allied pushes preserve lethal water, safe bridges and actual collision damage on both teams', () => {
+  for (const team of [0, 1] as const) for (const landing of ['water', 'bridge', 'mountain', 'building', 'unit', 'edge', 'fire']) {
+    const map = field()
+    map[2][1].unit = { unitID: 3, teamID: team }
+    map[2][2].unit = { unitID: 0, teamID: team }
+    map[4][7].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+    if (landing === 'water' || landing === 'bridge') map[2][3].groundTypeID = 1
+    if (landing === 'bridge') map[2][3].buildingID = 3
+    if (landing === 'mountain') map[2][3].groundTypeID = 4
+    if (landing === 'building') map[2][3].buildingID = 1
+    if (landing === 'unit') map[2][3].unit = { unitID: 0, teamID: team }
+    if (landing === 'edge') map[2].length = 3
+    const game = createGame(map, () => 0)
+    game.turn = team
+    const ally = game.map[2][2].unit!
+    if (landing === 'fire') game.map[2][3].fireUntilRound = 3
+    const before = JSON.stringify(game)
+    const forecast = attackForecast(game, p(2, 1), p(2, 2))
+    assert(forecast !== null, 'allied pushes must use the same terrain forecasts as offensive pushes')
+    assert(JSON.stringify(game) === before, 'dangerous allied forecast must remain pure')
+    assert(attack(game, p(2, 1), p(2, 2)), 'player/engine may choose a legal risky allied push')
+    if (landing === 'water') {
+      assert(forecast.defeated && forecast.effects[0]?.cause === 'water' && ally.health === 0 && game.map[2][3].unit === null, 'unbridged water must drown the ally exactly as announced')
+    } else if (landing === 'bridge') {
+      assert(!forecast.defeated && ally.health === 12 && game.map[2][3].unit === ally, 'bridge must preserve the pushed ally without water damage')
+    } else if (landing === 'fire') {
+      assert(forecast.effects[0]?.cause === 'fire' && ally.health === 11 && ally.burnUntilRound === 2, 'burning landing must preserve existing contact damage and future tick')
+    } else {
+      assert(forecast.push?.blocked === true && ally.health === 11 && game.map[2][2].unit === ally, 'blocked push must deal one collision damage without displacement')
+      if (landing === 'unit') assert(game.map[2][3].unit?.health === 11, 'blocking unit must also take one collision damage')
+      if (landing === 'building') assert(game.map[2][3].buildingHealth === 3, 'blocking building must also take one collision damage')
+    }
+  }
+})
+
+test('other roles still reject deliberate allied targets and Pusher cannot target itself', () => {
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const map = field()
+    map[2][1].unit = { unitID, teamID: 0 }
+    map[2][2].unit = { unitID: 0, teamID: 0 }
+    map[4][7].unit = { unitID: 0, teamID: 1 }
+    const game = createGame(map, () => 0)
+    const before = JSON.stringify(game)
+    assert(attackForecast(game, p(2, 1), p(2, 1)) === null, 'self targeting must stay illegal')
+    if (unitID !== 3) assert(attackForecast(game, p(2, 1), p(2, 2)) === null && !attack(game, p(2, 1), p(2, 2)), 'only Pusher gains direct allied targeting')
+    assert(JSON.stringify(game) === before, 'rejected targets must leave all flags and state untouched')
+  }
+})
+
 if (failures) throw new Error(`${failures} game checks failed`)

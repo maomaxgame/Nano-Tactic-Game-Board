@@ -1,0 +1,9 @@
+PASS — 8 tactical support browser checks
+PASS: Sequential zero-damage allied pushes keep target badges on the visible recipient and future landing separate
+PASS: allied-safe: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback
+PASS: allied-water: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback
+PASS: allied-bridge: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback
+PASS: allied-collision: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback
+PASS: Keyboard focus and A preserve accessible allied pushing
+PASS: Enemy protective intention executes safely; rescued Rifle attacks from its updated position
+PASS: Three enemies move and publish useful intentions despite the first predicted building victory

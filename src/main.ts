@@ -312,7 +312,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
-  const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}" aria-hidden="true"></span>` : ''
+  const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
   return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
 }
@@ -449,7 +449,7 @@ function renderAttackPreview() {
   layer.replaceChildren()
   const marks = [
     ...enemyPlans.flatMap((plan) => plan.status === 'attack' && plan.outcome && plan.to
-      ? attackPreviewMarks(plan.outcome, plan.to, plan.unitPositions).map((mark) => ({ ...mark, source: `#${plan.order}` })) : []),
+      ? attackPreviewMarks(plan.outcome, plan.to, plan.unitPositions, plan.targetPosition).map((mark) => ({ ...mark, source: `#${plan.order}` })) : []),
     ...(preview?.marks ?? []).map((mark) => ({ ...mark, source: 'VOUS' })),
   ]
   const cellMarks = new Map<string, typeof marks>()

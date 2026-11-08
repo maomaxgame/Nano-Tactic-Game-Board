@@ -1,0 +1,9 @@
+PASS — 8 enemy hover checks
+PASS: Unselected hover uses outgoing sequential forecasts, waiting explanations and immutable state
+PASS: Keyboard focus, reading shortcut, Escape and pointer exit preserve preview lifecycle
+PASS: Friendly preview, board marks and keyboard reading remain usable beside enemy information
+PASS: State changes, pan suppression, restart, terminal state and actual enemy resolution agree with forecast
+PASS: Compact mouse and keyboard badges preserve accessible details without bottom-left or native tooltips
+PASS: Badge placement survives all four corners, zoom, scrolling and resize without covering the source
+PASS: Sequential enemy damage follows the current victim before earlier planned pushes
+PASS: Narrow viewport keeps previews readable; no browser errors or unhandled rejections

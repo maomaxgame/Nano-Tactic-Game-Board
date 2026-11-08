@@ -1,0 +1,5 @@
+PASS — 4 enemy tactics browser checks
+PASS: Full real-engine tactics regression suite runs in Chrome
+PASS: All four renamed roles appear in accessible cell descriptions
+PASS: Pusher collision and Grenade group damage appear in real announced forecasts
+PASS: Real playback applies collision, then ranged units retreat and publish useful next attacks without browser errors

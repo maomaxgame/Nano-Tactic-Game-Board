@@ -136,11 +136,11 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
   }
 }
 
-export function attackPreviewMarks(forecast: AttackForecast, target: Position, unitPositions?: (Position | null)[]) {
+export function attackPreviewMarks(forecast: AttackForecast, target: Position, unitPositions?: (Position | null)[], targetPosition?: Position) {
   const impact = forecast.impact ?? target
   const push = forecast.push
   const marks: { position: Position, kind: 'target' | 'destination' | 'blocked' | 'death' | 'collateral', text: string }[] = [{
-    position: unitPositions?.[forecast.effects.findIndex(({ target }) => target === 'unit')] ?? impact,
+    position: targetPosition ?? unitPositions?.[forecast.effects.findIndex(({ target }) => target === 'unit')] ?? impact,
     kind: push?.blocked ? 'blocked' : forecast.defeated && !push ? 'death' : 'target',
     text: push?.blocked ? `BLOCK\n−${forecast.damage} HP${forecast.defeated ? ' · KO' : ''}`
       : forecast.defeated && !push ? `KO\n−${forecast.damage} HP`
@@ -204,8 +204,8 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
     const reason = !friendly || !selected ? 'Select a friendly unit to attack.'
       : friendly.attacked ? 'This unit has already attacked this turn.'
         : !cell?.unit ? 'There is no enemy on this cell.'
-          : cell.unit.teamID === 0 ? 'Cannot attack a friendly unit.'
-            : !forecast ? 'Enemy is out of attack range.' : ''
+          : cell.unit.teamID === 0 && friendly.unitID !== 3 ? 'Cannot attack a friendly unit.'
+            : !forecast ? 'Target is out of attack range.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 
     const outcome = attackOutcome(game, selected!, position)!

@@ -1,0 +1,9 @@
+PASS — 8 combat preview checks
+PASS: Default match includes a distinct friendly Pusher without removing original pieces
+PASS: Both ranged types preview and apply damage without displacement or water effects
+PASS: Melee damage, arrow and destination agree with the confirmed action
+PASS: Pusher keyboard reading, zero direct damage, action allowance and animation all match
+PASS: Blocked push marks collision instead of a false destination and predicts both health losses
+PASS: Indirect water death and direct lethal hit previews match actual destruction
+PASS: Selection, deselection, enemy turn, restart and narrow viewport keep preview lifecycle correct
+PASS: No JavaScript errors or unhandled rejections
