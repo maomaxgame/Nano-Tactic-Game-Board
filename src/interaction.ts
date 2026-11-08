@@ -204,9 +204,10 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   if (attackIntent || automaticAttack) {
     const reason = !friendly || !selected ? 'Select a friendly unit to attack.'
       : friendly.attacked ? 'This unit has already attacked this turn.'
-        : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'There is no enemy on this cell.'
-          : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 ? 'Cannot attack a friendly unit.'
-            : !forecast ? 'Target is out of attack range.' : ''
+        : !friendly.moved ? 'Validez le déplacement avant de viser. Cliquez sur votre case pour rester sur place.'
+          : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'There is no enemy on this cell.'
+            : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 ? 'Cannot attack a friendly unit.'
+              : !forecast ? 'Target is out of attack range.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 
     const outcome = attackOutcome(game, selected!, position)!
@@ -216,7 +217,11 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
   if (cell?.unit?.teamID === 0) {
     const same = selected?.row === position.row && selected.column === position.column
-    return result(same ? null : position, same ? 'Unit deselected.' : 'Dashed: move · blue: attack range · cross: target. Shift-click or press A to attempt an attack.')
+    if (same && !cell.unit.moved) {
+      const staying = moveOutcome(game, position, position)
+      if (staying) return result(position, 'Déplacement validé sur place. Choisissez votre action.', staying)
+    }
+    return result(same ? null : position, same ? 'Unit deselected.' : 'Vert : déplacement. Validez une destination ou votre case, puis choisissez votre action en bleu.')
   }
   if (cell?.unit?.teamID === 1) return result(position, 'Enemy inspection: dashed moves · red possible range. Numbered intentions show the exact locked attacks.')
   if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unit deselected.')

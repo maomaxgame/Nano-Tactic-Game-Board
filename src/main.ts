@@ -154,6 +154,7 @@ let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
 let aiming = false
+let explicitAiming = false
 let highlightedEnemyOrder: number | null = null
 let hoveredCell: Position | null = null
 let previewedTarget: Position | null = null
@@ -264,20 +265,23 @@ function renderFriendlyUnits(map: GameCell[][]) {
   unitRoster.innerHTML = units.map(({ unit, position }) => {
     const stats = UNIT_STATS[unit.unitID]
     const selectable = canSelect && (!game.pendingDeployment.length || unit === current)
-    return `<li><button class="roster-unit" type="button" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}><span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><span><strong>${stats.name}</strong><span class="unit-hp">${unit.health}/${stats.health} PV</span>${status(unit)}</span></button></li>`
+    const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
+    return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}><span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><span><strong>${stats.name}</strong><span class="unit-hp">${unit.health}/${stats.health} PV</span>${status(unit)}</span></button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
   document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'
   selectedPanel.hidden = !friendly || game.winner !== null
-  if (!friendly) aiming = false
+  if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
     ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-hp">${friendly.health}/${UNIT_STATS[friendly.unitID].health} PV · ${UNIT_STATS[friendly.unitID].movement} cases</span>${status(friendly)}` : ''
   aimButton.hidden = game.phase === 'deployment'
-  aimButton.disabled = !friendly || !canSelect || friendly.attacked
+  aimButton.disabled = !friendly || !canSelect || !friendly.moved || friendly.attacked
   aimButton.setAttribute('aria-pressed', String(aiming))
   aimButton.textContent = aiming ? 'Annuler la visée' : 'Viser'
   document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Case alliée : échanger. Restez dans la zone à gauche.'
-    : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
+    : friendly?.attacked ? 'Deux phases terminées pour cette unité.'
+      : friendly && !friendly.moved ? 'Déplacement : choisissez une destination ou cliquez sur votre case pour rester.'
+        : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
 }
 
 unitRoster.addEventListener('click', (event) => {
@@ -294,6 +298,9 @@ unitRoster.addEventListener('click', (event) => {
   visual = null
   touchDestination = null
   selected = selected && positionKey(selected) === positionKey(position) ? null : position
+  const unit = selected && game.map[selected.row][selected.column].unit
+  aiming = game.phase === 'battle' && Boolean(unit?.moved && !unit.attacked)
+  explicitAiming = false
   activeCell = position
   feedback = selected ? 'Unité sélectionnée.' : 'Unité désélectionnée.'
   renderMap(position)
@@ -301,6 +308,7 @@ unitRoster.addEventListener('click', (event) => {
 aimButton.addEventListener('click', () => {
   if (aimButton.disabled) return
   aiming = !aiming
+  explicitAiming = aiming
   touchDestination = null
   renderMap()
 })
@@ -535,7 +543,8 @@ function renderAttackPreview() {
   const enemyPlans = renderWarningConnections(suppressed ? null : previewedTarget)
   const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
   const targetCell = previewedTarget && game.map[previewedTarget.row]?.[previewedTarget.column]
-  const preview = suppressed || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
+  const canAim = selected && game.map[selected.row]?.[selected.column]?.unit?.moved
+  const preview = suppressed || !canAim || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
     ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length) : [], 'player')
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
@@ -606,7 +615,7 @@ function renderWarningConnections(hovered: Position | null): EnemyAttackPreview[
   const sourceOrder = hovered && enemyTurnOrder(game).find(({ position }) => positionKey(position) === positionKey(hovered))?.order
   const matching = hovered ? connectionPlans.filter((plan) => plan.order === sourceOrder
     || [plan.from, plan.to].some((position) => position && positionKey(position) === positionKey(hovered))) : []
-  const warnings = intentConnections(matching, undefined, game.map.length)
+  const warnings = intentConnections(connectionPlans, undefined, game.map.length)
   renderTargetConnections(warningLayer, warnings, 'warning')
   return matching
 }
@@ -667,8 +676,12 @@ function renderMap(focus?: Position) {
   const preview = selected && !playback.busy && game.turn === 0 && game.winner === null ? previewUnit(game, selected) : { moves: [], range: [], targets: [] }
   const deployment = new Set(deploymentCells(game).map(positionKey))
   const moves = new Set((game.phase === 'deployment' && selectedUnit?.teamID === 0 ? deploymentCells(game) : aiming ? [] : preview.moves).map(positionKey))
-  const range = new Set(preview.range.map(positionKey))
-  const targets = new Set(preview.targets.filter(({ row, column }) => displayedMap[row][column].unit !== null).map(positionKey))
+  const showAttack = inspectingEnemy || selectedUnit?.moved
+  const range = new Set((showAttack ? preview.range : []).map(positionKey))
+  const targets = new Set((showAttack ? preview.targets : []).filter(({ row, column }) => {
+    const target = displayedMap[row][column].unit
+    return target !== null && (inspectingEnemy || selectedUnit?.unitID !== 2 || target.teamID === 1)
+  }).map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
   const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment)))
 
@@ -1190,11 +1203,21 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
     return
   }
   const before = actionSnapshot()
-  const result = chooseCell(game, selected, position, attackIntent || aiming, deselectEnemy)
+  const targetUnit = game.map[position.row]?.[position.column]?.unit
+  const result = chooseCell(game, selected, position, attackIntent || aiming && (explicitAiming || targetUnit?.teamID !== 0), deselectEnemy)
+  const selectionChanged = selected?.row !== result.selected?.row || selected?.column !== result.selected?.column
   selected = result.selected
   feedback = result.message
+  if (selectionChanged || result.effect?.kind === 'move') {
+    const unit = selected && game.map[selected.row]?.[selected.column]?.unit
+    aiming = unit?.teamID === 0 && unit.moved && !unit.attacked
+    explicitAiming = false
+  }
   if (result.effect?.kind === 'attack' || !selected) aiming = false
-  if (result.effect) void presentAction(result.effect, before, position)
+  if (result.effect?.kind === 'move' && !result.effect.path.length) {
+    sounds.play('confirm')
+    renderMap(position)
+  } else if (result.effect) void presentAction(result.effect, before, position)
   else renderMap(position)
 }
 

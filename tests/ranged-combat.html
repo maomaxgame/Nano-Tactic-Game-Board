@@ -45,12 +45,13 @@ try {
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
   const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
   if (new URLSearchParams(location.search).has('reduced')) check(win.matchMedia('(prefers-reduced-motion: reduce)').matches, 'reduced-motion emulation must be enabled')
-  check(!get('.warning-connection') && !get('.warning-source'), 'idle arrows and dotted halos must be absent')
+  const warningCount = all('.warning-connection').length
+  check(warningCount >= 3 && !get('.warning-source'), 'known trajectories must stay visible without decorative halos')
   const markerCount = all('.readiness-marker').length
   check(markerCount > 0, 'ready enemies need discreet markers without hover')
   const before = JSON.stringify(win.fixtureGame), silent = win.fixtureSounds.length
   hover(1, 7)
-  check(all('.warning-connection').length === 1 && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover must show only its curved arrow')
+  check(all('.warning-connection').length === warningCount && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover retains all paths and its curved arrow')
   check(all('[data-blast]').length === 5, `enemy grenade hover must show its five-cell cross: ${JSON.stringify(all('[data-blast]').map((tile) => ({ kind: tile.dataset.blast, row: tile.querySelector('[data-row]')?.dataset.row, column: tile.querySelector('[data-column]')?.dataset.column })))}`)
   check(cell(0, 9).querySelector('.preview-badge')?.textContent.includes('ALLY −1'), 'enemy blast must label allied splash damage')
   check(cell(1, 10).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'enemy blast must label its own friendly fire')
@@ -66,22 +67,22 @@ try {
   check(get('.warning-connection') === group && get('.warning-line') === line, 'hovering child artwork must retain arrow identity')
   cell(5, 1).focus()
   check(get('.warning-connection') === group && get('.warning-line') === line, 'keyboard focus changes must preserve a still-hovered arrow without restarting it')
-  cell(5, 1).click()
+  get('#unit-roster [data-unit-id="2"]').click()
   check(get('.warning-connection') === group && get('.warning-line') === line, 'selection rerender must preserve the same still-hovered arrow')
-  cell(5, 1).click()
+  get('#unit-roster [data-unit-id="2"]').click()
   if (animation) check(line.getAnimations()[0] === animation && animation.playState === 'finished', 'visible arrow animation must not restart')
   cell(1, 7).dispatchEvent(new win.PointerEvent('pointerout', { bubbles: true, relatedTarget: cell(1, 9) }))
   check(get('.warning-connection[data-order="1"]') === group, 'moving directly from enemy to its target must preserve the already visible arrow')
   hover(1, 7)
   hover(0, 0)
-  check(!get('.warning-connection') && !get('[data-blast]') && all('.readiness-marker').length === markerCount, 'leaving intent hides arrows and area, not readiness')
+  check(all('.warning-connection').length === warningCount && !get('[data-blast]') && all('.readiness-marker').length === markerCount, 'leaving intent clears contextual area and retains trajectories and readiness')
   hover(1, 9)
-  check(all('.warning-connection').length === 3 && all('.warning-line').some((path) => path.getAttribute('d').includes(' L ')), 'shared target must reveal every direct, melee and lobbed attacker')
+  check(all('.warning-connection').length === warningCount && all('.warning-line').some((path) => path.getAttribute('d').includes(' L ')), 'shared target must reveal every direct, melee and lobbed attacker')
   check(JSON.stringify(win.fixtureGame) === before && win.fixtureSounds.length === silent, 'hover must not mutate game or play sounds')
   report('Enemy hover, shared targets, discreet readiness, one-shot reveal, and silent previews')
 
   hover(0, 0)
-  cell(5, 1).click()
+  win.fixtureValidateMovement(5, 1)
   const selectedState = JSON.stringify(win.fixtureGame), selectedSounds = win.fixtureSounds.length
   hover(5, 4)
   check(all('[data-blast="player"]').length === 5, 'selected launcher must reveal full player explosion cross')
@@ -112,12 +113,12 @@ try {
   check(cell(4, 5).parentElement.dataset.blast === 'player' && !cell(5, 3).parentElement.dataset.blast, 'cross must follow hovered enemy')
   hover(0, 0)
   check(!get('[data-blast="player"]') && !get('.player-connection'), 'out-of-range hover must clear player zone and trajectory')
-  cell(5, 1).click()
+  get('#unit-roster [data-unit-id="2"]').click()
   hover(5, 4)
   check(!get('[data-blast="player"]') && !get('.player-connection'), 'deselected launcher must not show player zone or trajectory')
   report('Player grenade target preview, exact cross, friendly/building risk, and cleanup')
 
-  cell(2, 1).click()
+  win.fixtureValidateMovement(2, 1)
   hover(2, 4)
   check(!get('[data-blast="player"]') && cell(2, 2).querySelector('.preview-badge'), 'direct-fire preview must identify first allied blocker without a blast')
   const directPath = get('.player-line')
@@ -150,7 +151,7 @@ try {
   await until(ready, 'reset for grenade shot')
   doc.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }))
   const grenadeSounds = win.fixtureSounds.length
-  cell(5, 1).click()
+  win.fixtureValidateMovement(5, 1)
   cell(5, 4).click()
   await until(() => get('#map-table').dataset.stage === 'travel', 'grenade flight')
   check(get('.grenade-projectile'), 'grenade must be visible during flight')
@@ -183,7 +184,7 @@ try {
   get('#restart-match').click()
   await until(ready, 'reset for building destruction')
   win.fixtureGame.map[4][4].buildingHealth = 1
-  cell(5, 1).click()
+  win.fixtureValidateMovement(5, 1)
   cell(5, 4).click()
   await until(() => get('#map-table').dataset.stage === 'death', 'building destruction')
   const stacked = cell(4, 4).parentElement
@@ -212,7 +213,7 @@ try {
     check(['grenade-launch', 'grenade-impact'].every((name) => win.fixtureMediaPlays.some(({ source, volume }) => source.includes(name) && volume > 0 && volume <= .5)), 'both grenade sounds must actually play through native browser media at bounded volume')
     report('Both original grenade MP3 effects play through native browser media at bounded volume')
   }
-  cell(5, 1).click()
+  win.fixtureValidateMovement(5, 1)
   hover(5, 4)
   frame.style.width = '320px'; frame.style.height = '600px'
   await paint()

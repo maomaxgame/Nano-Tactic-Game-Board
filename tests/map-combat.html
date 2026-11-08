@@ -66,7 +66,7 @@ try {
 
   check(doc.querySelectorAll('.tile-health').length === 10, 'all seven units and three buildings need health bars')
   check(!board.querySelector('.intent-token, .intent-origin, .path-order, svg text'), 'map identification badges must be absent')
-  check(doc.querySelectorAll('.warning-connection').length === 0 && doc.querySelectorAll('.readiness-marker').length === 3, 'locked attacks need discreet readiness markers, with arrows hidden until hover')
+  check(doc.querySelectorAll('.warning-connection').length === 3 && doc.querySelectorAll('.readiness-marker').length === 3, 'locked attacks need readiness markers and persistent trajectories')
   check(doc.querySelectorAll('.intent-target').length === 0 && doc.querySelectorAll('.tile--intent').length === 3, 'target cells retain their backgrounds without foreground brackets')
   clickCell(3, 2)
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at the default 100% scale')
@@ -91,6 +91,7 @@ try {
   check(win.getComputedStyle(cell(3, 2).querySelector('.tile-health')).height !== '0px', 'health must remain visible at minimum zoom')
   clickCell(3, 2)
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at 50%')
+  win.fixtureValidateMovement(3, 2)
   cell(3, 3).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(!doc.querySelector('#attack-preview').hidden, 'hover must preview attacks at 50%')
   await restart()
@@ -111,6 +112,7 @@ try {
   }
   clickCell(3, 2)
   check(cell(3, 2).getAttribute('aria-pressed') === 'true', 'selection must work at 200%')
+  win.fixtureValidateMovement(3, 2)
   cell(3, 3).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(!doc.querySelector('#attack-preview').hidden, 'hover must still preview the selected unit attack')
   report('Cell hit testing, selection, hover previews and aligned overlays at 200%')
@@ -133,6 +135,7 @@ try {
 
   await restart()
   clickCell(3, 2)
+  win.fixtureValidateMovement(3, 2)
   clickCell(3, 3)
   check(stage('aim'), 'restart fixture must start during playback')
   await restart()

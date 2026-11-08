@@ -19,6 +19,62 @@ function field(rows = 7, columns = 12): Cell[][] {
   return map
 }
 
+test('every player role rejects direct and input attacks before movement without spending anything', () => {
+  for (const unitID of [0, 1, 2, 3] as const) {
+    const map = field()
+    map[3][0].unit!.unitID = unitID
+    map[3][1].unit = { unitID: 0, teamID: 1 }
+    const game = engine.createGame(map, () => 0)
+    const before = JSON.stringify(game)
+    assert(engine.attackForecast(game, p(3, 0), p(3, 1)) !== null, 'geometry forecast stays available')
+    assert(engine.attackOutcome(game, p(3, 0), p(3, 1)) === null, 'engine must reject premature attack')
+    for (const explicit of [false, true]) {
+      const result = chooseCell(game, p(3, 0), p(3, 1), explicit)
+      assert(result.effect?.kind === 'failure' && result.selected?.column === 0, 'ordinary, Shift and keyboard attack must require movement')
+    }
+    assert(JSON.stringify(game) === before, 'rejected actions preserve health, flags and intents')
+  }
+})
+
+test('clicking the selected cell validates staying and undo restores the movement phase', () => {
+  const game = engine.createGame(field(), () => 0)
+  const unit = game.map[3][0].unit!
+  game.map[3][0].fireUntilRound = 3
+  const health = unit.health
+  const stayed = chooseCell(game, p(3, 0), p(3, 0))
+  assert(stayed.effect?.kind === 'move' && stayed.selected?.column === 0, 'own-cell click validates instead of deselecting')
+  assert(unit.moved && !unit.attacked && unit.health === health, 'staying consumes movement without new fire contact')
+  assert(game.map[3][0].unit === unit && stayed.effect.path.length === 0, 'stationary movement preserves identity and position')
+  assert(engine.canUndoMovement(game), 'stationary movement can be undone before acting')
+  assert(engine.undoLastMovement(game)?.to.column === 0 && !unit.moved, 'undo restores movement phase in place')
+  assert(!engine.canUndoMovement(game), 'stationary history is consumed once')
+})
+
+test('selection and rejected movement cannot unlock a shot, and validated movement survives reselection', () => {
+  const map = field()
+  map[3][0].unit!.unitID = 2
+  map[4][0].unit = { unitID: 0, teamID: 0 }
+  const game = engine.createGame(map, () => 0)
+  const unit = game.map[3][0].unit!
+  chooseCell(game, p(3, 0), p(0, 0))
+  assert(!unit.moved && engine.attackOutcome(game, p(3, 0), p(3, 2)) === null, 'invalid movement cannot unlock firing')
+  assert(chooseCell(game, p(3, 0), p(2, 0)).effect?.kind === 'move', 'normal movement stays available')
+  const other = chooseCell(game, p(2, 0), p(4, 0)).selected
+  const again = chooseCell(game, other, p(2, 0)).selected
+  assert(again?.row === 2 && unit.moved && !unit.attacked, 'switching units preserves completed movement')
+  assert(engine.attack(game, p(2, 0), p(2, 2)), 'movement permits free grenade aim')
+  assert(!engine.canUndoMovement(game) && unit.attacked, 'committed action locks that movement')
+})
+
+test('a surrounded player still has stationary movement available', () => {
+  const map = field()
+  for (const position of [p(2, 0), p(4, 0), p(3, 1)]) map[position.row][position.column].groundTypeID = 4
+  const game = engine.createGame(map, () => 0)
+  assert(engine.reachableCells(game, p(3, 0)).length === 0, 'no other destination is reachable')
+  assert(engine.hasAvailableActions(game), 'staying remains an available movement action')
+  assert(engine.moveUnit(game, p(3, 0), p(3, 0)), 'surrounded unit can validate staying')
+})
+
 // Catches per-camp stat drift and the previous fixed three-cell movement budget.
 test('both camps construct full health and move exactly their own role budget', () => {
   for (const teamID of [0, 1] as const) for (const [unitID, health, movement] of [[0, 5, 5], [1, 7, 3], [2, 6, 2], [3, 10, 4]] as const) {
@@ -40,6 +96,7 @@ test('empty grenade aim damages adjacent units and ignites forest without steali
   map[3][2].groundTypeID = 3
   map[3][3].unit = { unitID: 0, teamID: 1 }
   const game = engine.createGame(map, () => 0)
+  if (game.turn === 0) assert(engine.moveUnit(game, p(3, 0), p(3, 0)), 'validate stationary movement before combat')
   const before = JSON.stringify(game)
   const preview = engine.attackForecast(game, p(3, 0), p(3, 2))
   assert(preview?.effects.some(effect => effect.position.column === 3 && effect.damage === 1), 'empty center has adjacent blast damage')
@@ -62,6 +119,7 @@ test('Rifle follows a cardinal direction to edge and stops at the first unit, bu
     if (blocker === 'forest') map[3][7].groundTypeID = 3
     const game = engine.createGame(map, () => 0)
     assert(engine.attackForecast(game, p(3, 0), p(2, 1)) === null, 'diagonal aim is illegal')
+    if (game.turn === 0) assert(engine.moveUnit(game, p(3, 0), p(3, 0)), 'validate stationary movement before combat')
     const forecast = engine.attackForecast(game, p(3, 0), p(3, 1))
     assert(forecast?.impact?.column === (['forest', 'empty'].includes(blocker) ? 11 : 7), `${blocker}: ray continues past aimed empty cell`)
     assert(JSON.stringify(engine.attackOutcome(game, p(3, 0), p(3, 1))) === JSON.stringify(forecast), 'forecast and shot agree')
@@ -73,6 +131,7 @@ test('Rifle follows a cardinal direction to edge and stops at the first unit, bu
   map[3][7].unit = { unitID: 0, teamID: 1 }
   const lethal = engine.createGame(map, () => 0)
   lethal.map[3][7].unit!.health = 1
+  assert(engine.moveUnit(lethal, p(3, 0), p(3, 0)), 'validate lethal shot movement')
   engine.attack(lethal, p(3, 0), p(3, 11))
   assert(lethal.map[3][7].unit === null && lethal.map[3][11].unit?.health === 5, 'lethal hit never penetrates')
 })
@@ -86,6 +145,7 @@ test('collision protects the pushing camps blocker and damages same-camp victims
     map[3][3].unit = { unitID: 0, teamID: sameCamp ? (teamID === 0 ? 1 : 0) : teamID }
     const game = engine.createGame(map, () => 0)
     game.turn = teamID
+    if (game.turn === 0) assert(engine.moveUnit(game, p(3, 1), p(3, 1)), 'validate stationary movement before combat')
     const before = JSON.stringify(game)
     const forecast = engine.attackForecast(game, p(3, 1), p(3, 2))
     assert(JSON.stringify(game) === before, 'collision forecast is immutable')
@@ -102,6 +162,7 @@ test('ranged explicit ally and building aim stays separate from ordinary ally se
     if (targetKind === 'ally') map[3][2].unit = { unitID: 0, teamID: 0 }
     else map[3][2].buildingID = 1
     const game = engine.createGame(map, () => 0)
+    if (game.turn === 0) assert(engine.moveUnit(game, p(3, 0), p(3, 0)), 'validate stationary movement before combat')
     const before = JSON.stringify(game)
     if (targetKind === 'ally') {
       const selection = chooseCell(game, p(3, 0), p(3, 2))

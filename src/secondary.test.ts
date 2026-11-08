@@ -49,6 +49,7 @@ for (const [index, kind] of kinds.entries()) {
     assert(damaged.secondaryObjective.failed === (kind === 'perfect-buildings' || kind === 'masterpiece' || destroyed && kind === 'no-building-loss'), `${kind}: distinguish building injury from destruction and ignore unit-only conditions`)
   }
   const before = JSON.stringify(game.secondaryObjective)
+  assert(moveUnit(game, { row: 2, column: 2 }, { row: 2, column: 2 }), 'validate objective attack movement')
   attackOutcome(game, { row: 2, column: 2 }, { row: 2, column: 3 })
   assert(JSON.stringify(game.secondaryObjective) === before, 'hurting enemies cannot fail a player bonus')
 }
@@ -59,12 +60,14 @@ preview.map[2][2].unit!.unitID = 2
 preview.map[2][3].unit!.health = 2
 attackForecast(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
 assert(!preview.secondaryObjective.failed, 'preview must never fail live bonus')
+assert(moveUnit(preview, { row: 2, column: 2 }, { row: 2, column: 2 }), 'validate collateral attack movement')
 attackOutcome(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
 assert(preview.secondaryObjective.failed && preview.winner === 0, 'collateral friendly damage fails bonus while allowing primary victory')
 const info = feedback as unknown as { secondaryObjectiveInfo?: (game: Game) => { text: string, state: string } }
 assert(typeof info.secondaryObjectiveInfo === 'function' && info.secondaryObjectiveInfo(preview).state === 'failed', 'result must distinguish primary victory from failed bonus')
 const victory = match(0)
 victory.map[2][3].unit!.health = 4
+assert(moveUnit(victory, { row: 2, column: 2 }, { row: 2, column: 2 }), 'validate winning attack movement')
 attackOutcome(victory, { row: 2, column: 2 }, { row: 2, column: 3 })
 assert(info.secondaryObjectiveInfo(victory).state === 'complete', 'undamaged victory earns secondary objective')
 const ongoing = match(2)

@@ -445,6 +445,7 @@ test('later enemies keep announced attacks after the predicted winning actor is 
   map[2][1].groundTypeID = 1
   const game = createGame(map, () => 0)
   assert(game.enemyIntents.every(({ offset }) => offset !== null), 'a potentially winning ally must not cancel later attack plans')
+  assert(moveUnit(game, { row: 0, column: 1 }, { row: 0, column: 1 }), 'validate player movement before drowning')
   assert(attack(game, { row: 0, column: 1 }, { row: 1, column: 1 }), 'player must legally drown the predicted winning actor')
   assert(game.winner === null && game.map[1][1].unit === null, 'other enemies and the final building must keep the match ongoing')
   endTurn(game)

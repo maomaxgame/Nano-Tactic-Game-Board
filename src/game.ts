@@ -277,8 +277,10 @@ export function movementPath(game: Game, from: Position, to: Position): Position
 
 export function moveOutcome(game: Game, from: Position, to: Position): Extract<EnemyAction, { kind: 'move' }> | null {
   let path = movementPath(game, from, to)
-  if (!path.length) return null
-  const unit = game.map[from.row][from.column].unit!
+  const unit = game.map[from.row]?.[from.column]?.unit
+  const staying = from.row === to.row && from.column === to.column && game.phase === 'battle'
+    && game.turn === 0 && unit?.teamID === 0 && !unit.moved && game.winner === null
+  if (!unit || !path.length && !staying) return null
   const effects: StrikeEffect[] = []
   for (const [index, position] of path.entries()) {
     if (game.map[position.row][position.column].fireUntilRound !== undefined) burnUnit(game, unit, position, effects)
@@ -306,7 +308,7 @@ function undoableMovementIndex(game: Game): number {
     const { unit, origin } = game.movementHistory[index]
     const cell = game.map[origin.row]?.[origin.column]
     if (unit.health > 0 && !unit.attacked && unitPosition(game, unit) !== null
-      && cell?.unit === null && canTraverse(game, origin, 0)) return index
+      && (cell?.unit === null || cell?.unit === unit) && canTraverse(game, origin, 0)) return index
   }
   return -1
 }
@@ -450,8 +452,9 @@ export function attackForecast(game: Game, from: Position, to: Position): Attack
 }
 
 export function attackOutcome(game: Game, from: Position, to: Position): AttackForecast | null {
-  if (!attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return null
-  const attacker = game.map[from.row][from.column].unit!
+  const attacker = game.map[from.row]?.[from.column]?.unit
+  if (!attacker || attacker.teamID === 0 && !attacker.moved
+    || !attackableCells(game, from).some((cell) => cell.row === to.row && cell.column === to.column)) return null
   const outcome = resolveStrike(game, from, to)
   attacker.attacked = true
   if (attacker.teamID === 0) {
@@ -486,7 +489,7 @@ export function unitStatus(unit: GameUnit): string {
 export function hasAvailableActions(game: Game): boolean {
   if (game.phase !== 'battle' || game.turn !== 0 || game.winner !== null) return false
   return game.map.some((cells, row) => cells.some((cell, column) => cell.unit?.teamID === 0
-    && (reachableCells(game, { row, column }).length > 0 || attackableCells(game, { row, column }).length > 0)))
+    && (!cell.unit.moved || attackableCells(game, { row, column }).length > 0)))
 }
 
 function refreshTeam(game: Game, team: TeamID) {

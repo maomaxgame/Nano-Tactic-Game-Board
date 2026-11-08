@@ -47,6 +47,7 @@ test('grenades ignite only forests in their exact cross after blast damage, and 
   for (const [r, c] of [[2, 4], [1, 4], [2, 5], [1, 5]]) map[r][c].groundTypeID = 3
   map[3][4].groundTypeID = 1
   const game = createGame(map, () => 0)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement before fire combat')
   const before = JSON.stringify(game)
   const predicted = attackForecast(game, p(2, 1), p(2, 4))!
   assert(JSON.stringify(game) === before, 'forecast must not ignite terrain or burn live units')
@@ -62,6 +63,7 @@ test('grenades ignite only forests in their exact cross after blast damage, and 
 test('fire survives N+1, becomes grass at N+2, and burn ends after two HP ticks', () => {
   const map = field(); map[2][4].groundTypeID = 3
   const game = createGame(map, () => 0)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement before fire combat')
   attackOutcome(game, p(2, 1), p(2, 4))
   const actions = round(game)
   assert(game.playerTurn === 2 && cell(game, 2, 4).groundTypeID === 3 && cell(game, 2, 4).fireUntilRound === 3, 'forest must remain burning for full N+1')
@@ -112,6 +114,7 @@ test('lethal path contact stops movement on the fire cell and preserves death fe
 test('pushing into fire uses shared damage and active burns never stack or refresh', () => {
   const map = field(); map[2][1].unit!.unitID = 0; map[2][4].unit = null; map[2][2].unit = { unitID: 3, teamID: 1 }
   const game = createGame(map, () => 0)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement before fire combat')
   cell(game, 2, 3).groundTypeID = 3; cell(game, 2, 3).fireUntilRound = 3
   const result = attackOutcome(game, p(2, 1), p(2, 2))!
   assert(result.effects.map(e => String(e.cause)).join(',') === 'hit,fire' && unit(game, 2, 3).health === 7, 'push landing must deal 1 fire HP after direct damage')
@@ -135,7 +138,9 @@ test('reinforcements contacting a burning cell receive the same immediate burn',
 test('repeated grenades do not extend terrain fire, and reset clears all temporary state', () => {
   const map = field(); map[2][4].groundTypeID = 3
   const game = createGame(map, () => 0)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement before fire combat')
   attackOutcome(game, p(2, 1), p(2, 4)); round(game)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement in next round')
   attackOutcome(game, p(2, 1), p(2, 4))
   assert(cell(game, 2, 4).fireUntilRound === 3, 'second grenade cannot delay grass conversion')
   const fresh = createGame(map, () => 0)
@@ -156,6 +161,7 @@ test('corner blasts ignite only three clipped forest cells, never a diagonal nei
   map[0][0].unit = { unitID: 1, teamID: 1 }
   for (const [r, c] of [[0, 0], [0, 1], [1, 0], [1, 1]]) map[r][c].groundTypeID = 3
   const game = createGame(map, () => 0)
+  assert(moveUnit(game, p(2, 1), p(2, 1)), 'validate movement before fire combat')
   const outcome = attackOutcome(game, p(2, 1), p(0, 0))!
   assert(outcome.blast?.length === 3 && game.map.flat().filter(c => c.fireUntilRound !== undefined).length === 3, 'corner ignition must follow the three-cell clipped blast')
   assert(!cell(game, 1, 1).fireUntilRound, 'diagonal forest must never ignite')

@@ -195,7 +195,7 @@ try {
   centered.map[4][5].buildingHealth = 4
   frame.style.width = '320px'; frame.style.height = '200px'
   await paint()
-  cell(4, 2).click(); cell(4, 5).focus()
+  win.fixtureValidateMovement(4, 2); cell(4, 5).focus()
   cell(4, 5).scrollIntoView({ block: 'center', inline: 'center' })
   await paint()
   check(!get('#attack-preview').hidden && !preview().hidden && !get('#building-preview').hidden, 'short viewport must retain friendly, enemy and building rows')

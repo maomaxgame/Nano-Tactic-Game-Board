@@ -65,8 +65,9 @@ run.addEventListener('click', async () => {
     let c = controls()
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
     await until(() => c.win.fixtureAudioElements.length === 14 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'fourteen native MP3 files decoded, including Cutter and outcomes')
+    c.win.fixtureValidateMovement(5, 2)
     const quiet = c.win.fixtureSounds.length
-    c.cell(5, 2).click()
+    c.get('#unit-roster [data-unit-id="1"]').click(); c.get('#unit-roster [data-unit-id="1"]').click()
     c.get('#map-table').dispatchEvent(new c.win.PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))
     c.cell(5, 4).focus()
     check(!c.get('#attack-preview').hidden && c.win.fixtureSounds.length === quiet, `selection and keyboard previews must stay silent; hidden=${c.get('#attack-preview').hidden}, sounds=${JSON.stringify(c.win.fixtureSounds)}, previous=${quiet}, focus=${c.doc.activeElement?.getAttribute('aria-label')}`)
@@ -83,7 +84,7 @@ run.addEventListener('click', async () => {
 
     c.reset()
     await until(c.ready, 'restart introduction before melee')
-    c.cell(3, 2).click(); c.cell(3, 3).click()
+    c.win.fixtureValidateMovement(3, 2); c.cell(3, 3).click()
     await until(() => c.stage() === 'travel', 'Cutter blade swing')
     check(c.count('slash') === 1 && c.count('slash-impact') === 0 && !c.get('.combat-impact'), 'Cutter slash belongs to travel, before target impact')
     await until(() => c.stage() === 'hit', 'melee contact')
@@ -112,7 +113,7 @@ run.addEventListener('click', async () => {
     check(c.win.fixtureAudioElements.every((clip) => clip.canPlayType('audio/mpeg') !== '' && !clip.error), 'every cue must decode as supported MP3 media')
     report('All eight original direct-action MP3s plus both Cutter cues decode and play through native browser media with bounded volume')
 
-    c.reset(); await until(c.ready, 'restart introduction before cancellation check'); c.cell(3, 2).click(); c.cell(3, 3).click()
+    c.reset(); await until(c.ready, 'restart introduction before cancellation check'); c.win.fixtureValidateMovement(3, 2); c.cell(3, 3).click()
     check(c.stage() === 'aim', 'cancellation fixture must be active')
     c.reset()
     const cancelled = c.win.fixtureSounds.length
@@ -210,7 +211,7 @@ run.addEventListener('click', async () => {
 
     c = await load('authored', 'audio=blocked')
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
-    c.cell(5, 2).click(); c.cell(5, 4).click()
+    c.win.fixtureValidateMovement(5, 2); c.cell(5, 4).click()
     await until(c.ready, 'combat without audio')
     check(c.win.fixtureErrors.length === 0, `unavailable audio must not cause errors: ${c.win.fixtureErrors}`)
     report('Unavailable audio leaves combat playable without errors or rejected promises')

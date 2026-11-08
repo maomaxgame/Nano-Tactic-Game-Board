@@ -77,7 +77,7 @@ try {
       check(Math.sign(new win.DOMMatrix(win.getComputedStyle(sprite, '::before').transform).a) === facing, 'every targetless unit must use its faction resting orientation')
     }
     game.enemyIntents = intents
-    doc.querySelector('[data-row="0"][data-column="1"]').click()
+    doc.querySelector('[data-row="0"][data-column="1"]').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   }
   report('All eight variants use opposing faction defaults without an active target')
   const size = () => parseFloat(map.style.getPropertyValue('--tile-size'))
@@ -137,8 +137,10 @@ try {
     game.map[0][0].unit = { ...template, unitID, health: UNIT_STATS[unitID].health, moved: false, attacked: false }
     game.map[row][column].unit = { ...template, teamID: 1, unitID: 0, health: UNIT_STATS[0].health, moved: false, attacked: false }
     const source = doc.querySelector('[data-row="0"][data-column="0"]')
-    if (source.getAttribute('aria-pressed') === 'true') source.click()
-    doc.querySelector('[data-row="0"][data-column="0"]').click()
+    source.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    source.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    source.click()
+    win.fixtureValidateMovement(0, 0)
     const unaffected = doc.querySelector('[data-row="9"][data-column="10"]')
     const waiting = doc.querySelector('[data-row="7"][data-column="6"] .tile-unit')
     doc.querySelector(`[data-row="${row}"][data-column="${column}"]`).click()

@@ -81,10 +81,20 @@ if (query.has('capture')) {
     return play.call(this, steps.map((step) => ({ ...step, duration: step.duration * scale })))
   }
 }
+// Combat scenarios explicitly enter phase 2 through real roster and board input.
+window.fixtureValidateMovement = (row, column) => {
+  const unit = window.fixtureGame.map[row][column].unit
+  if (!unit || unit.teamID !== 0) throw new Error(`No player unit at ${row},${column}`)
+  const roster = document.querySelector(`#unit-roster [data-unit-id="${unit.unitID}"]`)
+  if (roster.getAttribute('aria-pressed') !== 'true') roster.click()
+  if (unit.moved) return
+  document.querySelector(`[data-row="${row}"][data-column="${column}"]`).click()
+  if (!unit.moved) throw new Error(`Movement not validated at ${row},${column}`)
+}
 if (query.get('fixture') === 'ranged') {
   const cell = (row, column) => document.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const preview = query.get('preview')
-  if (preview === 'player' || preview === 'interception') cell(preview === 'player' ? 5 : 2, 1).click()
+  if (preview === 'player' || preview === 'interception') window.fixtureValidateMovement(preview === 'player' ? 5 : 2, 1)
   const target = { player: [5, 4], enemy: [1, 7], interception: [2, 4] }[preview]
   if (target) cell(...target).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
 }

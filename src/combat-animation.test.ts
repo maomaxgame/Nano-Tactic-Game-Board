@@ -28,7 +28,9 @@ function field(team: 0 | 1 = 0): Game {
   map[1][1].unit = { unitID: 0, teamID: team }
   map[1][2].unit = { unitID: 1, teamID: team === 0 ? 1 : 0 }
   map[3][5].buildingID = 1
-  return createGame(map)
+  const game = createGame(map)
+  if (team === 0) assert(moveUnit(game, { row: 1, column: 1 }, { row: 1, column: 1 }), 'animation fixture starts in action phase')
+  return game
 }
 
 function resolved(game: Game, team: 0 | 1): AttackForecast {
@@ -249,11 +251,13 @@ initiativeMap[5][7].buildingID = 2
 for (const [row, column, teamID] of [[2, 1, 1], [3, 2, 1], [2, 2, 0], [4, 2, 0], [1, 2, 0]] as const) initiativeMap[row][column].unit = { unitID: 0, teamID }
 const initiativeGame = createGame(initiativeMap)
 moveUnit(initiativeGame, { row: 2, column: 2 }, { row: 2, column: 4 })
+moveUnit(initiativeGame, { row: 4, column: 2 }, { row: 4, column: 2 })
 attackOutcome(initiativeGame, { row: 4, column: 2 }, { row: 3, column: 2 })
 const realOrder = enemyTurnOrder(initiativeGame)
 const visibleMap = structuredClone(initiativeGame.map)
 const projected = enemyAttackPreviews(initiativeGame).find(({ order }) => order === 2)!
 assert(projected.from.column === 3 && realOrder[1].position.column === 2, 'fixture must distinguish projected enemy push from actual displayed position')
+moveUnit(initiativeGame, { row: 1, column: 2 }, { row: 1, column: 2 })
 attackOutcome(initiativeGame, { row: 1, column: 2 }, { row: 2, column: 2 })
 const displayOrder = (animation as unknown as { displayedEnemyOrder?: (current: typeof realOrder, before: typeof realOrder | null, map: typeof visibleMap | null, stage: animation.StrikeStage | null) => typeof realOrder }).displayedEnemyOrder
 assert(typeof displayOrder === 'function', 'initiative playback must use actual unit snapshots rather than simulated threat positions')

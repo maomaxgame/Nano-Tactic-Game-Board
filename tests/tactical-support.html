@@ -48,11 +48,11 @@ try {
     const ally = c.game.map[3][3].unit, health = ally.health
     c.cell(3, 2).click()
     check(c.cell(3, 2).getAttribute('aria-pressed') === 'true', 'normal click must select the Pusher')
-    c.cell(3, 2).click()
+    c.get('#unit-roster [data-unit-id="3"]').click()
     c.cell(3, 3).click()
     check(c.cell(3, 3).getAttribute('aria-pressed') === 'true' && c.game.map[3][3].unit === ally, 'deselecting Pusher first must permit ordinary ally selection')
     c.cell(3, 3).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    c.cell(3, 2).click()
+    c.win.fixtureValidateMovement(3, 2)
     c.cell(3, 3).focus()
     c.cell(3, 3).dispatchEvent(new c.win.PointerEvent('pointerover', { bubbles: true }))
     check(c.cell(3, 3).parentElement.classList.contains('tile--target'), 'allied target must receive the same target indicator as a legal enemy push')
@@ -81,7 +81,7 @@ try {
   }
   {
     const c = await load('allied-safe')
-    c.cell(3, 2).click()
+    c.win.fixtureValidateMovement(3, 2)
     c.cell(3, 3).focus()
     c.cell(3, 3).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }))
     await until(c.ready, 'keyboard allied push')

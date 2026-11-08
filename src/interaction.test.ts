@@ -51,6 +51,7 @@ const choose = (interactionExports as unknown as { chooseCell?: (game: Game, sel
 function alliedPushMatch() {
   const game = match(6)
   game.map[0][0].unit!.unitID = 3
+  game.map[0][0].unit!.moved = true // Allied-push fixture starts after movement.
   game.map[0][1].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
   return game
 }
@@ -100,7 +101,8 @@ function match(distance: number): Game {
   map[1][6].buildingID = 2
   map[0][0].unit = { unitID: 1, teamID: 0 }
   map[0][distance].unit = { unitID: 0, teamID: 1 }
-  return createGame(map, () => 0)
+  const game = createGame(map, () => 0)
+  return game
 }
 
 function enemyHoverMatch(): Game {
@@ -312,6 +314,7 @@ test('board preview clears for absent selection, invalid targets, spent actions 
 
 test('Pusher feedback names the push without a fake hit or miss', () => {
   const game = match(1)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   game.map[0][0].unit!.unitID = 3
   const result = choose!(game, { row: 0, column: 0 }, { row: 0, column: 1 })
   assert(result.message.includes('pushes') && !result.message.includes('Miss') && !result.message.includes('hit:'), 'zero-damage push must be described as an effective push')
@@ -321,6 +324,7 @@ test('forecast text explains damage, remaining HP and defeat without changing se
   const preview = (interactionExports as unknown as { attackPreviewText?: (game: Game, selected: Position | null, target: Position | null) => string }).attackPreviewText
   assert(typeof preview === 'function', 'attackPreviewText must describe legal attack consequences')
   const game = match(3)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   const selected = { row: 0, column: 0 }
   const target = { row: 0, column: 3 }
   const before = JSON.stringify(game)
@@ -378,6 +382,7 @@ test('player movement animation crosses an ally without moving or selecting it',
 test('selecting a legal enemy attacks once and reports actual damage and defeat', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(3)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   game.map[0][3].unit!.health = 2
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 3 })
   assert(result.effect?.kind === 'attack' && result.effect.damage === 2 && result.effect.defeated, 'attack effect must report damage and defeat')
@@ -445,6 +450,7 @@ test('ordinary clicks still select other units and perform valid friendly action
 test('an attacking friendly cannot move afterward but can select or deselect', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(3)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   let result = choose(game, null, { row: 0, column: 0 })
   assert(result.selected?.column === 0, 'friendly choice must select unit')
   result = choose(game, result.selected, { row: 0, column: 3 })
@@ -486,6 +492,7 @@ test('a player move exposes its legal route for movement animation', () => {
 test('an explicit invalid attack reports a reason without damage or spending an action', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(5)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   game.map[0][0].unit!.unitID = 0
   const before = JSON.stringify(game)
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 5 }, true)
@@ -508,6 +515,7 @@ test('live feedback includes match results and a way to restart', () => {
 
 test('attack preview and committed feedback explain a water push', () => {
   const game = match(1)
+  game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   game.map[0][0].unit!.unitID = 0
   game.map[0][2].groundTypeID = 1
   const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
@@ -596,6 +604,7 @@ test('keyboard preview reading retains its target until focus leaves the preview
 
 test('direct-fire preview and committed presentation identify the real allied blocker', () => {
   const game = match(3)
+  game.map[0][0].unit!.moved = true
   game.map[0][1].unit = { unitID: 0, teamID: 0, health: 5, moved: false, attacked: false }
   const selected = { row: 0, column: 0 }, target = { row: 0, column: 3 }
   const preview = interactionExports.attackPreview(game, selected, target)!
@@ -734,7 +743,6 @@ test('movement preview rejects unavailable units and invalid destinations', () =
   assert(movePreview(game, from, { row: 0, column: 5 }) === null, 'out-of-range cells must not look valid')
   game.map[0][0].unit!.moved = true
   assert(movePreview(game, from, to) === null, 'already moved unit cannot preview another move')
-  game.map[0][0].unit!.moved = false
   game.map[0][0].unit!.attacked = true
   assert(movePreview(game, from, to) === null, 'acted unit cannot preview another move')
   game.map[0][0].unit!.attacked = false

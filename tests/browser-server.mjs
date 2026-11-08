@@ -83,6 +83,15 @@ const server = await createServer({
           if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
+          if (mode === 'readability') {
+            unit(2, 1, 2, 0); unit(2, 2, 0, 0); unit(3, 2, 1, 0); unit(4, 1, 3, 0)
+            unit(2, 6, 1, 1); unit(4, 6, 1, 1)
+            map[9][0].buildingID = 2
+            map[1][1].groundTypeID = 3
+            map[2][3].groundTypeID = 1
+            map[3][1].groundTypeID = 4
+            return map
+          }
           if (mode === 'tactical-flow') {
             unit(2, 0, 0, 0); unit(4, 0, 1, 0); unit(6, 0, 2, 0); unit(8, 0, 3, 0)
             unit(4, 10, 1, 1); unit(0, 10, 3, 1)

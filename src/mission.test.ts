@@ -60,6 +60,7 @@ test('elimination remains playable past turn 25 without waves, then wins on fina
   assert(game.mission.nextWaveTurn === null && game.mission.spawns.length === 0 && game.waveReport.length === 0, 'elimination must never schedule or announce reinforcements')
   game.map[5][8].unit = null
   game.map[5][1].unit = { unitID: 0, teamID: 1, health: 4, moved: false, attacked: false }
+  assert(engine.moveUnit(game, p(5, 0), p(5, 0)), 'validate movement before final shot')
   assert(engine.attack(game, p(5, 0), p(5, 1)) && game.winner === 0, 'last enemy destruction must grant elimination victory')
 })
 
@@ -69,6 +70,7 @@ test('survival wins on final enemy kill and cancels an already announced wave', 
   assert(Number(game.mission.spawns.length) === 3, 'wave must already be announced before final kill')
   game.map[5][8].unit = null
   game.map[5][1].unit = { unitID: 0, teamID: 1, health: 4, moved: false, attacked: false }
+  assert(engine.moveUnit(game, p(5, 0), p(5, 0)), 'validate movement before final shot')
   assert(engine.attack(game, p(5, 0), p(5, 1)) && game.winner === 0 && game.resultReason === 'elimination', 'destroying currently present enemies wins survival immediately')
   assert(game.mission.spawns.length === 0 && game.mission.nextWaveTurn === null, 'victory must cancel all scheduled/announced reinforcements')
   assert(!engine.endTurn(game), 'terminal victory cannot allow a reinforcement turn')
@@ -241,6 +243,7 @@ test('combat defeat cancels pending wave before any arrival even when final enem
   game.map[0][7].unit = { unitID: 0, teamID: 1, health: 5, moved: false, attacked: false }
   game.map[0][8].buildingHealth = 1
   const count = enemyCount(game)
+  assert(engine.moveUnit(game, p(0, 6), p(0, 6)), 'validate movement before collateral shot')
   engine.attack(game, p(0, 6), p(0, 7))
   assert(game.winner === 1 && game.resultReason === 'buildings', 'collateral destruction of final protected building must lose')
   assert(game.mission.spawns.length === 0 && game.mission.nextWaveTurn === null, 'combat result clears announcement')

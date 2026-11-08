@@ -73,7 +73,7 @@ try {
   const blast = [[4, 4], [4, 3], [3, 4], [5, 4], [4, 5]]
   const center = game().map[4][4].unit, rifle = game().map[4][3].unit, cutter = game().map[6][3].unit
   const initial = { center: center.health, rifle: rifle.health, cutter: cutter.health }
-  cell(4, 1).click()
+  win.fixtureValidateMovement(4, 1)
   cell(4, 4).click()
   await until(ready, 'grenade explosion completed')
   check(all('.cell-fire').length === 5, 'the exact five affected forest cells must render foreground fire')
@@ -119,6 +119,8 @@ try {
   cell(4, 2).click()
   await until(ready, 'rifle left forest again')
   cell(4, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  check(get('#aim-toggle').getAttribute('aria-pressed') === 'false', 'first Escape cancels the automatic aiming phase')
+  cell(4, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   check(!get('.tile--selected') && cell(4, 2).querySelector('.unit-burn'), 'Escape must clear selection while preserving attached burn status')
   report('Keyboard exit, persistent attached unit effect, undo without healing and Escape keep working')
 
@@ -156,7 +158,7 @@ try {
   check(all('.cell-fire').length === 5 && game().map[4][5].buildingHealth === 3, 'fire must remain visible without dealing new damage to the house')
   report('N+1 preserves burning forest; exactly one second HP tick is displayed for both teams before unit-effect cleanup')
 
-  cell(6, 3).click()
+  get('#unit-roster [data-unit-id="0"]').click()
   cell(3, 3).click()
   await until(ready, 'cutter crossed intermediate burning cell')
   check(game().map[3][3].unit === cutter && cutter.health === initial.cutter - 1 && cutter.burnUntilRound === 3, 'crossing intermediate burning forest must cause immediate 1 HP with a separate N+2 deadline')
@@ -174,7 +176,7 @@ try {
 
   for (const occupied of [false, true]) {
     await restart()
-    cell(4, 1).click(); cell(4, 4).click()
+    win.fixtureValidateMovement(4, 1); cell(4, 4).click()
     await until(ready, 'fresh fire for movement snapshot regression')
     if (!occupied) {
       cell(4, 3).click(); cell(4, 2).click()
@@ -192,7 +194,7 @@ try {
       samples.push(occupied ? stationary?.classList.contains('piece-unit-1') : !stationary)
     })
     observer.observe(get('#map-table'), { childList: true, subtree: true, attributes: true })
-    cell(6, 3).click(); cell(3, 3).click()
+    get('#unit-roster [data-unit-id="0"]').click(); cell(3, 3).click()
     await until(ready, 'second fire movement segment')
     observer.disconnect()
     check(samples.length > 0 && samples.every(Boolean), `second movement segment must restore ${occupied ? 'the crossed ally' : 'the empty contact cell'} without duplicating the mover`)
@@ -200,7 +202,7 @@ try {
     report(`Intermediate fire contact preserves ${occupied ? 'the crossed ally' : 'an empty cell'} during the continuing movement animation`)
   }
   await restart()
-  cell(4, 1).click()
+  win.fixtureValidateMovement(4, 1)
   cell(4, 4).click()
   await until(() => get('#map-table').dataset.stage === 'burn', 'restart during fire damage playback')
   await restart()

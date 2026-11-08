@@ -37,8 +37,14 @@ function field(rows = 5, columns = 8): Cell[][] {
 const p = (row: number, column: number): Position => ({ row, column })
 const hp = (game: Game, row: number, column: number) => (game.map[row][column] as GameCell & { buildingHealth: number }).buildingHealth
 
+// Combat scenarios enter phase 2 through the same stationary validation as player input.
+function validateMovement(game: Game, from: Position) {
+  if (game.map[from.row][from.column].unit?.teamID === 0) assert(moveUnit(game, from, from), 'validate movement before combat')
+}
+
 test('resolved effects retain immutable victims after lethal water and collision damage', () => {
   const game = createGame(field())
+  validateMovement(game, p(2, 1))
   game.map[2][3].groundTypeID = 1
   const resolve = (engine as unknown as { attackOutcome?: (game: Game, from: Position, to: Position) => import('./game.js').AttackForecast | null }).attackOutcome
   assert(typeof resolve === 'function', 'committed attacks must expose their resolved outcome')
@@ -59,6 +65,7 @@ function intentions(game: Game): IntentPreview[] {
 
 test('forecast and commit include a direct hit and one-cell push without preview mutation', () => {
   const game = createGame(field())
+  validateMovement(game, p(2, 1))
   const before = JSON.stringify(game)
   const outcome = attackForecast(game, p(2, 1), p(2, 2))
   assert(outcome?.damage === 4 && outcome.remainingHealth === 8 && !outcome.defeated, 'direct damage must preserve unit stats')
@@ -74,6 +81,7 @@ test('diagonal Rifle attacks are rejected without moving or damaging the target'
   map[2][2].unit = null
   map[3][2].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   assert(!attack(game, p(2, 1), p(3, 2)), 'diagonal Rifle attack must reject')
   assert(game.map[3][2].unit?.health === 12 && game.map[3][3].unit === null, 'ranged shot must leave the survivor on its original cell')
 })
@@ -91,6 +99,7 @@ test('direct-fire shooters never push at any range or damage cells behind the vi
       if (next && behind === 'unit') next.unit = { unitID: 0, teamID: team }
       if (next && behind === 'building') next.buildingID = 1
       const game = createGame(map)
+      validateMovement(game, p(2, 1))
       game.turn = team
       const before = JSON.stringify(game)
       const outcome = attackForecast(game, p(2, 1), target)!
@@ -117,6 +126,7 @@ test('Pusher moves and pushes once with zero direct damage and an immutable exac
   assert(game.map[2][1].unit?.health === 12, 'Pusher must start with 12 HP')
   assert(attackRange(game, p(2, 1)).length === 4, 'Pusher range must be one orthogonal cell')
   assert(reachableCells(game, p(2, 1)).some(({ row, column }) => row === 4 && column === 2), 'Pusher keeps three-step movement')
+  validateMovement(game, p(2, 1))
   const before = JSON.stringify(game)
   const outcome = attackForecast(game, p(2, 1), p(2, 2))!
   assert(outcome?.damage === 0 && outcome.remainingHealth === 12 && outcome.effects.length === 0, 'pure push must not create a damaging or zero-value hit event')
@@ -137,6 +147,7 @@ test('Pusher preserves blocked collisions, terrain deaths and safe bridges', () 
     if (scenario === 'building') map[2][3].buildingID = 1
     if (scenario === 'edge') map[2] = map[2].slice(0, 3)
     const game = createGame(map)
+    validateMovement(game, p(2, 1))
     const outcome = attackForecast(game, p(2, 1), p(2, 2))!
     assert(!outcome.effects.some(({ cause }) => cause === 'hit'), 'Pusher never causes a direct hit')
     assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), p(2, 2))) === JSON.stringify(outcome), `${scenario}: forecast and action must agree`)
@@ -154,6 +165,7 @@ test('collision damages both units without chain pushing or overwriting either',
   const map = field()
   map[2][3].unit = { unitID: 1, teamID: 1 }
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   const outcome = attackForecast(game, p(2, 1), p(2, 2))
   assert(outcome?.damage === 5 && outcome.remainingHealth === 7, 'forecast must include direct and collision damage')
   attack(game, p(2, 1), p(2, 2))
@@ -166,6 +178,7 @@ test('collision damages a building and ruins become traversable', () => {
   map[2][3].buildingID = 1
   map[2][4].unit = { unitID: 0, teamID: 0 }
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   assert(hp(game, 2, 3) === 4 && reachableCells(game, p(2, 4)).some(({ row, column }) => row === 2 && column === 3), 'live building must allow walking')
   game.map[2][3].buildingHealth = 1
   attack(game, p(2, 1), p(2, 2))
@@ -184,6 +197,7 @@ test('mountains and map edges block pushes with one collision damage', () => {
     } else map[2][3].groundTypeID = 4
     const game = createGame(map)
     const from = p(2, edge ? 6 : 1), target = p(2, edge ? 7 : 2)
+    validateMovement(game, from)
     const outcome = attackForecast(game, from, target)
     assert(outcome?.damage === 5 && outcome.remainingHealth === 7, 'blocked push must be forecast as five total damage')
     attack(game, from, target)
@@ -197,6 +211,7 @@ test('water destroys pushed units while bridges safely support them', () => {
     map[2][3].groundTypeID = 1
     if (bridge) map[2][3].buildingID = 3
     const game = createGame(map)
+    validateMovement(game, p(2, 1))
     const outcome = attackForecast(game, p(2, 1), p(2, 2))
     assert(outcome?.remainingHealth === (bridge ? 8 : 0) && outcome.defeated === !bridge, 'forecast must distinguish bridge from open water')
     attack(game, p(2, 1), p(2, 2))
@@ -209,6 +224,7 @@ test('a direct kill never pushes a corpse or damages the cell behind it', () => 
   const map = field()
   map[2][3].buildingID = 1
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   game.map[2][2].unit!.health = 3
   assert(attackForecast(game, p(2, 1), p(2, 2))?.damage === 3, 'overkill must clamp reported damage')
   attack(game, p(2, 1), p(2, 2))
@@ -217,6 +233,7 @@ test('a direct kill never pushes a corpse or damages the cell behind it', () => 
 
 test('invalid, used, out-of-turn and terminal attacks never mutate state', () => {
   const game = createGame(field())
+  validateMovement(game, p(2, 1))
   for (const target of [p(2, 1), p(0, 7), p(2, 5), p(-1, 1), p(50, 50)]) {
     const before = JSON.stringify(game)
     assert(attackForecast(game, p(2, 1), target) === null && !attack(game, p(2, 1), target), 'invalid target must reject')
@@ -224,6 +241,7 @@ test('invalid, used, out-of-turn and terminal attacks never mutate state', () =>
   }
   for (const state of ['used', 'enemy', 'terminal']) {
     const blocked = createGame(field())
+    validateMovement(blocked, p(2, 1))
     if (state === 'used') blocked.map[2][1].unit!.attacked = true
     if (state === 'enemy') endTurn(blocked)
     if (state === 'terminal') blocked.winner = 0
@@ -272,6 +290,7 @@ test('unit ranges and move-before-attack are preserved while attacks end player 
       assert(attackRange(game, p(2, 1)).some(({ row, column }) => row === 2 && column === 1 + range), 'maximum range must remain legal')
       assert(attackRange(game, p(2, 1)).some(({ row, column }) => row === 2 && column === 2 + range) === (unitID === 1), 'only Rifle extends to board edge')
       if (moveFirst) assert(moveUnit(game, p(2, 1), unitID === 1 ? p(2, 2) : p(1, 2)), 'move before attack must work')
+      else validateMovement(game, p(2, 1))
       const from = moveFirst ? (unitID === 1 ? p(2, 2) : p(1, 2)) : p(2, 1)
       assert(attack(game, from, p(2, 1 + range)), 'attack must remain available')
       if (!moveFirst) assert(!moveUnit(game, from, p(3, 1)), 'move after attack must be rejected')
@@ -308,6 +327,7 @@ test('enemy intention is visible before input and does not follow a moved player
 
 test('pushing translates locked intent with attacker and death cancels it', () => {
   const game = createGame(field())
+  validateMovement(game, p(2, 1))
   attack(game, p(2, 1), p(2, 2))
   const shifted = intentions(game)[0]
   assert(shifted.from.column === 3 && shifted.to?.column === 2 && shifted.status === 'miss', 'pushed enemy must attack translated cell, not old player')
@@ -315,6 +335,7 @@ test('pushing translates locked intent with attacker and death cancels it', () =
   runEnemyTurn(game)
   assert(game.map[2][1].unit?.health === 12, 'shifted attack must not secretly reacquire player')
   const killed = createGame(field())
+  validateMovement(killed, p(2, 1))
   killed.map[2][2].unit!.health = 4
   attack(killed, p(2, 1), p(2, 2))
   assert(intentions(killed).length === 0 && killed.winner === 0, 'final attacker death must cancel intent and win survival')
@@ -327,6 +348,7 @@ test('ordered preview simulates friendly fire and cancels an enemy killed before
   map[1][2].unit = { unitID: 0, teamID: 0 }
   map[3][1].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
+  validateMovement(game, p(1, 2))
   game.map[3][1].unit!.health = 4
   attack(game, p(1, 2), p(2, 2))
   const before = JSON.stringify(game)
@@ -419,6 +441,7 @@ test('a translated off-map intention cancels rather than retargeting', () => {
   map[2][2].unit = { unitID: 0, teamID: 0 }
   map[1][0].buildingID = 1
   const game = createGame(map)
+  validateMovement(game, p(2, 2))
   assert(attack(game, p(2, 2), p(2, 1)), 'player must push attacker to left edge')
   const shifted = intentions(game)[0]
   assert(shifted.from.column === 0 && shifted.to?.column === -1 && shifted.status === 'off-map', 'relative target outside board must be shown as cancelled')
@@ -429,6 +452,8 @@ test('a translated off-map intention cancels rather than retargeting', () => {
 
 test('authored battle opening disrupts threats while preserving the squad and western house', () => {
   const game = createGame(createExampleMap(), () => .999999)
+  validateMovement(game, p(3, 2))
+  validateMovement(game, p(6, 3))
   assert(moveUnit(game, p(6, 4), p(5, 3)) && attack(game, p(5, 3), p(5, 4)), 'Pusher must flank and push the river-side enemy into water')
   assert(attack(game, p(3, 2), p(3, 3)) && attack(game, p(6, 3), p(3, 4)), 'coordinated pushes must disrupt the melee threat')
   endTurn(game)
@@ -443,6 +468,7 @@ test('enemy turn order follows the same living units through pushes and deaths w
   const map = field()
   map[4][6].unit = { unitID: 3, teamID: 1 }
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   const before = JSON.stringify(game)
   assert(order(game).map(({ order, unitID }) => `${order}:${unitID}`).join(',') === '1:0,2:3', 'rail must follow actual engine attack order and unit types')
   assert(JSON.stringify(game) === before, 'initiative inspection cannot change turn, selection or actions')
@@ -456,13 +482,16 @@ test('enemy turn order follows the same living units through pushes and deaths w
   assert(order(game).length === 1 && order(game)[0].order === 2, 'dead enemy disappears without relabelling remaining attack order')
 })
 
-test('player attacks consume unused movement, invalid attacks do not, and enemies still reposition', () => {
+test('player attacks require validated movement, invalid attacks spend nothing, and enemies still reposition', () => {
   for (const unitID of [0, 1, 2, 3] as const) {
     const map = field()
     map[2][1].unit!.unitID = unitID
     const game = createGame(map)
+    const before = JSON.stringify(game)
+    assert(!attack(game, p(2, 1), p(2, 2)) && JSON.stringify(game) === before, 'premature attack must be atomic')
+    validateMovement(game, p(2, 1))
     assert(attack(game, p(2, 1), p(2, 2)), 'valid player attack must resolve')
-    assert(game.map[2][1].unit!.moved && game.map[2][1].unit!.attacked && reachableCells(game, p(2, 1)).length === 0, 'every player attack type must consume remaining movement')
+    assert(game.map[2][1].unit!.moved && game.map[2][1].unit!.attacked && reachableCells(game, p(2, 1)).length === 0, 'every player attack type must preserve completed movement')
     assert(!moveUnit(game, p(2, 1), p(3, 1)), 'player may not move after attacking')
     const moving = createGame(map)
     assert(moveUnit(moving, p(2, 1), p(3, 2)) && attack(moving, p(3, 2), p(2, 2)), 'move then attack must remain legal')
@@ -483,6 +512,7 @@ test('direct fire hits only the first unit on its path, including allies, on bot
     map[2][3].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
     map[2][4].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
     const game = createGame(map)
+    validateMovement(game, p(2, 1))
     game.turn = team
     const before = JSON.stringify(game)
     const forecast = attackForecast(game, p(2, 1), p(2, 4))!
@@ -506,6 +536,7 @@ test('direct shots stop at intact buildings and mountains, but pass ruins and no
     if (obstacle === 'water' || obstacle === 'bridge') map[2][2].groundTypeID = 1
     if (obstacle === 'bridge') map[2][2].buildingID = 3
     const game = createGame(map)
+    validateMovement(game, p(2, 1))
     if (obstacle === 'ruin') game.map[2][2].buildingHealth = 0
     const result = engine.attackOutcome(game, p(2, 1), p(2, 4))!
     const blocked = obstacle === 'building' || obstacle === 'mountain'
@@ -523,6 +554,7 @@ test('Rifle rejects non-cardinal aim in both directions without changing any sta
     map[from.row][from.column].unit = { unitID: 1, teamID: 0 }
     map[to.row][to.column].unit = { unitID: 0, teamID: 1 }
     const game = createGame(map)
+    validateMovement(game, from)
     const before = JSON.stringify(game)
     assert(engine.attackOutcome(game, from, to) === null && JSON.stringify(game) === before, 'non-cardinal shot must reject without spending actions or damage')
   }
@@ -539,6 +571,7 @@ test('grenades cross intervening units and damage the five-cell cross, allies an
     map[1][4].buildingID = 1
     map[1][3].unit = { unitID: 0, teamID: team }
     const game = createGame(map)
+    validateMovement(game, p(2, 1))
     game.turn = team
     game.secondaryObjective.id = 'perfect-buildings'
     const before = JSON.stringify(game)
@@ -561,6 +594,7 @@ test('grenade cross clips at corners without diagonal damage or duplicate hits',
   map[1][0].buildingID = 1
   map[1][1].unit = { unitID: 0, teamID: 0 }
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   const outcome = engine.attackOutcome(game, p(2, 1), p(0, 0))!
   assert(outcome.effects.length === 3 && hp(game, 0, 1) === 3 && hp(game, 1, 0) === 3, 'corner blast affects only three valid cells, with lower damage around center')
   assert(game.map[1][1].unit?.health === 12 && game.map[0][0].unit?.health === 10, 'diagonal unit is safe and target takes damage only once')
@@ -590,6 +624,7 @@ test('grenade self-damage can end a mission with the exact forecast effects', ()
   const map = field()
   map[2][1].unit!.unitID = 2
   const game = createGame(map)
+  validateMovement(game, p(2, 1))
   game.map[2][1].unit!.health = 1
   game.map[2][2].unit!.health = 2
   const forecast = attackForecast(game, p(2, 1), p(2, 2))!
@@ -705,6 +740,7 @@ test('Pushers on either team can push every allied role without spending the rec
       map[2][2].unit = { unitID, teamID: team }
       map[4][7].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
       const game = createGame(map, () => 0)
+      validateMovement(game, p(2, 1))
       game.turn = team
       const ally = game.map[2][2].unit!
       ally.moved = moved
@@ -737,6 +773,7 @@ test('allied pushes preserve lethal water, safe bridges and actual collision dam
     if (landing === 'unit') map[2][3].unit = { unitID: 0, teamID: team }
     if (landing === 'edge') map[2].length = 3
     const game = createGame(map, () => 0)
+    validateMovement(game, p(2, 1))
     game.turn = team
     const ally = game.map[2][2].unit!
     if (landing === 'fire') game.map[2][3].fireUntilRound = 3
