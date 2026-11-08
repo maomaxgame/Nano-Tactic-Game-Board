@@ -1,0 +1,199 @@
+import * as engine from './game.js'
+import { chooseCell } from './interaction.js'
+import type { Cell } from './map.js'
+import type { Game, Position } from './game.js'
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+let failures = 0
+function test(name: string, run: () => void) {
+  try { run(); console.log(`✓ ${name}`) }
+  catch (error) { failures++; console.error(`✗ ${name}: ${error instanceof Error ? error.message : String(error)}`) }
+}
+const p = (row: number, column: number): Position => ({ row, column })
+function field(rows = 7, columns = 12): Cell[][] {
+  const map: Cell[][] = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[3][0].unit = { unitID: 0, teamID: 0 }
+  map[3][columns - 1].unit = { unitID: 0, teamID: 1 }
+  return map
+}
+
+// Catches per-camp stat drift and the previous fixed three-cell movement budget.
+test('both camps construct full health and move exactly their own role budget', () => {
+  for (const teamID of [0, 1] as const) for (const [unitID, health, movement] of [[0, 5, 5], [1, 7, 3], [2, 6, 2], [3, 10, 4]] as const) {
+    const map = field()
+    map[3][0].unit = { unitID, teamID }
+    map[3][11].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    const game = engine.createGame(map, () => 0)
+    game.turn = teamID
+    assert(game.map[3][0].unit?.health === health, `${teamID}/${unitID}: full health`)
+    assert(engine.movementPath(game, p(3, 0), p(3, movement)).length === movement, `${teamID}/${unitID}: exact movement`)
+    assert(!engine.moveUnit(game, p(3, 0), p(3, movement + 1)), `${teamID}/${unitID}: no excess movement`)
+    assert(engine.moveUnit(game, p(3, 0), p(3, movement)), `${teamID}/${unitID}: legal move`)
+  }
+})
+
+test('empty grenade aim damages adjacent units and ignites forest without stealing movement clicks', () => {
+  const map = field()
+  map[3][0].unit!.unitID = 2
+  map[3][2].groundTypeID = 3
+  map[3][3].unit = { unitID: 0, teamID: 1 }
+  const game = engine.createGame(map, () => 0)
+  const before = JSON.stringify(game)
+  const preview = engine.attackForecast(game, p(3, 0), p(3, 2))
+  assert(preview?.effects.some(effect => effect.position.column === 3 && effect.damage === 1), 'empty center has adjacent blast damage')
+  assert(JSON.stringify(game) === before, 'forecast stays immutable')
+  const moving = engine.createGame(map, () => 0)
+  assert(chooseCell(moving, p(3, 0), p(2, 0)).effect?.kind === 'move', 'ordinary empty click moves')
+  assert(chooseCell(game, p(3, 0), p(3, 2), true).effect?.kind === 'attack', 'explicit empty aim attacks')
+  assert(game.map[3][2].fireUntilRound === 3 && game.map[3][3].unit?.health === 4, 'empty forest ignites and neighbor loses one')
+  const distant = engine.createGame(map, () => 0)
+  assert(engine.attackForecast(distant, p(3, 0), p(3, 6)) === null, 'grenade retains finite range')
+})
+
+test('Rifle follows a cardinal direction to edge and stops at the first unit, building or mountain', () => {
+  for (const blocker of ['ally', 'enemy', 'building', 'mountain', 'forest', 'empty']) {
+    const map = field()
+    map[3][0].unit!.unitID = 1
+    if (blocker === 'ally' || blocker === 'enemy') map[3][7].unit = { unitID: 0, teamID: blocker === 'ally' ? 0 : 1 }
+    if (blocker === 'building') map[3][7].buildingID = 1
+    if (blocker === 'mountain') map[3][7].groundTypeID = 4
+    if (blocker === 'forest') map[3][7].groundTypeID = 3
+    const game = engine.createGame(map, () => 0)
+    assert(engine.attackForecast(game, p(3, 0), p(2, 1)) === null, 'diagonal aim is illegal')
+    const forecast = engine.attackForecast(game, p(3, 0), p(3, 1))
+    assert(forecast?.impact?.column === (['forest', 'empty'].includes(blocker) ? 11 : 7), `${blocker}: ray continues past aimed empty cell`)
+    assert(JSON.stringify(engine.attackOutcome(game, p(3, 0), p(3, 1))) === JSON.stringify(forecast), 'forecast and shot agree')
+    assert(game.map[3][11].unit?.health === (['forest', 'empty'].includes(blocker) ? 2 : 5), 'first obstacle stops damage')
+    if (blocker === 'building') assert(game.map[3][7].buildingHealth === 1, 'building takes first hit')
+  }
+  const map = field()
+  map[3][0].unit!.unitID = 1
+  map[3][7].unit = { unitID: 0, teamID: 1 }
+  const lethal = engine.createGame(map, () => 0)
+  lethal.map[3][7].unit!.health = 1
+  engine.attack(lethal, p(3, 0), p(3, 11))
+  assert(lethal.map[3][7].unit === null && lethal.map[3][11].unit?.health === 5, 'lethal hit never penetrates')
+})
+
+test('collision protects the pushing camps blocker and damages same-camp victims symmetrically', () => {
+  for (const teamID of [0, 1] as const) for (const sameCamp of [false, true]) {
+    const map = field()
+    map[3][0].unit = null
+    map[3][1].unit = { unitID: 3, teamID }
+    map[3][2].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
+    map[3][3].unit = { unitID: 0, teamID: sameCamp ? (teamID === 0 ? 1 : 0) : teamID }
+    const game = engine.createGame(map, () => 0)
+    game.turn = teamID
+    const before = JSON.stringify(game)
+    const forecast = engine.attackForecast(game, p(3, 1), p(3, 2))
+    assert(JSON.stringify(game) === before, 'collision forecast is immutable')
+    assert(JSON.stringify(engine.attackOutcome(game, p(3, 1), p(3, 2))) === JSON.stringify(forecast), 'collision forecast equals action')
+    assert(game.map[3][2].unit?.health === 4, 'pushed enemy loses one')
+    assert(game.map[3][3].unit?.health === (sameCamp ? 4 : 5), 'blocker immunity follows pushing camp')
+  }
+})
+
+test('ranged explicit ally and building aim stays separate from ordinary ally selection', () => {
+  for (const unitID of [1, 2] as const) for (const targetKind of ['ally', 'building'] as const) {
+    const map = field()
+    map[3][0].unit!.unitID = unitID
+    if (targetKind === 'ally') map[3][2].unit = { unitID: 0, teamID: 0 }
+    else map[3][2].buildingID = 1
+    const game = engine.createGame(map, () => 0)
+    const before = JSON.stringify(game)
+    if (targetKind === 'ally') {
+      const selection = chooseCell(game, p(3, 0), p(3, 2))
+      assert(selection.effect === null && selection.selected?.column === 2 && JSON.stringify(game) === before, 'normal ally click selects without firing')
+    }
+    assert(chooseCell(game, p(3, 0), p(3, 2), true).effect?.kind === 'attack', 'explicit allied or building aim fires')
+    if (targetKind === 'ally') assert(game.map[3][2].unit?.health === (unitID === 1 ? 2 : 3), 'explicit allied hit uses actual role damage')
+    else assert(game.map[3][2].buildingHealth === (unitID === 1 ? 1 : 2), 'building aim uses actual role damage')
+  }
+})
+
+type DeploymentAPI = {
+  createGame: (map: Cell[][], random: () => number, deployment: boolean) => Game & { phase: string }
+  deploymentCells?: (game: Game) => Position[]
+  deployUnit?: (game: Game, from: Position, to: Position) => boolean
+  startBattle?: (game: Game) => boolean
+}
+const deployment = engine as unknown as DeploymentAPI
+function setup(map = field()) {
+  return deployment.createGame(map, () => 0, true)
+}
+
+test('deployment is reusable validated placement without combat actions, damage or undo history', () => {
+  const map = field()
+  map[0][0].groundTypeID = 4
+  map[0][1].groundTypeID = 1
+  map[1][1].unit = { unitID: 1, teamID: 0 }
+  map[3][1].unit = { unitID: 0, teamID: 1 }
+  map[2][1].groundTypeID = 1
+  map[2][1].buildingID = 3
+  const game = setup(map)
+  assert(game.phase === 'deployment', 'explicit setup starts deployment')
+  assert(deployment.deploymentCells && deployment.deployUnit, 'placement API exists')
+  const cells = deployment.deploymentCells(game)
+  assert(cells.some(cell => cell.row === 2 && cell.column === 1), 'bridge is traversable')
+  assert(cells.every(cell => cell.column < 3 && !game.map[cell.row][cell.column].unit && game.map[cell.row][cell.column].groundTypeID !== 4), 'zone is left ceil(width/4), empty and traversable')
+  const unit = game.map[3][0].unit!
+  for (const invalid of [p(0, 0), p(0, 1), p(1, 1), p(0, 3), p(-1, 0), p(99, 0)]) assert(!deployment.deployUnit(game, p(3, 0), invalid), 'reject invalid deployment destination')
+  assert(!deployment.deployUnit(game, p(3, 11), p(1, 0)), 'enemy cannot be deployed')
+  assert(!engine.moveUnit(game, p(3, 0), p(4, 0)) && !engine.attack(game, p(3, 0), p(3, 1)) && !engine.endTurn(game), 'combat is locked')
+  assert(!engine.canUndoMovement(game) && engine.undoLastMovement(game) === null, 'undo is locked')
+  game.map[2][0].fireUntilRound = 3
+  assert(deployment.deployUnit(game, p(3, 0), p(2, 0)) && deployment.deployUnit(game, p(2, 0), p(4, 2)), 'free reposition works repeatedly')
+  assert(game.map[4][2].unit === unit && unit.health === 5 && !unit.moved && !unit.attacked && unit.burnUntilRound === undefined && !game.movementHistory.length, 'deployment preserves identity, health and actions')
+})
+
+test('startBattle replans after placement and completes enemy attack and movement before player turn one', () => {
+  const map = field()
+  map[3][11].unit = null
+  map[3][5].unit = { unitID: 1, teamID: 1 }
+  map[0][11].buildingID = 2
+  const game = setup(map)
+  assert(deployment.deployUnit && deployment.startBattle, 'start API exists')
+  assert(deployment.deployUnit(game, p(3, 0), p(2, 0)), 'change deployment row')
+  assert(game.enemyIntents[0].offset === null, 'deployment forecasts must update before confirmation')
+  const wave = JSON.stringify(game.mission)
+  game.map[3][5].unit!.moved = true
+  game.map[3][5].unit!.attacked = true
+  game.map[1][0].fireUntilRound = 2
+  game.map[2][0].unit!.burnUntilRound = 1
+  assert(deployment.startBattle(game) && game.phase === 'opening' && game.turn === 1, 'confirmation starts enemy opening')
+  assert(!deployment.startBattle(game), 'confirmation runs once')
+  assert(!game.map[3][5].unit!.moved && !game.map[3][5].unit!.attacked, 'confirmation refreshes enemy actions')
+  const before = JSON.stringify(game)
+  engine.enemyAttackPreviews(game)
+  assert(JSON.stringify(game) === before, 'opening previews stay immutable')
+  assert(game.enemyIntents[0].offset === null, 'opening replans after deployment removes old rifle alignment')
+  const actions = Array.from(engine.enemyTurnActions(game, () => 0))
+  assert(actions.some(action => action.kind === 'move'), 'enemy repositions in opening')
+  assert(String(game.phase) === 'battle' && Number(game.turn) === 0 && game.playerTurn === 1 && game.completedRounds === 0, 'first playable turn remains one')
+  assert(JSON.stringify(game.mission) === wave && game.map[1][0].fireUntilRound === 2 && game.map[2][0].unit!.health === 5 && game.map[2][0].unit!.burnUntilRound === 1, 'opening preserves wave clocks, forest expiry and burn ticks')
+  assert(!game.map[2][0].unit!.moved && !game.map[2][0].unit!.attacked, 'player actions ready after opening')
+  const attacking = setup(field())
+  attacking.map[3][11].unit!.unitID = 1
+  assert(deployment.startBattle(attacking), 'start attack fixture')
+  const first = engine.enemyTurnActions(attacking).next().value
+  assert(first?.kind === 'attack' && first.outcome.damage === 3 && attacking.map[3][0].unit?.health === 2, 'enemy fires before any player action')
+})
+
+test('invalid placements cannot confirm and terminal opening stops without advancing rounds', () => {
+  assert(deployment.startBattle, 'start API exists')
+  const invalid = setup()
+  const unit = invalid.map[3][0].unit
+  invalid.map[3][0].unit = null
+  invalid.map[3][4].unit = unit
+  assert(!deployment.startBattle(invalid) && invalid.phase === 'deployment', 'reject player outside deployment zone')
+  const game = setup()
+  game.map[3][11].unit!.unitID = 1
+  game.map[3][0].unit!.health = 1
+  assert(deployment.startBattle(game), 'valid placement confirms')
+  const actions = Array.from(engine.enemyTurnActions(game))
+  assert(actions.length === 1 && game.winner === 1 && game.completedRounds === 0 && game.playerTurn === 1, 'opening defeat stops immediately without survival progress')
+})
+
+if (failures) throw new Error(`${failures} tactical flow checks failed`)

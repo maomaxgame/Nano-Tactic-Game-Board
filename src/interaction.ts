@@ -200,11 +200,12 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   const friendly = unit?.teamID === 0 ? unit : null
   const forecast = friendly && selected ? attackForecast(game, selected, position) : null
 
-  if (attackIntent || forecast) {
+  const automaticAttack = forecast && (cell?.unit?.teamID === 1 || friendly?.unitID === 3 && cell?.unit?.teamID === 0)
+  if (attackIntent || automaticAttack) {
     const reason = !friendly || !selected ? 'Select a friendly unit to attack.'
       : friendly.attacked ? 'This unit has already attacked this turn.'
-        : !cell?.unit ? 'There is no enemy on this cell.'
-          : cell.unit.teamID === 0 && friendly.unitID !== 3 ? 'Cannot attack a friendly unit.'
+        : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'There is no enemy on this cell.'
+          : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 ? 'Cannot attack a friendly unit.'
             : !forecast ? 'Target is out of attack range.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 

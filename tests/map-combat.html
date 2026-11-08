@@ -124,11 +124,11 @@ try {
     check(win.getComputedStyle(doc.querySelector('.action-connection--travel .action-line')).animationName === 'none', 'reduced motion must keep the active attack trace static')
   }
   await until(() => stage('hit'), 'attack impact')
-  check(Math.abs(health(3, 3) - 200 / 3) < .001, 'impact must apply exactly four damage to the twelve-health target')
+  check(Math.abs(health(3, 3) - 20) < .001, 'impact must apply exactly four damage to the five-health target')
   check(cell(3, 3).querySelector('.tile-unit').dataset.animation === 'hurt', 'actual impact must play the damaged unit drawn hurt poses')
   check(doc.querySelector('.action-connection--hit'), 'impact must connect to the attacker')
   await until(ready, 'player attack completed')
-  check(cell(3, 4).getAttribute('aria-label').includes('8 of 12 health'), 'push must move the damaged target to the next cell')
+  check(cell(3, 4).getAttribute('aria-label').includes('1 of 5 health'), 'push must move the damaged target to the next cell')
   report('Aim and travel precede damage; hit, graphical health and push match actual resolution')
 
   await restart()
@@ -140,6 +140,10 @@ try {
   check(ready() && health(3, 3) === 100 && !doc.querySelector('.action-connection'), 'restart must cancel all stale combat work')
   report('Restart during preparation cancels playback and stale effects')
 
+  const game = win.fixtureGame, rifle = game.map[5][4].unit
+  game.map[4][4].unit = rifle
+  game.map[5][4].unit = null
+  game.enemyIntents.find(({ attacker }) => attacker === rifle).offset = { row: 0, column: -2 }
   doc.querySelector('#end-turn').click()
   await until(() => stage('aim') && cell(4, 9).closest('.tile--attacker'), 'enemy preparing building attack')
   check(cell(8, 9).getAttribute('aria-label').includes('4 of 4 health'), 'HUD must not reveal building damage before impact')
@@ -152,6 +156,9 @@ try {
   await until(ready, 'enemy turn completed')
   check(health(8, 9) === 50 && health(4, 2) === 25, 'enemy hits must show half and quarter building health')
   report('Enemy attacks update building bars to actual remaining health')
+  game.map[4][4].unit = rifle
+  game.map[1][4].unit = null
+  game.enemyIntents.find(({ attacker }) => attacker === rifle).offset = { row: 0, column: -2 }
   doc.querySelector('#end-turn').click()
   await until(() => stage('planning') && table.getAttribute('aria-busy') === 'false', 'second enemy turn completed')
   check(doc.querySelector('.tile--ruin'), 'destroyed buildings must appear as ruins')

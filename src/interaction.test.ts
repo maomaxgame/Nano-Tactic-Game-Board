@@ -1,7 +1,16 @@
-import { attackForecast, createGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
+import { attackForecast, createGame as createBalancedGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
 import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -334,7 +343,7 @@ test('forecast text clears for invalid targets, deselection, used attacks and tu
   const selected = { row: 0, column: 0 }
   const target = { row: 0, column: 3 }
   assert(preview(game, null, target) === '' && preview(game, selected, null) === '', 'missing selection or target must clear the text')
-  assert(preview(game, target, selected) === '' && preview(game, selected, selected) === '' && preview(game, selected, { row: 0, column: 6 }) === '', 'enemy selection, friendly or empty targets must clear the text')
+  assert(preview(game, target, selected) === '' && preview(game, selected, selected) === '' && preview(game, selected, { row: 0, column: 99 }) === '', 'enemy selection, friendly or empty targets must clear the text')
   game.map[0][0].unit!.attacked = true
   assert(preview(game, selected, target) === '', 'spent attack must clear the text')
   game.map[0][0].unit!.attacked = false
@@ -381,6 +390,7 @@ test('a normal enemy choice inspects when no legal friendly attack exists', () =
   for (const scenario of ['none', 'out of range', 'spent']) {
     const game = match(scenario === 'out of range' ? 5 : 3)
     if (scenario === 'spent') game.map[0][0].unit!.attacked = true
+    if (scenario === 'out of range') game.map[0][0].unit!.unitID = 0
     const selected = scenario === 'none' ? null : { row: 0, column: 0 }
     const to = { row: 0, column: scenario === 'out of range' ? 5 : 3 }
     const before = JSON.stringify(game)
@@ -476,6 +486,7 @@ test('a player move exposes its legal route for movement animation', () => {
 test('an explicit invalid attack reports a reason without damage or spending an action', () => {
   assert(typeof choose === 'function', 'chooseCell must handle player interaction')
   const game = match(5)
+  game.map[0][0].unit!.unitID = 0
   const before = JSON.stringify(game)
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 5 }, true)
   assert(result.effect?.kind === 'failure' && result.effect.reason.length > 0, 'invalid attack needs a reason and distinct effect')
@@ -509,16 +520,16 @@ test('attack preview and committed feedback explain a water push', () => {
   assert(effect.outcome?.push?.to.column === 2 && game.map[0][2].unit === null, 'visual destination must match actual resolved water push')
 })
 
-test('collateral previews identify building or friendly-unit collision damage', () => {
+test('collateral previews identify building or same-camp enemy collision damage', () => {
   for (const building of [false, true]) {
     const game = match(1)
     game.map[0][0].unit!.unitID = 0
     if (building) {
       game.map[0][2].buildingID = 1
       game.map[0][2].buildingHealth = 2
-    } else game.map[0][2].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+    } else game.map[0][2].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
     const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
-    assert(text.includes('collision') && text.includes(building ? 'building' : 'Player unit') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
+    assert(text.includes('collision') && text.includes(building ? 'building' : 'Enemy unit') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
   }
 })
 

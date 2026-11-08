@@ -142,7 +142,7 @@ try {
   cell(2, 4).click()
   check(!get('[data-interception]'), 'committing the shot must clear preview warnings')
   await until(ready, 'direct shot finished')
-  check(win.fixtureGame.map[2][2].unit.health === 9 && win.fixtureGame.map[2][3].unit.health === 12 && win.fixtureGame.map[2][4].unit.health === 12, 'direct shot must hit only first unit')
+  check(win.fixtureGame.map[2][2].unit.health === 2 && win.fixtureGame.map[2][3].unit.health === 5 && win.fixtureGame.map[2][4].unit.health === 5, 'direct shot must hit only first unit')
   check(win.fixtureSounds.filter(({ cue }) => cue === 'shot').length === 1 && win.fixtureSounds.filter(({ cue }) => cue === 'shot-impact').length === 1, 'direct shot must retain single synchronized sounds')
   report('Direct-fire interception, no penetration, unchanged damage and feedback')
 
@@ -172,8 +172,8 @@ try {
   check(all('.combat-impact--grenade').length === 5, 'explosion must show the same five-cell footprint as preview')
   await until(ready, 'grenade finished')
   const state = win.fixtureGame
-  check(state.map[5][4].unit.health === 8 && state.map[5][3].unit.health === 11 && state.map[5][5].unit.health === 11, 'center must take 2 damage, while neighboring allies and enemies take only 1')
-  check(state.map[4][4].unit.health === 11 && state.map[4][4].buildingHealth === 3 && state.map[4][5].unit.health === 12, 'adjacent stacked unit/building each take 1 damage while diagonal unit stays intact')
+  check(state.map[5][4].unit.health === 5 && state.map[5][3].unit.health === 4 && state.map[5][5].unit.health === 4, 'center must take 2 damage, while neighboring allies and enemies take only 1')
+  check(state.map[4][4].unit.health === 4 && state.map[4][4].buildingHealth === 3 && state.map[4][5].unit.health === 5, 'adjacent stacked unit/building each take 1 damage while diagonal unit stays intact')
   const cues = win.fixtureSounds.slice(grenadeSounds)
   check(cues.filter(({ cue }) => cue === 'grenade-launch').length === 1 && cues.filter(({ cue }) => cue === 'grenade-impact').length === 1, 'one grenade must play one launch and one explosion, regardless of victim count')
   check(cues.find(({ cue }) => cue === 'grenade-launch').stage === 'travel' && cues.find(({ cue }) => cue === 'grenade-impact').stage === 'hit', 'grenade sounds must synchronize with flight and impact')
@@ -190,7 +190,7 @@ try {
   check(stacked.classList.contains('tile--building-death') && !stacked.classList.contains('tile--unit-death'), 'destroyed building must not mark its surviving unit as dead')
   check(!win.getComputedStyle(stacked.querySelector('.unit-group')).animationName.includes('unit-death'), 'surviving unit must not fade with the building')
   await until(ready, 'building destruction finished')
-  check(win.fixtureGame.map[4][4].buildingHealth === 0 && win.fixtureGame.map[4][4].unit.health === 11, 'building becomes ruins while unit survives the weaker adjacent hit')
+  check(win.fixtureGame.map[4][4].buildingHealth === 0 && win.fixtureGame.map[4][4].unit.health === 4, 'building becomes ruins while unit survives the weaker adjacent hit')
   report('Independent building destruction and surviving unit presentation')
 
   get('#restart-match').click()

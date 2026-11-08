@@ -1,7 +1,16 @@
-import { attackForecast, attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn } from './game.js'
+import { attackForecast, attackOutcome, createGame as createBalancedGame, endTurn, moveUnit, runEnemyTurn } from './game.js'
 import type { Game } from './game.js'
 import type { Cell } from './map.js'
 import * as feedback from './interaction.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -46,7 +55,8 @@ for (const [index, kind] of kinds.entries()) {
 const map = field()
 map[2][4].unit = { unitID: 0, teamID: 0 }
 const preview = match(2, map)
-preview.map[2][3].unit!.health = 5
+preview.map[2][2].unit!.unitID = 2
+preview.map[2][3].unit!.health = 2
 attackForecast(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
 assert(!preview.secondaryObjective.failed, 'preview must never fail live bonus')
 attackOutcome(preview, { row: 2, column: 2 }, { row: 2, column: 3 })

@@ -45,7 +45,7 @@ try {
   }
   for (const mode of ['allied-safe', 'allied-water', 'allied-bridge', 'allied-collision']) {
     const c = await load(mode)
-    const ally = c.game.map[3][3].unit
+    const ally = c.game.map[3][3].unit, health = ally.health
     c.cell(3, 2).click()
     check(c.cell(3, 2).getAttribute('aria-pressed') === 'true', 'normal click must select the Pusher')
     c.cell(3, 2).click()
@@ -72,9 +72,9 @@ try {
     if (mode === 'allied-water') {
       check(ally.health === 0 && c.game.map[3][4].unit === null && stages.has('death'), 'announced drowning must execute and animate death')
     } else if (mode === 'allied-collision') {
-      check(c.game.map[3][3].unit === ally && ally.health === 9 && stages.has('collision'), 'blocked push must animate one collision HP without displacement')
+      check(c.game.map[3][3].unit === ally && ally.health === health - 1 && stages.has('collision'), 'blocked push must animate one collision HP without displacement')
     } else {
-      check(c.game.map[3][4].unit === ally && ally.health === 10 && stages.has('push'), 'safe land and bridge must preserve health and animate displacement')
+      check(c.game.map[3][4].unit === ally && ally.health === health && stages.has('push'), 'safe land and bridge must preserve health and animate displacement')
     }
     check(c.win.fixtureErrors.length === 0, `browser errors: ${c.win.fixtureErrors.join('; ')}`)
     report(`${mode}: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback`)
@@ -90,15 +90,16 @@ try {
   }
   {
     const c = await load('protective-push')
-    const ally = c.game.map[3][3].unit
+    const ally = c.game.map[3][3].unit, health = ally.health
+    const targetHealth = c.game.map[3][7].unit.health
     const plans = enemyAttackPreviews(c.game)
     check(plans[0]?.to?.column === 3 && plans[0].outcome?.push?.to.column === 4 && plans[1]?.from.column === 4, 'enemy must announce its protective allied push and the translated Rifle shot')
     c.get('#end-turn').click()
     await until(() => c.game.map[3][4].unit === ally, 'protective enemy push')
-    check(ally.health === 10 && !ally.moved && !ally.attacked, 'enemy rescue must leave the ally healthy and able to act')
-    await until(() => c.game.map[2][3].unit?.health === 9, 'translated Rifle shot')
+    check(ally.health === health && !ally.moved && !ally.attacked, 'enemy rescue must leave the ally healthy and able to act')
+    await until(() => c.game.map[3][7].unit?.health === targetHealth - 3, 'translated Rifle shot')
     await until(() => c.ready() && c.game.playerTurn === 2, 'protected enemy turn complete')
-    check(ally.health === 10 && c.game.winner === null && c.win.fixtureErrors.length === 0, 'protective playback must complete without ally damage, premature victory or runtime error')
+    check(ally.health === health && c.game.winner === null && c.win.fixtureErrors.length === 0, 'protective playback must complete without ally damage, premature victory or runtime error')
     report('Enemy protective intention executes safely; rescued Rifle attacks from its updated position')
   }
   {

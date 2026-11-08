@@ -1,6 +1,16 @@
 import * as engine from './game.js'
+import { createGame as createBalancedGame } from './game.js'
 import type { Game } from './game.js'
 import type { Cell } from './map.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -10,7 +20,7 @@ function test(name: string, run: () => void) {
   try { run(); console.log(`✓ ${name}`) } catch (error) { failures++; console.error(`✗ ${name}: ${String(error)}`) }
 }
 type MissionGame = Game
-const create = engine.createGame
+const create = createGame
 const run = engine.runEnemyTurn
 const actions = engine.enemyTurnActions
 const p = (row: number, column: number) => ({ row, column })

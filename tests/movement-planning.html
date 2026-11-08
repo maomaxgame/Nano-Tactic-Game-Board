@@ -101,7 +101,7 @@ try {
   await move([4, 1], [4, 2])
   await move([1, 1], [1, 2])
   await move([2, 1], [1, 1])
-  cell(0, 2).click()
+  cell(0, 1).dispatchEvent(new win.MouseEvent('click', { bubbles: true, shiftKey: true }))
   await until(ready, 'blocking B attack finished')
   check(game().map[1][1].unit?.attacked, 'blocking B must act')
   undo().click()

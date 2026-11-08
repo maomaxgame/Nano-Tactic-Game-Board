@@ -50,9 +50,12 @@ try {
   check(grenade?.outcome?.effects.filter(({ team }) => team !== 1).reduce((sum, { damage }) => sum + damage, 0) === 4, 'Grenade must announce full mixed-cluster damage')
   report('Pusher collision and Grenade group damage appear in real announced forecasts')
   const ranged = [game.map[1][7].unit, game.map[7][7].unit]
+  const collisionHealth = game.map[5][8].unit.health
+  // Keep the retreat fixture's two-step Grenadier route away from the adjacent Pusher victim.
+  game.map[6][7].groundTypeID = 4
   doc.querySelector('#end-turn').click()
   await until(() => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled && game.playerTurn === 2, 'attacks and movement complete')
-  check(game.map[5][8].unit?.health === 11, 'announced Pusher collision must actually remove one HP')
+  check(game.map[5][8].unit?.health === collisionHealth - 1, 'announced Pusher collision must actually remove one HP')
   for (const attacker of ranged) {
     let from
     game.map.forEach((cells, row) => cells.forEach((cell, column) => { if (cell.unit === attacker) from = { row, column } }))
@@ -60,7 +63,9 @@ try {
     const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
     check(Math.min(...players.map((to) => Math.abs(from.row - to.row) + Math.abs(from.column - to.column))) > 1, 'ranged attackers must reposition away from melee')
     const plan = enemyAttackPreviews(game).find((plan) => plan.from.row === from.row && plan.from.column === from.column)
-    check(plan?.to && Math.abs(from.row - plan.to.row) + Math.abs(from.column - plan.to.column) <= UNIT_STATS[attacker.unitID].range, 'repositioned attacker must retain a legal announced shot')
+    check(plan?.to && (attacker.unitID === 1
+      ? from.row === plan.to.row || from.column === plan.to.column
+      : Math.abs(from.row - plan.to.row) + Math.abs(from.column - plan.to.column) <= UNIT_STATS[attacker.unitID].range), 'repositioned attacker must retain a legal announced shot')
     check(cell(from.row, from.column).getAttribute('aria-label').includes(UNIT_STATS[attacker.unitID].name), 'rendered identity must follow the moved unit')
   }
   check(errors.length === 0, `browser errors: ${errors.join('; ')}`)

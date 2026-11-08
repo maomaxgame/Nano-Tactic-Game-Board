@@ -53,25 +53,25 @@ try {
     check(ready() && !get('#end-turn').disabled, 'reduced motion must show a ready board immediately')
     check([...groups(0), ...groups(1)].every((group) => group.getAnimations().length === 0), 'reduced motion must not create falling animations')
   } else {
-    check(table.dataset.stage === 'arrival-player', 'initial load must introduce player units before enemies')
+    check(table.dataset.stage === 'arrival-enemy', 'initial load must introduce enemy units before players')
     locked()
-    check(groups(1).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'enemies and their health bars must remain hidden while players arrive')
-    await until(() => groups(0).every((group) => group.getAnimations().length > 0), 'player animations start')
-    const playerAnimations = groups(0).flatMap((group) => group.getAnimations())
-    for (const animation of playerAnimations) {
+    check(groups(0).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'players and their health bars must remain hidden while enemies arrive')
+    await until(() => groups(1).every((group) => group.getAnimations().length > 0), 'enemy animations start')
+    const enemyAnimations = groups(1).flatMap((group) => group.getAnimations())
+    for (const animation of enemyAnimations) {
       const frames = animation.effect.getKeyframes()
       check(/^translateY\(-/.test(frames[0].transform) && ['translateY(0px)', 'translateY(0)', 'none'].includes(frames.at(-1).transform), 'arrival must descend vertically to the existing screen anchor')
     }
-    await until(() => table.dataset.stage === 'arrival-enemy', 'enemy arrivals')
-    check(playerAnimations.every((animation) => animation.playState === 'finished'), 'every player animation must finish before any enemy begins')
-    check(groups(0).every((group) => Number(win.getComputedStyle(group).opacity) === 1), 'landed players must remain visible during enemy arrival')
+    await until(() => table.dataset.stage === 'arrival-player', 'player arrivals')
+    check(enemyAnimations.every((animation) => animation.playState === 'finished'), 'every enemy animation must finish before any player begins')
+    check(groups(1).every((group) => Number(win.getComputedStyle(group).opacity) === 1), 'landed enemies must remain visible during player arrival')
     locked()
     await until(ready, 'opening completed')
-    check(stages.join() === 'arrival-player,arrival-enemy,planning', 'opening stages must run once in player-first order')
+    check(stages.join() === 'arrival-enemy,arrival-player,planning', 'opening stages must run once in enemy-first order')
   }
   check(JSON.stringify(game) === opening, 'introduction must preserve positions, health, intents, actions and turn state')
   check(!get('#end-turn').disabled && table.getAttribute('aria-busy') === 'false', 'gameplay must unlock after the introduction')
-  report(`Initial load preserves state and ${reduced ? 'starts immediately under reduced motion' : 'lands all players before enemies, with input locked throughout'}`)
+  report(`Initial load preserves state and ${reduced ? 'starts immediately under reduced motion' : 'lands all enemies before players, with input locked throughout'}`)
 
   cell(1, 1).click(); cell(1, 2).click()
   check(table.dataset.stage === 'move', 'normal movement must work after arrival')
@@ -80,7 +80,7 @@ try {
   check(get('.tile--stacked .piece-team-0') && !get('.map-movement'), 'occupied-building rendering and movement cleanup must survive introduction')
   report('Normal selection and movement onto a building work immediately after the introduction')
 
-  for (const phase of reduced ? ['planning'] : ['arrival-player', 'arrival-enemy']) {
+  for (const phase of reduced ? ['planning'] : ['arrival-enemy', 'arrival-player']) {
     get('#restart-match').click()
     await until(() => table.dataset.stage === phase, `restart reaches ${phase}`)
     const discarded = win.fixtureGame
@@ -98,11 +98,11 @@ try {
   get('#rows').value = '11'; get('#columns').value = '13'
   get('#size-form').requestSubmit()
   check(!get('#size-dialog').open && win.fixtureGame.map.length === 11 && win.fixtureGame.map[0].length === 13, 'resizing must start the chosen board and close settings')
-  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-player'), 'resized match must follow the same introduction path')
+  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-enemy'), 'resized match must follow the same introduction path')
   await until(ready, 'resized introduction')
   get('#new-match').click()
   check(win.fixtureGame.map.length === 10 && win.fixtureGame.map[0].length === 12, 'new battle must restore default dimensions')
-  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-player'), 'new-battle handler must introduce the new match')
+  check(table.dataset.stage === (reduced ? 'planning' : 'arrival-enemy'), 'new-battle handler must introduce the new match')
   await until(ready, 'new battle introduction')
   report('Resize and new battle reuse the introduction and preserve existing dimension rules')
 
@@ -128,7 +128,7 @@ try {
     await load('movement', 'hold-artwork')
     await until(() => typeof win.fixtureReleaseArtwork === 'function', 'sprite decode held')
     await new Promise((resolve) => setTimeout(resolve, 600))
-    check(table.dataset.stage === 'arrival-player' && groups(0).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'cold artwork must keep arrivals waiting, not let invisible units finish')
+    check(table.dataset.stage === 'arrival-enemy' && groups(1).every((group) => Number(win.getComputedStyle(group).opacity) === 0), 'cold artwork must keep arrivals waiting, not let invisible units finish')
     locked()
     win.fixtureReleaseArtwork()
     await until(ready, 'decoded sprite arrival')
@@ -136,7 +136,7 @@ try {
   }
 
   await load('movement', 'motion=controlled')
-  check(table.dataset.stage === 'arrival-player', 'controlled preference fixture must start normal arrivals')
+  check(table.dataset.stage === 'arrival-enemy', 'controlled preference fixture must start normal arrivals')
   win.fixtureMotion.matches = true
   win.fixtureMotion.dispatchEvent(new win.Event('change'))
   check(ready() && !get('#end-turn').disabled && [...groups(0), ...groups(1)].every((group) => group.getAnimations().length === 0), 'enabling reduced motion during arrival must immediately settle and unlock the board')

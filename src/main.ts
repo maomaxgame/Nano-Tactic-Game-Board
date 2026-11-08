@@ -1,6 +1,6 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
-import { BUILDING_HEALTH, createGame, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -23,6 +23,19 @@ app.innerHTML = `
         <span id="mission-end"></span><span id="mission-wave"></span>
       </div>
       <p class="wave-announcement" id="wave-announcement" role="status" aria-live="polite" hidden></p>
+    </section>
+    <nav class="unit-roster" aria-label="Unités du joueur" lang="fr">
+      <p class="army-heading" id="army-status">Vos unités</p>
+      <ol id="unit-roster"></ol>
+    </nav>
+    <section class="selected-unit" id="selected-unit" aria-label="Unité sélectionnée" lang="fr" hidden>
+      <div id="selected-unit-detail"></div>
+      <button class="button button--secondary" id="aim-toggle" type="button" aria-pressed="false">Viser</button>
+      <p class="aim-hint" id="aim-hint"></p>
+    </section>
+    <section class="deployment-panel" id="deployment-panel" aria-label="Placement initial" lang="fr" hidden>
+      <p id="deployment-info" role="status" aria-live="polite"></p>
+      <button class="button button--primary" id="start-battle" type="button">Commencer</button>
     </section>
     <div class="game-controls">
       <button class="button button--secondary" id="undo-move" type="button" lang="fr" disabled>annuler dernier deplacement</button>
@@ -103,6 +116,14 @@ const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
 const undoMoveButton = document.querySelector<HTMLButtonElement>('#undo-move')!
+const unitRoster = document.querySelector<HTMLOListElement>('#unit-roster')!
+const missionPanel = document.querySelector<HTMLElement>('.mission-panel')!
+new ResizeObserver(() => {
+  app.style.setProperty('--roster-top', `${missionPanel.offsetTop + missionPanel.offsetHeight + 10}px`)
+}).observe(missionPanel)
+const selectedPanel = document.querySelector<HTMLElement>('#selected-unit')!
+const aimButton = document.querySelector<HTMLButtonElement>('#aim-toggle')!
+const startBattleButton = document.querySelector<HTMLButtonElement>('#start-battle')!
 const movementPreviewStatus = document.querySelector<HTMLElement>('#movement-preview-status')!
 const newMatchButton = document.querySelector<HTMLButtonElement>('#new-match')!
 const resultPanel = document.querySelector<HTMLElement>('#battle-result')!
@@ -128,8 +149,9 @@ const rowsInput = document.querySelector<HTMLInputElement>('#rows')!
 const columnsInput = document.querySelector<HTMLInputElement>('#columns')!
 const errorMessage = document.querySelector<HTMLElement>('#size-error')!
 let setupMap = createScenario()
-let game = createGame(setupMap)
+let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
+let aiming = false
 let highlightedEnemyOrder: number | null = null
 let hoveredCell: Position | null = null
 let previewedTarget: Position | null = null
@@ -226,7 +248,59 @@ function directionSymbol(from: Position, to: Position): string {
   return y === 0 ? (x > 0 ? '→' : '←') : x === 0 ? (y > 0 ? '↓' : '↑') : y > 0 ? (x > 0 ? '↘' : '↙') : (x > 0 ? '↗' : '↖')
 }
 
-function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[]): string {
+function renderFriendlyUnits(map: GameCell[][]) {
+  const focused = unitRoster.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.unitId : null
+  const units = map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ unit: cell.unit, row, column }] : []))
+    .sort((a, b) => a.unit.unitID - b.unit.unitID)
+  const canSelect = !playback.busy && game.turn === 0 && game.winner === null
+  const current = selected && map[selected.row]?.[selected.column]?.unit
+  const friendly = current?.teamID === 0 ? current : null
+  const status = (unit: NonNullable<GameCell['unit']>) => `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span><span data-action="${unit.attacked ? 'used' : 'ready'}">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span>`
+  unitRoster.innerHTML = units.map(({ unit, row, column }) => {
+    const stats = UNIT_STATS[unit.unitID]
+    return `<li><button class="roster-unit" type="button" data-unit-id="${unit.unitID}" data-army-row="${row}" data-army-column="${column}" aria-pressed="${unit === friendly}"${canSelect ? '' : ' disabled'}><span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><span><strong>${stats.name}</strong><span class="unit-hp">${unit.health}/${stats.health} PV</span>${status(unit)}</span></button></li>`
+  }).join('')
+  if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
+  document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'
+  selectedPanel.hidden = !friendly || game.winner !== null
+  if (!friendly) aiming = false
+  document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-hp">${friendly.health}/${UNIT_STATS[friendly.unitID].health} PV · ${UNIT_STATS[friendly.unitID].movement} cases</span>${status(friendly)}` : ''
+  aimButton.hidden = game.phase === 'deployment'
+  aimButton.disabled = !friendly || !canSelect || friendly.attacked
+  aimButton.setAttribute('aria-pressed', String(aiming))
+  aimButton.textContent = aiming ? 'Annuler la visée' : 'Viser'
+  document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Choisissez une case libre dans la zone à gauche.'
+    : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
+}
+
+unitRoster.addEventListener('click', (event) => {
+  const button = (event.target as Element).closest<HTMLButtonElement>('.roster-unit')
+  if (!button || button.disabled) return
+  const position = { row: Number(button.dataset.armyRow), column: Number(button.dataset.armyColumn) }
+  if (game.map[position.row]?.[position.column]?.unit?.teamID !== 0) return
+  aiming = false
+  visual = null
+  touchDestination = null
+  selected = selected && positionKey(selected) === positionKey(position) ? null : position
+  activeCell = position
+  feedback = selected ? 'Unité sélectionnée.' : 'Unité désélectionnée.'
+  renderMap(position)
+})
+aimButton.addEventListener('click', () => {
+  if (aimButton.disabled) return
+  aiming = !aiming
+  touchDestination = null
+  renderMap()
+})
+aimButton.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !aiming || playback.busy) return
+  event.preventDefault()
+  aiming = false
+  renderMap()
+})
+
+function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>): string {
   const key = positionKey({ row, column })
   const spawn = game.winner === null && game.mission.spawns.some(({ position }) => positionKey(position) === key)
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
@@ -260,6 +334,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     isStacked ? 'tile--stacked' : '',
     isStacked && cell.unit?.teamID === 0 ? 'tile--player-building' : '',
     isSelected ? 'tile--selected' : '',
+    deployment.has(key) ? 'tile--deployment' : '',
     moves.has(key) ? 'tile--move' : '',
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
     targets.has(key) ? (inspectingEnemy ? 'tile--threatened' : 'tile--target') : '',
@@ -300,7 +375,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : strikeStage?.kind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 HP fire damage per round, burn persists after leaving fire' : ''}`
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
@@ -411,11 +486,12 @@ function renderMovementPreview(destination: Position | null) {
 function renderAttackPreview() {
   const focused = table.contains(document.activeElement) ? (document.activeElement as Element).closest<HTMLButtonElement>('.tile-button') : null
   previewedTarget = attackPreviewTarget(hoveredCell, focused ? { row: Number(focused.dataset.row), column: Number(focused.dataset.column) } : null, previewedTarget, previewPanels.some((panel) => document.activeElement === panel))
-  const suppressed = playback.busy || game.turn !== 0 || game.winner !== null || mapScroll.classList.contains('map-scroll--dragging')
-  renderMovementPreview(suppressed ? null : touchDestination ?? previewedTarget)
+  const suppressed = playback.busy || game.phase === 'deployment' || game.turn !== 0 || game.winner !== null || mapScroll.classList.contains('map-scroll--dragging')
+  renderMovementPreview(suppressed || aiming ? null : touchDestination ?? previewedTarget)
   const enemyPlans = renderWarningConnections(suppressed ? null : previewedTarget)
   const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
-  const preview = suppressed ? null : forecastPreview(game, selected, previewedTarget)
+  const targetCell = previewedTarget && game.map[previewedTarget.row]?.[previewedTarget.column]
+  const preview = suppressed || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
     ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length) : [], 'player')
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
@@ -545,11 +621,12 @@ function renderMap(focus?: Position) {
   const selectedUnit = selected ? displayedMap[selected.row]?.[selected.column]?.unit : null
   const inspectingEnemy = selectedUnit?.teamID === 1
   const preview = selected && !playback.busy && game.turn === 0 && game.winner === null ? previewUnit(game, selected) : { moves: [], range: [], targets: [] }
-  const moves = new Set(preview.moves.map(positionKey))
+  const deployment = new Set(deploymentCells(game).map(positionKey))
+  const moves = new Set((game.phase === 'deployment' && selectedUnit?.teamID === 0 ? deploymentCells(game) : aiming ? [] : preview.moves).map(positionKey))
   const range = new Set(preview.range.map(positionKey))
-  const targets = new Set(preview.targets.map(positionKey))
+  const targets = new Set(preview.targets.filter(({ row, column }) => displayedMap[row][column].unit !== null).map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
-  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans)))
+  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment)))
 
   if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
     table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
@@ -574,6 +651,7 @@ function renderMap(focus?: Position) {
   table.setAttribute('aria-busy', String(playback.busy))
   renderConnections(plans)
   renderEnemyOrder()
+  renderFriendlyUnits(displayedMap)
   mapScroll.scrollTop = scrollTop
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })
@@ -594,10 +672,15 @@ function renderMap(focus?: Position) {
   waveAnnouncement.hidden = !countdown?.announcement
   document.querySelector<HTMLElement>('#wave-report-detail')!.textContent = game.waveReport.join(' ')
   waveReport.hidden = game.waveReport.length === 0
-  endTurnButton.disabled = playback.busy || game.turn !== 0 || game.winner !== null
+  endTurnButton.disabled = playback.busy || game.phase === 'deployment' || game.turn !== 0 || game.winner !== null
   undoMoveButton.disabled = playback.busy || !canUndoMovement(game)
   undoMoveButton.hidden = displayedGame.winner !== null
   endTurnButton.hidden = displayedGame.winner !== null
+  const deploying = game.phase === 'deployment' && game.winner === null
+  document.querySelector<HTMLElement>('#deployment-panel')!.hidden = !deploying
+  document.querySelector<HTMLElement>('#deployment-info')!.textContent = deploying ? 'Placez librement vos unités dans la zone à gauche, puis commencez. Les ennemis joueront en premier.' : ''
+  startBattleButton.hidden = !deploying
+  startBattleButton.disabled = !deploying || playback.busy
   endTurnButton.innerHTML = game.turn === 1 && displayedGame.winner === null ? 'Tour ennemi…' : 'Fin du tour <span aria-hidden="true">↗</span>'
   const outcome = battleResult(game, playback.busy)
   const enteringResult = resultPanel.hidden && outcome !== null
@@ -643,7 +726,7 @@ function clearTimers() {
 }
 
 async function presentArrivals(): Promise<void> {
-  const teams = ([0, 1] as const).filter((team) => game.map.some((row) => row.some((cell) => cell.unit?.teamID === team)))
+  const teams = ([1, 0] as const).filter((team) => game.map.some((row) => row.some((cell) => cell.unit?.teamID === team)))
   if (reducedMotion.matches || !teams.length) return
   const currentGame = game
   const animations: Animation[] = []
@@ -813,8 +896,9 @@ function startMatch(map: Cell[][], message: string) {
   finishPan()
   dragged = false
   setupMap = map
-  game = createGame(setupMap)
+  game = createGame(setupMap, Math.random, true)
   selected = null
+  aiming = false
   hoveredCell = null
   previewedTarget = null
   touchDestination = null
@@ -1037,10 +1121,28 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   if (playback.busy || game.turn !== 0 || game.winner !== null) return
   touchDestination = null
   activeCell = position
+  if (game.phase === 'deployment') {
+    visual = null
+    const unit = game.map[position.row]?.[position.column]?.unit
+    if (unit?.teamID === 0) {
+      selected = selected && positionKey(selected) === positionKey(position) ? null : position
+      feedback = selected ? 'Unité sélectionnée. Choisissez une case libre de la zone de départ.' : 'Unité désélectionnée.'
+    } else if (selected && deployUnit(game, selected, position)) {
+      selected = position
+      feedback = 'Position de départ modifiée. Vous pouvez encore repositionner cette unité.'
+      sounds.play('confirm')
+    } else {
+      feedback = 'Placement impossible : choisissez une case libre et praticable dans la zone à gauche.'
+      visual = { kind: 'failure', position, reason: feedback }
+    }
+    renderMap(position)
+    return
+  }
   const before = actionSnapshot()
-  const result = chooseCell(game, selected, position, attackIntent, deselectEnemy)
+  const result = chooseCell(game, selected, position, attackIntent || aiming, deselectEnemy)
   selected = result.selected
   feedback = result.message
+  if (result.effect?.kind === 'attack' || !selected) aiming = false
   if (result.effect) void presentAction(result.effect, before, position)
   else renderMap(position)
 }
@@ -1051,6 +1153,11 @@ table.addEventListener('keydown', (event) => {
   touchDestination = null
   if (event.key === 'Escape' && selected && !playback.busy) {
     event.preventDefault()
+    if (aiming) {
+      aiming = false
+      renderMap(activeCell)
+      return
+    }
     selected = null
     feedback = 'Unit deselected.'
     sounds.play('back')
@@ -1079,7 +1186,7 @@ table.addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
   const position = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
-  if (event instanceof PointerEvent && event.pointerType === 'touch' && !playback.busy && movementPreview(game, selected, position)
+  if (event instanceof PointerEvent && event.pointerType === 'touch' && !aiming && !playback.busy && movementPreview(game, selected, position)
     && (!touchDestination || positionKey(touchDestination) !== positionKey(position))) {
     touchDestination = position
     renderAttackPreview()
@@ -1096,18 +1203,21 @@ undoMoveButton.addEventListener('click', () => {
   hoveredCell = null
   previewedTarget = null
   selected = movement.to
+  aiming = false
   activeCell = movement.to
   feedback = `Déplacement annulé : retour à la case ${movement.to.row + 1},${movement.to.column + 1}.`
   sounds.play('back')
   renderMap()
 })
 
-async function beginEnemyTurn() {
-  if (playback.busy || !endTurn(game)) return
+async function beginEnemyTurn(opening = false) {
+  if (playback.busy || !(opening ? startBattle(game) : endTurn(game))) return
   sounds.play('confirm')
   selected = null
+  aiming = false
   touchDestination = null
   highlightedEnemyOrder = null
+  visual = null
   feedback = 'Resolving locked attacks, then enemy repositioning.'
   const currentGame = game
   if (!await playback.play([{ duration: 350, show: () => renderMap() }])) return
@@ -1133,6 +1243,7 @@ async function beginEnemyTurn() {
 }
 
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
+startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
   startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'New mission generated. Read its objective above.')
 }

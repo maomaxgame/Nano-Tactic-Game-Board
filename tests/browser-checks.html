@@ -12,7 +12,7 @@ const frame = document.querySelector('iframe'), status = document.querySelector(
 await new Promise((resolve) => document.querySelector('#run').addEventListener('click', resolve, { once: true }))
 document.querySelector('#run').remove()
 status.textContent = `Running browser regression suite (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)…`
-const scenarios = ['unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'missions']
+const scenarios = ['tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
 let failures = 0
 for (const name of scenarios) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches

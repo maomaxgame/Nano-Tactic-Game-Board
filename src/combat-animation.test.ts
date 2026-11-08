@@ -1,6 +1,15 @@
-import { attackOutcome, createGame, endTurn, moveUnit, enemyTurnOrder, enemyAttackPreviews, enemyTurnActions, type AttackForecast, type Game } from './game.js'
+import { attackOutcome, createGame as createBalancedGame, endTurn, moveUnit, enemyTurnOrder, enemyAttackPreviews, enemyTurnActions, type AttackForecast, type Game } from './game.js'
 import type { Cell } from './map.js'
 import * as animation from './combat-animation.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -174,7 +183,7 @@ const original = api.intentConnections(enemyAttackPreviews(intentions))
 assert(original.length === 1 && original[0].order === 1 && original[0].from.x === 50 && original[0].to.x === 0 && original[0].from.y === 230, 'warning endpoints and order must match the locked enemy attack')
 attackOutcome(intentions, { row: 1, column: 1 }, { row: 1, column: 2 })
 const shifted = api.intentConnections(enemyAttackPreviews(intentions))
-assert(shifted[0].from.x === 100 && shifted[0].to.x === 50, 'pushing attacker must shift both locked endpoints')
+assert(shifted[0].from.x === 100 && shifted[0].to.x === 0, 'pushed Rifle must preserve its firing direction and show the actual first impact')
 const killed = field()
 killed.map[1][2].unit!.health = 1
 attackOutcome(killed, { row: 1, column: 1 }, { row: 1, column: 2 })

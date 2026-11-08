@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactical flow browser checks</title>
+<style>
+  body { margin: 12px; background: #10171c; color: #ecf2ef; font: 14px system-ui; }
+  iframe { display: block; width: 100%; height: 800px; border: 1px solid #697780; }
+  li { margin: 6px 0; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Running tactical flow checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=tactical-flow" title="Tactical deployment fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+let count = 0
+function check(condition, message) { if (!condition) throw new Error(message) }
+function report(message) { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item); count++ }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady && frame.contentWindow.fixtureGame && frame.contentDocument?.querySelector('.tile-unit'), 'fixture loaded')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = (selector) => doc.querySelector(selector)
+  const all = (selector) => [...doc.querySelectorAll(selector)]
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  const deployReady = () => win.fixtureGame.phase === 'deployment' && !get('#start-battle')?.disabled
+  check(get('#unit-roster'), 'friendly unit roster must exist')
+  await until(deployReady, 'enemy arrival followed by editable deployment')
+  check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden, 'all friendly units stay listed without a selected card')
+  check(get('#end-turn').disabled && get('#undo-move').disabled, 'combat controls must be locked during deployment')
+  check(all('.tile--deployment').length > 0 && all('.tile--deployment').every(tile => Number(tile.firstElementChild.dataset.column) < 3), 'deployment cells must stay within existing left quarter')
+  const player = win.fixtureGame.map[2][0].unit, health = player.health
+  cell(2, 0).click(); cell(2, 2).click()
+  check(win.fixtureGame.map[2][0].unit === player && !win.fixtureGame.map[2][2].unit, 'mountain placement must fail without moving unit')
+  check(!get('#action-feedback').classList.contains('sr-only') && get('#action-feedback').textContent.includes('Placement impossible'), 'invalid placement must give visible feedback')
+  get('#unit-roster [data-unit-id="1"]').click()
+  check(!get('.effect-badge--failure'), 'roster selection must clear stale invalid-placement marker')
+  get('#unit-roster [data-unit-id="0"]').click()
+  cell(3, 1).click()
+  check(win.fixtureGame.map[2][0].unit === player, 'open water placement must fail')
+  cell(2, 4).click()
+  check(win.fixtureGame.map[2][0].unit === player, 'outside-zone placement must fail')
+  cell(2, 1).click()
+  check(win.fixtureGame.map[2][1].unit === player && !player.moved && !player.attacked && player.health === health, 'placement must spend no health or combat action')
+  cell(1, 1).click()
+  check(win.fixtureGame.map[1][1].unit === player, 'same unit may be repositioned repeatedly before confirmation')
+  cell(8, 0).click(); cell(7, 0).click()
+  frame.style.width = '360px'; frame.style.height = '568px'
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  const selectedBounds = get('#selected-unit').getBoundingClientRect(), deploymentBounds = get('#deployment-panel').getBoundingClientRect()
+  const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  check(!overlaps(selectedBounds, deploymentBounds), 'short mobile selected card must not overlap deployment confirmation')
+  check(!overlaps(get('#unit-roster').parentElement.getBoundingClientRect(), selectedBounds), 'short mobile roster must not cover selected card')
+  frame.style.width = '100%'; frame.style.height = '800px'
+  report('Left-zone deployment validates terrain and boundaries, allows free repositioning and preserves actions')
+
+  get('#start-battle').click()
+  check(win.fixtureGame.turn === 1 && win.fixtureGame.phase === 'opening' && get('#end-turn').disabled, 'Commencer must give enemies first action and lock player input')
+  await until(ready, 'opening enemy attack and movement complete')
+  check(win.fixtureGame.playerTurn === 1 && win.fixtureGame.completedRounds === 0, 'first player turn stays round 1')
+  check(win.fixtureGame.map[4][0].unit.health === 4, 'enemy Rifle must attack before player control')
+  check(get('#start-battle').hidden && !get('#deployment-info').textContent, 'deployment controls must clear after confirmation')
+  report('Commencer plays enemy attacks and movement before player turn 1 without consuming a survival round')
+  get('#unit-roster [data-unit-id="3"]').click()
+  const beforeRoster = JSON.stringify(win.fixtureGame)
+  get('#unit-roster [data-unit-id="2"]').click()
+  check(JSON.stringify(win.fixtureGame) === beforeRoster && get('#unit-roster [data-unit-id="2"]').getAttribute('aria-pressed') === 'true', 'roster must select adjacent ally without executing Pusher attack')
+  get('#aim-toggle').focus(); get('#aim-toggle').click()
+  get('#aim-toggle').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  check(get('#aim-toggle').getAttribute('aria-pressed') === 'false', 'Escape on aim control must cancel targeting while retaining selection')
+  report('Roster selection never spends an action and focused keyboard aiming can be cancelled')
+
+  cell(1, 1).click()
+  check(!get('#selected-unit').hidden && get('#selected-unit').textContent.includes('Cutter'), 'selected friendly needs matching detail card')
+  const roster = () => get('#unit-roster [data-unit-id="0"]')
+  check(roster().getAttribute('aria-pressed') === 'true' && roster().textContent.includes('Déplacement disponible'), 'selected roster entry must expose selection and move status')
+  cell(1, 0).click()
+  await until(ready, 'player move')
+  check(roster().textContent.includes('Déplacement utilisé') && roster().textContent.includes('Action disponible'), 'movement must update only movement state')
+  get('#undo-move').click()
+  check(win.fixtureGame.map[1][1].unit === player && roster().textContent.includes('Déplacement disponible'), 'undo must restore displayed movement availability')
+  cell(1, 1).click()
+  check(get('#selected-unit').hidden && all('#unit-roster button').length === 4, 'deselection clears card while keeping roster')
+  get('#unit-roster [data-unit-id="2"]').click()
+  cell(6, 1).click()
+  await until(ready, 'ordinary grenade movement')
+  check(win.fixtureGame.map[6][1].unit?.unitID === 2 && !win.fixtureGame.map[6][1].unit.attacked, 'ordinary empty-cell click must move Grenadier rather than fire')
+  get('#undo-move').click()
+  const snapshot = JSON.stringify(win.fixtureGame)
+  get('#aim-toggle').click()
+  cell(6, 4).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(get('#aim-toggle').getAttribute('aria-pressed') === 'true' && all('[data-blast="player"]').length === 5, 'aim control must expose empty-cell blast preview')
+  check(JSON.stringify(win.fixtureGame) === snapshot, 'aim and preview must not mutate game')
+  cell(6, 4).dispatchEvent(new win.PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+  await until(ready, 'empty forest grenade impact')
+  check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, 'touch aim must ignite empty forest and spend action')
+  check(get('#unit-roster [data-unit-id="2"]').textContent.includes('Action utilisée') && get('#aim-toggle').disabled, 'roster and aim availability must reflect committed attack')
+  report('Roster and selected card track selection, movement, undo, explicit touch aim and consumed actions')
+
+  frame.style.width = '360px'
+  await new Promise(win.requestAnimationFrame)
+  const bounds = get('#unit-roster').getBoundingClientRect(), card = get('#selected-unit').getBoundingClientRect()
+  check(bounds.left >= 0 && bounds.right <= 360 && card.left >= 0 && card.right <= 360, 'roster and selected detail must fit narrow viewport')
+  check(get('#end-turn').getBoundingClientRect().right <= 360 && !get('#end-turn').disabled, 'end-turn control must remain accessible on narrow viewport')
+  report('Flat roster, selected card and existing controls fit a 360px viewport')
+
+  get('#restart-match').click()
+  await until(deployReady, 'restart deployment')
+  check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden && win.fixtureGame.map[6][4].fireUntilRound === undefined, 'restart must restore fresh roster and clear old selection and fire')
+  get('#start-battle').click()
+  get('#restart-match').click()
+  const restarted = win.fixtureGame
+  await until(deployReady, 'restart during opening phase')
+  check(win.fixtureGame === restarted && restarted.phase === 'deployment' && restarted.map[4][0].unit.health === 7, 'stale opening playback must not damage restarted match')
+  report('Restart cancels opening playback and restores unspent deployment state')
+  get('#start-battle').click()
+  await until(ready, 'keyboard aiming match')
+  cell(6, 0).click(); cell(6, 4).focus()
+  cell(6, 4).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }))
+  await until(ready, 'keyboard empty-cell grenade attack')
+  check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, 'keyboard A must fire at a focused empty cell')
+  report('Keyboard targeting fires at empty terrain with the same blast and action rules')
+  status.textContent = `${count} tactical flow checks passed`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

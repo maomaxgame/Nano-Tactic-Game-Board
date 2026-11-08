@@ -1,6 +1,15 @@
 import * as engine from './game.js'
-import { attackForecast, attackOutcome, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, undoLastMovement, type Game, type GameCell, type GameUnit, type Position, type StrikeEffect, type EnemyAction } from './game.js'
+import { attackForecast, attackOutcome, createGame as createBalancedGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, undoLastMovement, type Game, type GameCell, type GameUnit, type Position, type StrikeEffect, type EnemyAction } from './game.js'
 import type { Cell } from './map.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -119,7 +128,7 @@ test('reinforcements contacting a burning cell receive the same immediate burn',
   game.mission = { kind: 'survival', turnLimit: 10, nextWaveTurn: 2, spawns: [{ position: p(4, 6), unitID: 3 }] }
   cell(game, 4, 6).groundTypeID = 3; cell(game, 4, 6).fireUntilRound = 4
   const actions = round(game)
-  assert(unit(game, 4, 6).health === 11 && unit(game, 4, 6).burnUntilRound === 3, 'new unit must lose 1 HP immediately on its burning spawn')
+  assert(unit(game, 4, 6).health === 9 && unit(game, 4, 6).burnUntilRound === 3, 'new unit must lose 1 HP immediately on its burning spawn')
   assert(actions.some(a => a.kind !== 'move' && a.outcome.effects.some(e => String(e.cause) === 'fire')), 'spawn burn needs visible damage feedback')
 })
 

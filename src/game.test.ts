@@ -1,7 +1,16 @@
-import { attack, attackForecast, attackRange, canUndoMovement, createGame, endTurn, enemyTurnActions, hasAvailableActions, moveUnit, movementPath, previewUnit, reachableCells, runEnemyTurn, undoLastMovement, unitStatus } from './game.js'
+import { attack, attackForecast, attackRange, canUndoMovement, createGame as createBalancedGame, endTurn, enemyTurnActions, hasAvailableActions, moveUnit, movementPath, previewUnit, reachableCells, runEnemyTurn, undoLastMovement, unitStatus } from './game.js'
 import * as engine from './game.js'
 import type { Game, GameCell, Position } from './game.js'
 import { createExampleMap, type Cell } from './map.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -59,14 +68,14 @@ test('forecast and commit include a direct hit and one-cell push without preview
   assert(game.map[2][1].unit?.attacked === true, 'attack budget must be spent once')
 })
 
-test('diagonal ranged attacks deal damage without moving the target', () => {
+test('diagonal Rifle attacks are rejected without moving or damaging the target', () => {
   const map = field()
   map[2][1].unit!.unitID = 1
   map[2][2].unit = null
   map[3][2].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
-  assert(attack(game, p(2, 1), p(3, 2)), 'diagonal ranged attack must remain legal')
-  assert(game.map[3][2].unit?.health === 9 && game.map[3][3].unit === null, 'ranged shot must leave the survivor on its original cell')
+  assert(!attack(game, p(2, 1), p(3, 2)), 'diagonal Rifle attack must reject')
+  assert(game.map[3][2].unit?.health === 12 && game.map[3][3].unit === null, 'ranged shot must leave the survivor on its original cell')
 })
 
 test('direct-fire shooters never push at any range or damage cells behind the victim on either team', () => {
@@ -135,7 +144,7 @@ test('Pusher preserves blocked collisions, terrain deaths and safe bridges', () 
     else if (scenario === 'bridge') assert(!outcome.push?.blocked && game.map[2][3].unit?.health === 12, 'bridge must support an unharmed pushed enemy')
     else {
       assert(outcome.push?.blocked === true && game.map[2][2].unit?.health === 11, 'blocked victim loses only one collision HP and stays put')
-      if (scenario === 'unit') assert(game.map[2][3].unit?.health === 9, 'blocking ally suffers existing collision damage')
+      if (scenario === 'unit') assert(game.map[2][3].unit?.health === 10, 'blocker allied to Pusher is immune to opposing collision')
       if (scenario === 'building') assert(hp(game, 2, 3) === 3, 'blocking building suffers existing collision damage')
     }
   }
@@ -224,14 +233,14 @@ test('invalid, used, out-of-turn and terminal attacks never mutate state', () =>
   }
 })
 
-test('movement retains three-step allied passage, paths and single-use budget', () => {
+test('movement retains allied passage, role budget and single-use movement', () => {
   const map = field()
   map[2][2].unit!.teamID = 0
   map[4][0].unit = { unitID: 0, teamID: 1 }
   const game = createGame(map)
   const ally = game.map[2][2].unit
   assert(JSON.stringify(movementPath(game, p(2, 1), p(2, 4))) === JSON.stringify([p(2, 2), p(2, 3), p(2, 4)]), 'path must cross ally along shortest route')
-  assert(!moveUnit(game, p(2, 1), p(2, 2)) && !moveUnit(game, p(2, 1), p(2, 5)), 'occupied and four-step destinations must reject')
+  assert(!moveUnit(game, p(2, 1), p(2, 2)) && !moveUnit(game, p(2, 1), p(2, 7)), 'occupied and beyond-five-step destinations must reject')
   assert(moveUnit(game, p(2, 1), p(2, 4)) && game.map[2][2].unit === ally, 'allied passage must preserve ally')
   assert(!moveUnit(game, p(2, 4), p(2, 5)), 'second move must reject')
 })
@@ -261,9 +270,9 @@ test('unit ranges and move-before-attack are preserved while attacks end player 
       map[2][1 + range].unit = { unitID: 0, teamID: 1 }
       const game = createGame(map)
       assert(attackRange(game, p(2, 1)).some(({ row, column }) => row === 2 && column === 1 + range), 'maximum range must remain legal')
-      assert(!attackRange(game, p(2, 1)).some(({ row, column }) => row === 2 && column === 2 + range), 'range must not grow')
-      if (moveFirst) assert(moveUnit(game, p(2, 1), p(1, 2)), 'move before attack must work')
-      const from = moveFirst ? p(1, 2) : p(2, 1)
+      assert(attackRange(game, p(2, 1)).some(({ row, column }) => row === 2 && column === 2 + range) === (unitID === 1), 'only Rifle extends to board edge')
+      if (moveFirst) assert(moveUnit(game, p(2, 1), unitID === 1 ? p(2, 2) : p(1, 2)), 'move before attack must work')
+      const from = moveFirst ? (unitID === 1 ? p(2, 2) : p(1, 2)) : p(2, 1)
       assert(attack(game, from, p(2, 1 + range)), 'attack must remain available')
       if (!moveFirst) assert(!moveUnit(game, from, p(3, 1)), 'move after attack must be rejected')
       assert(!hasAvailableActions(game), 'sole player must have no action after both budgets are spent')
@@ -389,7 +398,7 @@ test('enemy preparation routes around terrain and publishes next intentions befo
   endTurn(game)
   const actions = Array.from(enemyTurnActions(game))
   const move = actions.find((action) => action.kind === 'move')
-  assert(move?.kind === 'move' && move.path.length <= 3 && !move.path.some(({ row, column }) => row === 3 && column === 7), 'preparation must use legal route around mountain')
+  assert(move?.kind === 'move' && move.path.length <= 5 && !move.path.some(({ row, column }) => row === 3 && column === 7), 'preparation must use legal route around mountain')
   assert(game.turn === 0 && game.playerTurn === 2 && intentions(game).length === 1, 'next intention must exist when player receives control')
 })
 
@@ -406,7 +415,7 @@ test('resuming a completed enemy generator does not advance or attack twice', ()
 
 test('a translated off-map intention cancels rather than retargeting', () => {
   const map = field()
-  map[2][1].unit = { unitID: 1, teamID: 1 }
+  map[2][1].unit = { unitID: 2, teamID: 1 }
   map[2][2].unit = { unitID: 0, teamID: 0 }
   map[1][0].buildingID = 1
   const game = createGame(map)
@@ -506,18 +515,16 @@ test('direct shots stop at intact buildings and mountains, but pass ruins and no
   }
 })
 
-test('non-45-degree direct rays visit every crossed cell in both directions', () => {
-  for (const reverse of [false, true]) for (const blocker of [p(1, 2), p(2, 2)]) {
+test('Rifle rejects non-cardinal aim in both directions without changing any state', () => {
+  for (const reverse of [false, true]) {
     const map = field()
     for (const row of map) for (const cell of row) cell.unit = null
     const from = reverse ? p(2, 3) : p(1, 1), to = reverse ? p(1, 1) : p(2, 3)
     map[from.row][from.column].unit = { unitID: 1, teamID: 0 }
     map[to.row][to.column].unit = { unitID: 0, teamID: 1 }
-    map[blocker.row][blocker.column].unit = { unitID: 0, teamID: 0 }
     const game = createGame(map)
-    const outcome = engine.attackOutcome(game, from, to)!
-    assert(outcome.effects.length === 1 && JSON.stringify(outcome.effects[0].position) === JSON.stringify(blocker), 'diagonal ray must not skip a crossed blocker')
-    assert(game.map[to.row][to.column].unit?.health === 12, 'target behind diagonal blocker stays intact')
+    const before = JSON.stringify(game)
+    assert(engine.attackOutcome(game, from, to) === null && JSON.stringify(game) === before, 'non-cardinal shot must reject without spending actions or damage')
   }
 })
 
@@ -752,7 +759,7 @@ test('allied pushes preserve lethal water, safe bridges and actual collision dam
   }
 })
 
-test('other roles still reject deliberate allied targets and Pusher cannot target itself', () => {
+test('Cutter rejects allied targets while ranged roles and Pusher permit them without self-targeting', () => {
   for (const unitID of [0, 1, 2, 3] as const) {
     const map = field()
     map[2][1].unit = { unitID, teamID: 0 }
@@ -761,7 +768,7 @@ test('other roles still reject deliberate allied targets and Pusher cannot targe
     const game = createGame(map, () => 0)
     const before = JSON.stringify(game)
     assert(attackForecast(game, p(2, 1), p(2, 1)) === null, 'self targeting must stay illegal')
-    if (unitID !== 3) assert(attackForecast(game, p(2, 1), p(2, 2)) === null && !attack(game, p(2, 1), p(2, 2)), 'only Pusher gains direct allied targeting')
+    assert((attackForecast(game, p(2, 1), p(2, 2)) !== null) === (unitID !== 0), 'Cutter alone rejects direct allied targeting')
     assert(JSON.stringify(game) === before, 'rejected targets must leave all flags and state untouched')
   }
 })

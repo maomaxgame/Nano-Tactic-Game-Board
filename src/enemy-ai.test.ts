@@ -1,6 +1,15 @@
-import { attack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, UNIT_STATS } from './game.js'
+import { attack, createGame as createBalancedGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, UNIT_STATS } from './game.js'
 import type { Game, GameUnit } from './game.js'
 import type { Cell, TeamID, UnitID } from './map.js'
+
+// These combat scenarios use authored health to isolate their original damage assertions.
+function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
+  const game = createBalancedGame(...args)
+  for (const row of game.map) for (const cell of row) {
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+  }
+  return game
+}
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -195,7 +204,7 @@ test('later attackers coordinate with an earlier push without changing initiativ
   const map = field()
   unit(map, 2, 2, 0, 1)
   unit(map, 2, 3, 0, 0)
-  unit(map, 3, 3, 1, 1)
+  unit(map, 3, 4, 1, 1)
   unit(map, 6, 8, 0, 0)
   const source = JSON.stringify(map)
   const game = createGame(map, () => 0)
@@ -229,9 +238,9 @@ test('renamed roles retain IDs, stats and accessible descriptions through real g
   const map = field()
   for (const id of [0, 1, 2, 3] as const) unit(map, 6, id, id, 0)
   unit(map, 0, 0, 3, 1)
-  const game = createGame(map, () => 0)
+  const game = createBalancedGame(map, () => 0)
   assert(UNIT_STATS.map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher', 'UI names must map to the original IDs')
-  assert([0, 1, 2, 3].map((column) => game.map[6][column].unit?.health).join(',') === '12,10,8,12', 'renaming must preserve existing map ID health values')
+  assert([0, 1, 2, 3].map((column) => game.map[6][column].unit?.health).join(',') === '5,7,6,10', 'each role must construct with its shared health')
 })
 
 function prepareMovement(game: Game, stationary: GameUnit[] = []) {
@@ -268,7 +277,7 @@ test('melee movement sets up drowning and collision attacks instead of a weaker 
 })
 
 test('Rifle and Grenade retreat while keeping useful damage in range', () => {
-  for (const [id, expectedDistance] of [[1, 3], [2, 4]] as const) {
+  for (const [id, expectedDistance] of [[1, 4], [2, 3]] as const) {
     const map = field()
     map[0][8].buildingID = 0
     unit(map, 3, 3, id, 1)
@@ -279,7 +288,7 @@ test('Rifle and Grenade retreat while keeping useful damage in range', () => {
     assert(to && Math.abs(to.row - 3) + Math.abs(to.column - 4) === expectedDistance, `${id}: retreat to a useful distant firing position`)
     const plan = target(game, to.row, to.column)
     assert(plan?.outcome?.effects.some(({ team, damage }) => team === 0 && damage === (id === 1 ? 3 : 2)), 'retreat must retain full useful weapon damage')
-    assert(moves[0].path.length <= 3, 'retreat must keep the existing movement budget')
+    assert(moves[0].path.length <= (id === 1 ? 3 : 2), 'retreat must respect role movement')
   }
 })
 
@@ -291,11 +300,11 @@ test('out-of-range ranged units advance rather than camping for support', () => 
     const game = createGame(map, () => 0)
     const moves = prepareMovement(game)
     const to = moves[0]?.to
-    assert(to && moves[0].path.length === 3 && to.row + 8 - to.column === 11, 'advance three steps along a shortest useful route when no shot is yet reachable')
+    assert(to && moves[0].path.length === (id === 1 ? 3 : 2) && to.row + 8 - to.column === (id === 1 ? 11 : 12), 'advance by the role budget along a shortest useful route')
   }
 })
 
-test('Cutter reaches melee by a shortest legal route around an obstacle', () => {
+test('Cutter uses its longer movement to prepare a stronger melee collision around an obstacle', () => {
   const map = field()
   unit(map, 3, 1, 0, 1)
   unit(map, 3, 3, 0, 0)
@@ -303,7 +312,7 @@ test('Cutter reaches melee by a shortest legal route around an obstacle', () => 
   const game = createGame(map, () => 0)
   const moves = prepareMovement(game)
   const move = moves[0]
-  assert(move && Math.abs(move.to.row - 3) + Math.abs(move.to.column - 3) === 1 && move.path.length === 3, 'use three legal steps to reach contact around the mountain')
+  assert(move && Math.abs(move.to.row - 3) + Math.abs(move.to.column - 3) === 1 && move.path.length === 5 && move.to.row === 3 && move.to.column === 4, 'five steps around mountain prepare a stronger blocked push')
   assert(!move.path.some(({ row, column }) => row === 3 && column === 2), 'approach must not cross the obstacle')
 })
 
@@ -313,6 +322,7 @@ test('equivalent melee positions prefer allied Rifle support without blocking it
   unit(map, 1, 4, 1, 1)
   unit(map, 3, 4, 0, 0)
   map[3][3].groundTypeID = 4
+  map[3][5].groundTypeID = 4
   const game = createGame(map, () => 0)
   const moves = prepareMovement(game, [game.map[1][4].unit!])
   const move = moves[0]
@@ -332,14 +342,14 @@ test('isolated enemies wait deterministically without illegal movement', () => {
 })
 
 test('ranged positioning gives immediate victory priority over a safer non-winning shot', () => {
-  for (const [id, column, health] of [[1, 7, 3], [2, 9, 2]] as const) {
+  for (const [id, row, column, health] of [[1, 1, 7, 3], [2, 2, 8, 2]] as const) {
     const map = field(7, 11)
     map[0][10].buildingID = 0
-    map[3][column].buildingID = 1
+    map[row][column].buildingID = 1
     unit(map, 3, 3, id, 1)
     unit(map, 3, 4, 0, 0)
     const game = createGame(map, () => 0)
-    game.map[3][column].buildingHealth = health
+    game.map[row][column].buildingHealth = health
     const moves = prepareMovement(game)
     const to = moves[0]?.to
     assert(to && target(game, to.row, to.column)?.outcome?.effects.some((effect) => effect.target === 'building' && effect.defeated), 'advance toward a winning shot instead of retreating toward ordinary damage')
@@ -379,6 +389,7 @@ test('planning and movement tolerate irregular map edges', () => {
 
 test('Rifle movement supports the next attack sequence instead of a player already forecast to die', () => {
   const map = field(7, 10)
+  map[0][9].buildingID = 0
   unit(map, 2, 2, 0, 1)
   unit(map, 2, 3, 0, 0)
   unit(map, 3, 2, 1, 1)
@@ -398,7 +409,7 @@ test('Pusher advances around allies when the shortest route offers no free three
   const stationary = [1, 2, 3].map((column) => game.map[3][column].unit!)
   const moves = prepareMovement(game, stationary)
   assert(moves[0] && Math.abs(moves[0].to.row - 3) + Math.abs(moves[0].to.column - 8) < 8, 'choose a free advancing stop around the allied line instead of waiting')
-  assert(moves[0].path.length <= 3 && game.map[moves[0].to.row][moves[0].to.column].unit?.teamID === 1, 'advance must respect budget and retain unit identity')
+  assert(moves[0].path.length <= 4 && game.map[moves[0].to.row][moves[0].to.column].unit?.teamID === 1, 'advance must respect budget and retain unit identity')
 })
 
 test('all three enemies keep useful movement when the first prepares a winning next attack', () => {
@@ -468,6 +479,7 @@ function protectionMap() {
   unit(map, 3, 3, 1, 1)
   unit(map, 2, 3, 0, 0)
   unit(map, 6, 8, 0, 0)
+  unit(map, 3, 7, 0, 0)
   map[4][3].groundTypeID = 1
   return map
 }
@@ -479,7 +491,7 @@ test('enemy Pusher saves an ally from a lethal player push and translates the al
   const before = JSON.stringify(game)
   const plans = enemyAttackPreviews(game)
   assert(plans[0]?.to?.row === 3 && plans[0].to.column === 3 && plans[0].outcome?.push?.to.column === 4, 'Pusher must announce a safe allied rescue rather than wait')
-  assert(plans[0].outcome.damage === 0 && plans[1]?.from.column === 4 && plans[1].to?.row === 2 && plans[1].to.column === 3, 'rescued Rifle must keep a useful shot from its projected displaced position')
+  assert(plans[0].outcome.damage === 0 && plans[1]?.from.column === 4 && plans[1].to?.row === 3 && plans[1].to.column === 7, 'rescued Rifle must keep a useful shot from its projected displaced position')
   assert(JSON.stringify(game) === before && JSON.stringify(map) === source, 'defensive planning and forecasts must remain pure')
   const ally = game.map[3][3].unit!
   endTurn(game)

@@ -162,7 +162,7 @@ try {
   report('Real UI movement onto and away from ruins preserves normal sizing without stale units')
 
   const table = doc.querySelector('#map-table')
-  const unit = (teamID) => ({ unitID: 0, teamID, health: 12, moved: false, attacked: false })
+  const unit = (teamID) => ({ unitID: 0, teamID, health: 5, moved: false, attacked: false })
   const buildingLayout = (button) => ['.tile-building', '.tile-health--building'].map((selector) => {
     const rect = button.querySelector(selector).getBoundingClientRect()
     return [rect.left, rect.top, rect.width, rect.height]

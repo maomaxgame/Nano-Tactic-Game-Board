@@ -99,11 +99,11 @@ try {
   }
   report('Minimal edge HUD remains readable over fullscreen board, desktop and 360px')
   c.get('#end-turn').click()
-  check(c.cell(0, 0).getAttribute('aria-label').includes('12 of 12 health'), 'blocking cannot show damage before its impact')
+  check(c.cell(0, 0).getAttribute('aria-label').includes('5 of 5 health'), 'blocking cannot show damage before its impact')
   await until(() => c.cell(0, 0).querySelector('.effect-badge')?.textContent.includes('BLOCAGE'), 'spawn-block hit animation')
   check(c.cell(0, 0).parentElement.classList.contains('tile--impact') && c.get('#end-turn').disabled, 'blocking damage needs visible impact while input stays locked')
   await until(c.ready, 'blocking damage playback complete')
-  check(c.cell(0, 0).getAttribute('aria-label').includes('10 of 12 health'), 'blocking must cost exactly 2 HP')
+  check(c.cell(0, 0).getAttribute('aria-label').includes('3 of 5 health'), 'blocking must cost exactly 2 HP')
   check(!c.cell(0, 0).querySelector('.piece-team-1') && c.cell(0, 1).querySelector('.piece-team-1') && c.cell(0, 2).querySelector('.piece-team-1'), 'one blocked spawn must not cancel other two')
   check(!c.get('.spawn-marker') && c.get('#wave-announcement').hidden && c.get('#mission-wave').textContent.includes('dans 3 tours'), 'arrival removes warning and schedules next countdown')
   check(c.get('#wave-report').textContent.includes('2 dégâts') && c.get('#wave-report').textContent.includes('Renfort arrivé'), 'arrival report explains both outcomes')
@@ -113,6 +113,7 @@ try {
   report('Partial blocking, one-time 2 HP damage, individual arrivals, next schedule and restart cleanup')
 
   c = await load('mission-bonus')
+  Object.assign(c.win.fixtureGame.map[1][1].unit, { unitID: 2, health: 6 })
   check(c.get('#secondary-objective').textContent.includes('Perfect unités') && c.get('#secondary-objective').dataset.state === 'active', 'one secondary objective must remain visible')
   c.cell(1, 1).click()
   c.cell(1, 2).focus()
@@ -160,6 +161,7 @@ try {
   report('Survival elimination victory cancels pending wave and shows independent secondary success')
 
   c = await load('mission-order')
+  Object.assign(c.win.fixtureGame.map[3][2].unit, { unitID: 3, health: 10 })
   c.cell(2, 2).click(); c.cell(2, 4).click()
   await until(c.ready, 'clear locked target')
   c.cell(4, 2).click(); c.cell(3, 2).click()

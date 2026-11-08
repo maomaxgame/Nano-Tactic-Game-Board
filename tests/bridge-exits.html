@@ -27,7 +27,7 @@ try {
     Object.assign(game, { turn: 0, winner: null, enemyIntents: [] })
     game.map[3][3].unit = { unitID: id, teamID: 0, health: UNIT_STATS[id].health, moved: false, attacked: false }
     Object.assign(game.map[3][3], { groundTypeID: 1, buildingID: 3 })
-    game.map[9][10].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
+    game.map[9][10].unit = { unitID: 0, teamID: 1, health: UNIT_STATS[0].health, moved: false, attacked: false }
     Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
     cell(3, 3).click(); cell(row, column).click()
     check(table.dataset.stage === 'move', 'unit must start leaving its bridge')

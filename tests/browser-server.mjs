@@ -38,12 +38,14 @@ const server = await createServer({
         export * from '/src/game.ts'
         import { createGame as realCreate, enemyTurnActions as realActions } from '/src/game.ts'
         const mode = ${JSON.stringify(mode)}
-        export function createGame(map) {
+        export function createGame(map, random, deployment = false) {
           let first = true
-          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 })
+          // Authored combat checks start in battle; the tactical-flow fixture exercises real deployment.
+          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 }, mode === 'tactical-flow' && deployment)
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
+          if (mode === 'elimination') game.map[2][2].unit.health = 7
           if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
           if (mode === 'sequential-allied-push') for (const intent of game.enemyIntents) {
             intent.offset = intent.attacker === game.map[1][1].unit ? { row: 0, column: 1 }
@@ -78,9 +80,18 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
+          if (mode === 'tactical-flow') {
+            unit(2, 0, 0, 0); unit(4, 0, 1, 0); unit(6, 0, 2, 0); unit(8, 0, 3, 0)
+            unit(4, 10, 1, 1); unit(0, 10, 3, 1)
+            map[9][0].buildingID = 2
+            map[2][2].groundTypeID = 4
+            map[3][1].groundTypeID = 1
+            map[6][4].groundTypeID = 3
+            return map
+          }
           if (mode.startsWith('mission-') || mode === 'victory') {
             for (const row of map) for (const cell of row) cell.groundTypeID = 4
             map[0][11] = { groundTypeID: 2, buildingID: mode === 'mission-elimination' ? 1 : 2, unit: null }
@@ -94,7 +105,7 @@ const server = await createServer({
             }
           } else if (mode === 'elimination') {
             map[9][11].buildingID = 1
-            unit(2, 2, 2, 0)
+            unit(2, 2, 3, 0)
             unit(1, 2, 1, 1)
             unit(2, 3, 1, 1)
             unit(3, 2, 1, 1)
@@ -139,7 +150,7 @@ const server = await createServer({
               if (mode === 'allied-collision') map[3][4].groundTypeID = 4
             } else if (mode === 'protective-push') {
               map[0][11].buildingID = 2
-              unit(3, 2, 3, 1); unit(3, 3, 1, 1); unit(2, 3, 0, 0); unit(6, 8, 0, 0)
+              unit(3, 2, 3, 1); unit(3, 3, 1, 1); unit(2, 3, 0, 0); unit(3, 7, 0, 0); unit(6, 8, 0, 0)
               map[4][3].groundTypeID = 1
             } else if (mode === 'sequential-allied-push') {
               map[5][6].buildingID = 2
@@ -172,8 +183,8 @@ const server = await createServer({
           if (mode === 'enemy-hover') {
             for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }
             map[9][11].buildingID = 2
-            unit(2, 1, 0, 1); unit(3, 2, 1, 1); unit(9, 0, 0, 1)
-            unit(2, 2, 0, 0); unit(4, 2, 1, 0)
+            unit(2, 1, 0, 1); unit(3, 3, 1, 1); unit(9, 0, 0, 1)
+            unit(2, 2, 3, 0); unit(4, 2, 1, 0)
           }
           if (mode === 'enemy-ai') {
             for (const row of map) for (const cell of row) { cell.buildingID = 0; cell.unit = null }

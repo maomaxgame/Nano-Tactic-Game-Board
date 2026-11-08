@@ -72,7 +72,7 @@ try {
   }
   const blast = [[4, 4], [4, 3], [3, 4], [5, 4], [4, 5]]
   const center = game().map[4][4].unit, rifle = game().map[4][3].unit, cutter = game().map[6][3].unit
-  const initial = { center: center.health, rifle: rifle.health }
+  const initial = { center: center.health, rifle: rifle.health, cutter: cutter.health }
   cell(4, 1).click()
   cell(4, 4).click()
   await until(ready, 'grenade explosion completed')
@@ -147,7 +147,7 @@ try {
 
   await nextRound()
   check(game().playerTurn === 2 && blast.every(([row, column]) => game().map[row][column].groundTypeID === 3 && game().map[row][column].fireUntilRound === 3), 'all ignited cells must remain burning forest for N+1')
-  check(center.health === initial.center - 4 && rifle.health === initial.rifle - 3 && cutter.health === 12, 'next round must apply exactly one second 1 HP tick to the original victims only')
+  check(center.health === initial.center - 4 && rifle.health === initial.rifle - 3 && cutter.health === initial.cutter, 'next round must apply exactly one second 1 HP tick to the original victims only')
   check(center.burnUntilRound === undefined && rifle.burnUntilRound === undefined && !get('.unit-burn'), 'second tick must end both unit effects even while terrain remains burning')
   for (const position of [[4, 4], [4, 2]]) {
     const tick = burnFrames.get(`2:${position.join(',')}`)
@@ -159,7 +159,7 @@ try {
   cell(6, 3).click()
   cell(3, 3).click()
   await until(ready, 'cutter crossed intermediate burning cell')
-  check(game().map[3][3].unit === cutter && cutter.health === 11 && cutter.burnUntilRound === 3, 'crossing intermediate burning forest must cause immediate 1 HP with a separate N+2 deadline')
+  check(game().map[3][3].unit === cutter && cutter.health === initial.cutter - 1 && cutter.burnUntilRound === 3, 'crossing intermediate burning forest must cause immediate 1 HP with a separate N+2 deadline')
   check(cell(3, 3).querySelector('.unit-group .unit-burn') && !cell(3, 3).querySelector('.cell-fire'), 'contact effect must follow cutter to its safe destination')
   check([...burnFrames.entries()].some(([key, tick]) => key.startsWith('2:') && key !== '2:4,4' && key !== '2:4,2' && tick.badge.includes('−1')), 'intermediate path contact must receive actual damage feedback')
   report('Late path contact burns on the intermediate cell and follows the unit onto safe ground')
@@ -167,7 +167,7 @@ try {
   await nextRound()
   check(game().playerTurn === 3 && blast.every(([row, column]) => game().map[row][column].groundTypeID === 2 && game().map[row][column].fireUntilRound === undefined), 'start of N+2 must convert each ignited forest to grass and clear its deadline')
   check(blast.every(([row, column]) => cell(row, column).closest('.tile').classList.contains('tile--ground-2') && !cell(row, column).querySelector('.tile-terrain, .cell-fire')), 'grass replacement must synchronize data, tile class and artwork')
-  check(cutter.health === 10 && cutter.burnUntilRound === undefined && !get('.unit-burn, .tile--burn-hit'), 'late contact must still receive its second HP tick after source terrain becomes grass, then stop')
+  check(cutter.health === initial.cutter - 2 && cutter.burnUntilRound === undefined && !get('.unit-burn, .tile--burn-hit'), 'late contact must still receive its second HP tick after source terrain becomes grass, then stop')
   check(burnFrames.get('3:3,3')?.badge.includes('−1') && burnFrames.get('3:3,3')?.attached, 'post-conversion final tick must retain synchronized damage and temporary unit flame')
   check(game().map[3][5].groundTypeID === 3 && game().map[3][5].fireUntilRound === undefined, 'neighboring forest must survive the entire lifecycle without spread')
   report('N+2 replaces only burned forests with grass; independent late-contact tick survives conversion and cleans up')

@@ -135,7 +135,7 @@ try {
   for (const unitID of [0, 1, 2, 3]) for (const [row, column, facing] of [[1, 0, -1], [0, 1, 1]]) {
     for (const [r, c] of [[0, 1], [0, 2], [1, 0], [2, 0]]) Object.assign(game.map[r][c], { unit: null, buildingID: 0, buildingHealth: null, groundTypeID: 2 })
     game.map[0][0].unit = { ...template, unitID, health: UNIT_STATS[unitID].health, moved: false, attacked: false }
-    game.map[row][column].unit = { ...template, teamID: 1, unitID: 0, health: 12, moved: false, attacked: false }
+    game.map[row][column].unit = { ...template, teamID: 1, unitID: 0, health: UNIT_STATS[0].health, moved: false, attacked: false }
     const source = doc.querySelector('[data-row="0"][data-column="0"]')
     if (source.getAttribute('aria-pressed') === 'true') source.click()
     doc.querySelector('[data-row="0"][data-column="0"]').click()
