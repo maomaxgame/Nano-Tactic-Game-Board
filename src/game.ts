@@ -5,6 +5,7 @@ export const UNIT_STATS = [
   { name: 'Rifle', health: 7, movement: 3, damage: 3, range: Infinity, pushes: false },
   { name: 'Grenade', health: 6, movement: 2, damage: 2, range: 5, pushes: false },
   { name: 'Pusher', health: 10, movement: 4, damage: 0, range: 1, pushes: true },
+  { name: 'Medic', health: 4, movement: 3, damage: 0, range: 4, pushes: false },
 ] as const
 
 export const BUILDING_HEALTH = 4
@@ -19,19 +20,23 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: boolean, attacked: boolean, burnUntilRound?: number, lastBurnRound?: number }
+export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: boolean, attacked: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number }
 export type StrikeEffect = {
   position: Position
   unit: GameUnit | null
   target: 'unit' | 'building'
   team: TeamID | null
-  cause: 'hit' | 'collision' | 'water' | 'reinforcement' | 'fire'
+  cause: 'hit' | 'collision' | 'water' | 'reinforcement' | 'fire' | 'heal' | 'poison-apply' | 'poison'
   damage: number
+  healing?: number
+  poisonDamage?: number
+  poisonTurns?: number
   remainingHealth: number
   defeated: boolean
 }
 export type AttackForecast = {
+  delivery?: 'dart' | 'melee'
   impact?: Position
   blast?: Position[]
   damage: number
@@ -76,7 +81,7 @@ export type EnemyAttackPreview = {
 }
 export type EnemyAction =
   | { kind: 'move', from: Position, to: Position, path: Position[], effects?: StrikeEffect[] }
-  | { kind: 'attack' | 'spawn-block' | 'burn', from: Position, to: Position, damage: number, defeated: boolean, outcome: AttackForecast }
+  | { kind: 'attack' | 'spawn-block' | 'burn' | 'poison', from: Position, to: Position, damage: number, defeated: boolean, outcome: AttackForecast }
 
 function liveBuilding(cell: GameCell): boolean {
   return cell.buildingHealth !== null && cell.buildingHealth > 0
@@ -116,6 +121,7 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
       health: UNIT_STATS[cell.unit.unitID].health,
       moved: false,
       attacked: false,
+      ...(cell.unit.unitID === 4 ? { darts: 3 } : {}),
     },
   })))
   const survival = map.some((row) => row.some((cell) => cell.buildingID === 2))
@@ -210,13 +216,13 @@ function* advanceReinforcements(game: Game, random: () => number): Generator<Ene
       } else if (!spawnable(game, position)) {
         game.waveReport.push(`Renfort annulé en ${location} : case occupée ou terrain incompatible, sans dégâts.`)
       } else {
-        cell.unit = { unitID, teamID: 1, health: UNIT_STATS[unitID].health, moved: false, attacked: false }
+        cell.unit = { unitID, teamID: 1, health: UNIT_STATS[unitID].health, moved: false, attacked: false, ...(unitID === 4 ? { darts: 3 } : {}) }
         game.waveReport.push(`Renfort arrivé en ${location} : ${UNIT_STATS[unitID].name}.`)
         if (cell.fireUntilRound !== undefined) {
           const effects: StrikeEffect[] = []
           burnUnit(game, cell.unit, position, effects)
           updateResult(game)
-          if (effects.length) yield fireAction(position, effects[0])
+          if (effects.length) yield statusAction(position, effects[0])
         }
       }
       updateResult(game)
@@ -335,12 +341,12 @@ function distance(a: Position, b: Position): number {
 export function attackRange(game: Game, from: Position): Position[] {
   const unit = game.map[from.row]?.[from.column]?.unit
   if (game.phase === 'deployment' || !unit || unit.attacked || unit.teamID !== game.turn || game.winner !== null) return []
-  const range = UNIT_STATS[unit.unitID].range
+  const range = unit.unitID === 4 && !unit.darts ? 1 : UNIT_STATS[unit.unitID].range
   const positions: Position[] = []
   for (let row = Math.max(0, from.row - range); row <= Math.min(game.map.length - 1, from.row + range); row++) {
     for (let column = Math.max(0, from.column - range); column <= Math.min(game.map[row].length - 1, from.column + range); column++) {
       const position = { row, column }
-      if (distance(from, position) > 0 && distance(from, position) <= range
+      if ((distance(from, position) > 0 || unit.unitID === 4) && distance(from, position) <= range
         && (unit.unitID !== 1 || row === from.row || column === from.column)) positions.push(position)
     }
   }
@@ -351,6 +357,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
   const unit = game.map[from.row]?.[from.column]?.unit
   return attackRange(game, from).filter(({ row, column }) => {
     const target = game.map[row][column].unit
+    if (unit!.unitID === 4) return target !== null && (target.teamID !== unit!.teamID || target.health < UNIT_STATS[target.unitID].health)
     return unit!.unitID === 1 || unit!.unitID === 2 || target !== null && (target.teamID !== unit!.teamID || unit!.unitID === 3)
   })
 }
@@ -380,8 +387,8 @@ function burnUnit(game: Game, unit: GameUnit, position: Position, effects: Strik
   damageAt(game, position, 1, 'fire', effects, false, unit)
 }
 
-function fireAction(position: Position, effect: StrikeEffect): EnemyAction {
-  return { kind: 'burn', from: position, to: position, damage: effect.damage, defeated: effect.defeated,
+function statusAction(position: Position, effect: StrikeEffect, kind: 'burn' | 'poison' = 'burn'): EnemyAction {
+  return { kind, from: position, to: position, damage: effect.damage, defeated: effect.defeated,
     outcome: { damage: effect.damage, remainingHealth: effect.remainingHealth, defeated: effect.defeated, effects: [effect], push: null } }
 }
 
@@ -408,6 +415,22 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
   const defender = cell?.unit ?? null
   const initialHealth = defender?.health ?? cell?.buildingHealth ?? 0
   const effects: StrikeEffect[] = []
+  if (attacker.unitID === 4 && defender) {
+    const delivery = distance(from, to) <= 1 ? 'melee' : 'dart'
+    if (delivery === 'dart') attacker.darts!--
+    const snapshot = { ...defender }
+    if (defender.teamID === attacker.teamID) {
+      const healing = Math.min(2, UNIT_STATS[defender.unitID].health - defender.health)
+      defender.health += healing
+      effects.push({ position: { ...to }, unit: snapshot, target: 'unit', team: defender.teamID, cause: 'heal', damage: 0, healing, remainingHealth: defender.health, defeated: false })
+    } else {
+      defender.poisonDamage = (defender.poisonDamage ?? 0) + 1
+      defender.poisonTurns = 3
+      if (game.turn === 1) defender.lastPoisonRound = game.playerTurn
+      effects.push({ position: { ...to }, unit: snapshot, target: 'unit', team: defender.teamID, cause: 'poison-apply', damage: 0, poisonDamage: defender.poisonDamage, poisonTurns: 3, remainingHealth: defender.health, defeated: false })
+    }
+    return { impact: { ...to }, delivery, damage: 0, remainingHealth: defender.health, defeated: false, effects, push: null }
+  }
   let push: AttackForecast['push'] = null
   const damage = UNIT_STATS[attacker.unitID].damage
   if (blast) {
@@ -518,7 +541,7 @@ export function enemyTurnOrder(game: Game) {
 }
 
 function enemyGoals(game: Game, unitID: UnitID): Position[] {
-  const buildings = unitID === 3 ? [] : protectedBuildings(game).map(({ position }) => position)
+  const buildings = unitID === 3 || unitID === 4 ? [] : protectedBuildings(game).map(({ position }) => position)
   const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
   return [...buildings, ...players]
 }
@@ -537,8 +560,8 @@ function betterScore(score: number[], previous: number[]): boolean {
 function projectStrike(game: Game, from: Position, to: Position): { game: Game, outcome: AttackForecast } {
   const impact = game.map[from.row][from.column].unit!.unitID === 1 ? directImpact(game, from, to) : to
   const projected = { ...game, map: game.map.slice(), mission: { ...game.mission }, secondaryObjective: { ...game.secondaryObjective } }
-  // A strike can change only its impact cell and orthogonal neighbors; copy those before resolving it.
-  for (const { row, column } of [impact, ...neighbors(impact)]) {
+  // Copy the source ammunition and every cell a strike can affect before simulating it.
+  for (const { row, column } of [from, impact, ...neighbors(impact)]) {
     const cell = game.map[row]?.[column]
     if (!cell) continue
     if (projected.map[row] === game.map[row]) projected.map[row] = game.map[row].slice()
@@ -586,21 +609,23 @@ function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { ta
   view.map[from.row] = game.map[from.row].slice()
   view.map[from.row][from.column] = { ...cell, unit: { ...unit, attacked: false } }
   let best: { target: Position, score: number[] } | null = null
-  for (const target of attackRange(view, from)) {
+  for (const target of (unit.unitID === 4 ? attackableCells(view, from) : attackRange(view, from))) {
     const impact = unit.unitID === 1 ? directImpact(game, from, target) : target
     const victim = game.map[impact.row][impact.column]
     const alliedPush = unit.unitID === 3 && victim.unit?.teamID === 1
     if (alliedPush && !protectAllies) continue
-    if (unit.unitID !== 2 && victim.unit?.teamID !== 0 && !alliedPush && (unit.unitID === 3 || !liveBuilding(victim))) continue
+    if (unit.unitID !== 2 && unit.unitID !== 4 && victim.unit?.teamID !== 0 && !alliedPush && (unit.unitID === 3 || !liveBuilding(victim))) continue
     const projected = projectStrike(game, from, target)
     if (projected.game.winner === 0) continue
     let damage = 0, friendlyDamage = 0, eliminations = 0, friendlyLosses = 0, buildingDamage = 0, drownings = 0
     for (const effect of projected.outcome.effects) {
       if (effect.team === 1) {
         friendlyDamage += effect.damage
+        damage += effect.healing ?? 0
         if (effect.defeated) friendlyLosses++
       } else {
         damage += effect.damage
+        if (effect.cause === 'poison-apply') damage++
         if (effect.defeated) eliminations++
         if (effect.target === 'building') buildingDamage += effect.damage
         if (effect.cause === 'water') drownings++
@@ -654,6 +679,9 @@ function intentPreview(game: Game, intent: EnemyIntent, planning = false): Enemy
   const impact = intent.attacker.unitID === 1 ? directImpact(game, from, to) : to
   const victim = game.map[impact.row]?.[impact.column]
   const target = { unitID: victim?.unit?.unitID ?? null, buildingID: victim?.buildingID ?? 0 }
+  if (intent.attacker.unitID === 4 && !attackableCells({ ...game, turn: 1 }, from).some((position) => position.row === to.row && position.column === to.column)) {
+    return { order: intent.order, from, to, status: 'miss', outcome: { impact: to, damage: 0, remainingHealth: victim?.unit?.health ?? 0, defeated: false, effects: [], push: null }, target }
+  }
   const outcome = planning ? resolvePlanningStrike(game, from, to) : resolveStrike(game, from, to)
   return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome, target }
 }
@@ -661,6 +689,8 @@ function intentPreview(game: Game, intent: EnemyIntent, planning = false): Enemy
 export function enemyAttackPreviews(game: Game): EnemyAttackPreview[] {
   if (game.winner !== null) return []
   const preview = structuredClone(game)
+  Array.from(poisonActions(preview))
+  if (preview.winner !== null) return []
   const origins = new Map<GameUnit, Position>()
   preview.map.forEach((cells, row) => cells.forEach((cell, column) => {
     if (cell.unit) origins.set(cell.unit, { row, column })
@@ -779,8 +809,29 @@ function enemyMovementPath(game: Game, from: Position): Position[] {
   return pathToGoal(game, from)
 }
 
+function* poisonActions(game: Game): Generator<EnemyAction, void> {
+  for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
+    const unit = cell.unit
+    if (!unit?.poisonTurns || unit.lastPoisonRound === game.playerTurn) continue
+    const position = { row, column }
+    const effects: StrikeEffect[] = []
+    unit.lastPoisonRound = game.playerTurn
+    const damage = unit.poisonDamage!
+    if (--unit.poisonTurns === 0) {
+      delete unit.poisonTurns
+      delete unit.poisonDamage
+    }
+    damageAt(game, position, damage, 'poison', effects)
+    updateResult(game)
+    yield statusAction(position, effects[0], 'poison')
+    if (game.winner !== null) return
+  }
+}
+
 export function* enemyTurnActions(game: Game, random: () => number = Math.random): Generator<EnemyAction, void> {
   if (game.phase === 'deployment' || game.turn !== 1 || game.winner !== null) return
+  yield* poisonActions(game)
+  if (game.turn !== 1 || game.winner !== null) return
   for (const intent of game.enemyIntents) {
     if (game.turn !== 1 || game.winner !== null) return
     const attack = game.phase === 'opening' ? null : intentPreview(game, intent)
@@ -828,7 +879,7 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
     damageAt(game, position, 1, 'fire', effects)
     delete unit.burnUntilRound
     updateResult(game)
-    yield fireAction(position, effects[0])
+    yield statusAction(position, effects[0])
     if (game.winner !== null) return
   }
   refreshTeam(game, 0)

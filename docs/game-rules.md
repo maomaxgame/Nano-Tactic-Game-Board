@@ -2,7 +2,7 @@
 
 ## Mission types
 
-A new battle generates a 12-column × 10-row scenario with four friendly units, three protected buildings, a river and two crossings. Mission type comes from its starting buildings and stays fixed: a fortress means **survival**, three houses mean **elimination**. Random generation chooses each type with equal probability. All friendly units lost, or all initially protected buildings destroyed, causes defeat in either mode. Buildings have 4 HP. A building-free custom map can be an elimination battle. Moving onto a fortress never captures it.
+A new battle generates a 12-column × 10-row scenario with five friendly units, three protected buildings, a river and two crossings. Mission type comes from its starting buildings and stays fixed: a fortress means **survival**, three houses mean **elimination**. Random generation chooses each type with equal probability. All friendly units lost, or all initially protected buildings destroyed, causes defeat in either mode. Buildings have 4 HP. A building-free custom map can be an elimination battle. Moving onto a fortress never captures it.
 
 **Survival** chooses an inclusive 10–25-turn limit once at startup. Survive through every phase of the final turn, including enemy attacks, damage, defeat checks and repositioning. Destroying every currently present enemy grants immediate victory, even if a future wave was scheduled or announced; all pending waves are then cancelled. Initial armies contain 2–5 existing enemy types.
 
@@ -52,7 +52,7 @@ To play with a keyboard, tab to the board, use the arrow keys to navigate cells,
 
 End turn is available throughout the player's turn. The turn never ends automatically; the edge control remains available when actions are exhausted. Both teams' movements follow an animated path, and red computer units move and attack in sequence. Damage and defeats are shown on the map and in the status text. Reduced-motion settings disable movement and impact animations while keeping the outcomes visible. Restarting or reaching a result cancels pending enemy actions and old animations.
 
-Movement follows the shortest available path of orthogonal steps: up, down, left or right. Each type has its own per-turn budget, shared by both teams: Cutter 5, Rifle 3, Grenadier 2 and Pusher 4 cells. Both teams can cross allied units, counting each crossed cell as one step, but must finish on a cell without another unit. Crossed allies stay in place and keep their health and action status. Enemy units block passage and destinations. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge remain impassable even when occupied by an ally. Player units can enter, stop on, and pass through intact houses and fortresses; enemy navigation still avoids intact buildings. Destroyed buildings leave walkable ruins. Generated houses and fortresses stand only on grass; bridges retain their crossing function over water.
+Movement follows the shortest available path of orthogonal steps: up, down, left or right. Each type has its own per-turn budget, shared by both teams: Cutter 5, Rifle 3, Grenadier 2, Pusher 4 and Medic 3 cells. Both teams can cross allied units, counting each crossed cell as one step, but must finish on a cell without another unit. Crossed allies stay in place and keep their health and action status. Enemy units block passage and destinations. Empty ground, land, forest and bridges are traversable; mountains and water without a bridge remain impassable even when occupied by an ally. Player units can enter, stop on, and pass through intact houses and fortresses; enemy navigation still avoids intact buildings. Destroyed buildings leave walkable ruins. Generated houses and fortresses stand only on grass; bridges retain their crossing function over water.
 
 ### Movement planning and undo
 
@@ -82,6 +82,7 @@ The Rifle fires only along the four grid directions, without a distance cap. The
 | Rifle | 7 | 3 | 3 | Map edge, four grid directions | Never |
 | Grenadier (Grenade in UI) | 6 | 2 | 2 center / 1 adjacent | 5 | Never |
 | Pusher | 10 | 4 | 0 | 1 | Target, without a direct hit |
+| Medic | 4 | 3 | 0 (heal or poison) | 4, lobbed | Never |
 
 Both teams, including new reinforcements, share these values. Other damage, grenade blast/fire and terrain rules remain unchanged.
 
@@ -93,6 +94,20 @@ Enemy intentions are visible before the player acts. Attacks resolve in their di
 
 The map settings menu offers resizing and restarting. Dimensions must be whole numbers: 10–100 rows and 12–100 columns. Invalid dimensions leave the match unchanged. Applying a valid size generates a fresh scenario at that size. **New battle** and **Restart match** generate a fresh default 12-column × 10-row scenario, full health, unused actions, initial deployment and a newly configured mission. Restart is available during the enemy turn and cancels all prior actions and waves.
 
+
+## Medic support actions
+
+The Medic is a human soldier with a red cross on its helmet, available alongside the four original roles in both mission types and in random enemy/reinforcement selection. Each Medic starts with **three darts per combat**; the roster, selected card and accessible cell description expose the remaining stock.
+
+After confirming movement, target an injured ally or the Medic itself to heal **2 HP immediately**, capped at the target's maximum. Full-health allies and self are invalid healing targets. Target an opposing unit to apply **one poison damage per tick for three ticks**, with no immediate damage. Reapplication adds one damage per tick and renews the entire stack to three ticks; two applications therefore cause two damage per tick. Poison damage occurs at the **start of enemy turns n, n+1 and n+2**, before locked attacks; it then expires with no fourth tick. It follows its unit through movement, persists through healing, and uses normal defeat and secondary-objective accounting. A poison-defeated attacker cannot act, and its forecast disappears without applying live damage during preview.
+
+A target at Manhattan distance 0 or 1 uses **melee automatically**, with no dart cost. Thus self-healing and adjacent support remain available at zero darts. Other valid targets within four steps use one dart and a curved projectile, crossing obstacles like the Grenadier but without explosion, fire, push or collateral damage. A fourth ranged action is impossible. Invalid attempts and forecasts spend neither actions nor ammunition. Every valid support action consumes the normal action and commits movement undo. The usual aim, Shift-click and A-key controls apply; after movement aim is active automatically. Escape cancels targeting first, restoring ordinary ally selection and self deselection without healing.
+
+Units inside buildings remain valid targets, including a Medic healing itself inside a building. Buildings themselves are never valid Medic targets, and neither healing nor poison changes building health. Healing and poison forecasts show their actual amounts, stack and duration instead of zero-damage/blocked labels. Tile status displays poison damage × remaining turns, with full descriptions available accessibly. Both teams use the same rules; enemy Medics can heal allies or self and poison opponents, and their forecasts do not spend live darts.
+
+The retained artwork chain is in `docs/artwork/medic/`, with exact prompts in `docs/artwork-prompts.md`. Idle, ordinary attack and hurt each use two drawn frames per team; self-healing has two separate self-directed poses. Runtime atlases keep transparent 181px square cells and a stable 169px foot baseline. Playback, cancellation, restart and reduced motion use the existing animation/audio controls. No new sound assets or runtime dependencies were added.
+
+Run `pnpm test` for `src/medic.test.ts` and `src/medic-interaction.test.ts` alongside all existing tests. In Google Chrome, `/tests/medic.html` checks real support controls, dedicated self-heal poses, darts, occupied buildings, exact poison ticks, cancelled aim, enemy healing accessibility and a 390px layout. It is included in `/tests/browser-checks.html`.
 
 ## Board view and selection preview
 

@@ -20,7 +20,7 @@ function field(rows = 7, columns = 12): Cell[][] {
 }
 
 test('every player role rejects direct and input attacks before movement without spending anything', () => {
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const map = field()
     map[3][0].unit!.unitID = unitID
     map[3][1].unit = { unitID: 0, teamID: 1 }
@@ -77,7 +77,7 @@ test('a surrounded player still has stationary movement available', () => {
 
 // Catches per-camp stat drift and the previous fixed three-cell movement budget.
 test('both camps construct full health and move exactly their own role budget', () => {
-  for (const teamID of [0, 1] as const) for (const [unitID, health, movement] of [[0, 5, 5], [1, 7, 3], [2, 6, 2], [3, 10, 4]] as const) {
+  for (const teamID of [0, 1] as const) for (const [unitID, health, movement] of [[0, 5, 5], [1, 7, 3], [2, 6, 2], [3, 10, 4], [4, 4, 3]] as const) {
     const map = field()
     map[3][0].unit = { unitID, teamID }
     map[3][11].unit = { unitID: 0, teamID: teamID === 0 ? 1 : 0 }
@@ -245,7 +245,7 @@ test('startBattle repositions enemies and announces actions before player turn o
 })
 
 test('every enemy role waits for the player before attacking or pushing even a one-health ally', () => {
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const map = field()
     map[3][11].unit = null
     map[3][1].unit = { unitID, teamID: 1 }

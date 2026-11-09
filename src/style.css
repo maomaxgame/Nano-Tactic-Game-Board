@@ -257,7 +257,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   .map[data-stage='aim'] .tile--attacker .unit-group { animation: none; }
   .effect-badge, .tile--attacker .unit-group, .tile--impact .unit-group, .tile--collision .unit-group,
   .tile--dying.tile--unit-death .unit-group, .tile--building-death .tile-building, .tile--sinking .unit-group, .tile--sinking .tile-button::before,
-  .tile--impact .tile-building, .combat-impact::before, .combat-impact::after, #result-label { animation: none; }
+  .tile--impact .tile-building, .tile-content .combat-impact::before, .tile-content .combat-impact::after, #result-label { animation: none; }
   .tile--dying.tile--unit-death .unit-group, .tile--sinking .unit-group { opacity: .45; filter: grayscale(1); }
 }
 
@@ -322,6 +322,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   --piece-position: var(--pose-a) var(--unit-row);
   --sprite-gutter: 0%;
 }
+.tile-piece.piece-unit-4 { --piece-image: url('./assets/medic-animations.png'); --piece-size: 600% 200%; --piece-position: 0% 0%; --sprite-gutter: 0%; }
+.piece-unit-4.piece-team-1 { --piece-position: 0% 100%; }
+.tile-piece.tile-unit.piece-unit-4 { --piece-position: var(--pose-a) var(--unit-row); }
+.tile-unit[data-animation='self-heal'] { --piece-image: url('./assets/medic-self-heal.png'); --piece-size: 200% 200%; }
+.unit-effects { display: block; margin-top: 3px; color: #c2d7b4; font-size: 10px; line-height: 1.3; }
+.unit-poison { position: absolute; z-index: 7; left: 50%; bottom: 15%; transform: translateX(-50%); padding: 1px 3px; border: 1px solid #a8bc83; background: #24342b; color: #e1efbb; font-size: max(8px, calc(var(--tile-size) * .13)); line-height: 1.2; white-space: nowrap; pointer-events: none; }
+.combat-impact--heal::before { inset: 20%; background: #b4ebcc; clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); animation: impact-flash 320ms ease-out both; }
+.combat-impact--poison::before { inset: 18%; border: 3px solid #bbce87; border-radius: 50%; animation: impact-ring 320ms ease-out both; }
 .tile-unit::before { background-position: var(--pose-a) var(--unit-row); transform: scaleX(var(--unit-facing, 1)); }
 /* Follow the helmet and shoulders within the 181px atlas frame and 169px ground anchor. */
 .tile-unit::after {
@@ -337,10 +345,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 }
 .movement-preview-unit .tile-unit::after, .map-movement .tile-unit::after, .deployment-ghost .tile-unit::after { pointer-events: none; }
 .tile-unit[data-animation='idle']::before { animation: sprite-poses 1.2s step-end infinite; animation-delay: var(--idle-phase); }
-.tile-unit[data-animation='attack']::before { animation: sprite-poses 280ms step-end forwards; }
+.tile-unit:is([data-animation='attack'], [data-animation='self-heal'])::before { animation: sprite-poses 280ms step-end forwards; }
 .tile-unit[data-animation='hurt']::before { animation: sprite-poses 400ms step-end forwards; }
-.map[data-stage='aim'] .tile-unit[data-animation='attack']::before { animation: none; }
-.map:is([data-stage='hit'], [data-stage='contact']) .tile-unit[data-animation='attack']::before { animation: none; background-position-x: var(--pose-b); }
+.map[data-stage='aim'] .tile-unit:is([data-animation='attack'], [data-animation='self-heal'])::before { animation: none; }
+.map:is([data-stage='hit'], [data-stage='contact']) .tile-unit:is([data-animation='attack'], [data-animation='self-heal'])::before { animation: none; background-position-x: var(--pose-b); }
 @keyframes sprite-poses {
   0%, 49.999% { background-position-x: var(--pose-a); }
   50%, 100% { background-position-x: var(--pose-b); }
@@ -418,7 +426,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 
 @media (prefers-reduced-motion: reduce) {
   .tile-unit[data-animation]::before { animation: none; }
-  .tile-unit[data-animation='attack']::before, .tile-unit[data-animation='hurt']::before { background-position-x: var(--pose-b); }
+  .tile-unit:is([data-animation='attack'], [data-animation='self-heal'], [data-animation='hurt'])::before { background-position-x: var(--pose-b); }
   .tile--impact .unit-group:has([data-animation='hurt']), .tile--collision .unit-group:has([data-animation='hurt']) { animation: none; }
 }
 

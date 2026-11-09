@@ -23,13 +23,13 @@ export function intentConnections(plans: EnemyAttackPreview[], hovered?: Positio
     const first = { x: start.x + dx * .2, y: start.y + dy * .2 - bend }
     const last = { x: end.x - dx * .2, y: end.y - dy * .2 - bend }
     return [{ order: plan.order, from, to, start, end, blast,
-      path: blast.length ? `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`
+      path: blast.length || plan.outcome?.delivery === 'dart' ? `M ${start.x} ${start.y} C ${first.x} ${first.y} ${last.x} ${last.y} ${end.x} ${end.y}`
         : `M ${start.x} ${start.y} L ${end.x} ${end.y}`,
     }]
   })
 }
 
-export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'burn' | 'death', effects: StrikeEffect[] }
+export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'burn' | 'poison' | 'death', effects: StrikeEffect[] }
 
 type BadgeBounds = { left: number, top: number, right: number, bottom: number }
 
@@ -50,7 +50,11 @@ export function previewBadgePositions(boxes: BadgeBounds[], viewport: BadgeBound
   })
 }
 
-export function strikeFeedback(unitID: UnitID, stage: StrikeStage): { cue: SoundCue | null, impact: 'projectile' | 'melee' | 'grenade' | null } {
+export function strikeFeedback(unitID: UnitID, stage: StrikeStage, delivery?: AttackForecast['delivery']): { cue: SoundCue | null, impact: 'projectile' | 'melee' | 'grenade' | 'heal' | 'poison' | null } {
+  if (stage.kind === 'poison') return { cue: 'shot-impact', impact: 'poison' }
+  if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'heal')) return { cue: 'confirm', impact: 'heal' }
+  if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'poison-apply')) return { cue: delivery === 'melee' ? 'strike-impact' : 'shot-impact', impact: 'poison' }
+  if (unitID === 4 && stage.kind === 'travel') return { cue: delivery === 'melee' ? 'strike' : 'shot', impact: null }
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'reinforcement')) return { cue: 'strike-impact', impact: 'melee' }
   if (unitID === 2 && stage.kind === 'travel') return { cue: 'grenade-launch', impact: null }
   if (unitID === 2 && stage.kind === 'hit') return { cue: 'grenade-impact', impact: 'grenade' }
@@ -79,10 +83,14 @@ export function displayedEnemyOrder(current: ReturnType<typeof enemyTurnOrder>, 
 }
 
 export function strikeSequence(outcome: AttackForecast, targetPresent = false): StrikeStage[] {
+  if (outcome.effects.length && outcome.effects.every(({ cause }) => cause === 'poison')) {
+    const deaths = outcome.effects.filter(({ defeated }) => defeated)
+    return [{ kind: 'poison', effects: outcome.effects }, ...(deaths.length ? [{ kind: 'death' as const, effects: deaths }] : [])]
+  }
   const blocking = outcome.effects.some(({ cause }) => cause === 'reinforcement')
   const burning = outcome.effects.length > 0 && outcome.effects.every(({ cause }) => cause === 'fire') && !outcome.blast && !outcome.push
   const stages: StrikeStage[] = blocking || burning ? [] : [{ kind: 'aim', effects: [] }, { kind: 'travel', effects: [] }]
-  const hits = outcome.effects.filter(({ cause }) => cause === 'hit' || cause === 'reinforcement')
+  const hits = outcome.effects.filter(({ cause }) => cause === 'hit' || cause === 'reinforcement' || cause === 'heal' || cause === 'poison-apply')
   if (!burning) {
     if (hits.length || !outcome.push && !targetPresent) stages.push({ kind: 'hit', effects: hits })
     else stages.push({ kind: 'contact', effects: [] })

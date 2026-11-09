@@ -6,7 +6,7 @@ import type { Cell, TeamID, UnitID } from './map.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }
@@ -236,11 +236,11 @@ test('later attackers avoid a target already eliminated by an earlier shot', () 
 
 test('renamed roles retain IDs, stats and accessible descriptions through real game construction', () => {
   const map = field()
-  for (const id of [0, 1, 2, 3] as const) unit(map, 6, id, id, 0)
+  for (const id of [0, 1, 2, 3, 4] as const) unit(map, 6, id, id, 0)
   unit(map, 0, 0, 3, 1)
   const game = createBalancedGame(map, () => 0)
-  assert(UNIT_STATS.map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher', 'UI names must map to the original IDs')
-  assert([0, 1, 2, 3].map((column) => game.map[6][column].unit?.health).join(',') === '5,7,6,10', 'each role must construct with its shared health')
+  assert(UNIT_STATS.map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher,Medic', 'UI names must map to the original IDs')
+  assert([0, 1, 2, 3, 4].map((column) => game.map[6][column].unit?.health).join(',') === '5,7,6,10,4', 'each role must construct with its shared health')
 })
 
 function prepareMovement(game: Game, stationary: GameUnit[] = []) {

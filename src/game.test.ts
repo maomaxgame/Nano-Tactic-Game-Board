@@ -7,7 +7,7 @@ import { createExampleMap, type Cell } from './map.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }
@@ -459,7 +459,7 @@ test('authored battle opening disrupts threats while preserving the squad and we
   endTurn(game)
   runEnemyTurn(game)
   assert(game.winner === null && game.playerTurn === 2 && hp(game, 4, 2) === 4, 'coordinated opening must protect the western house through the first enemy preparation')
-  assert(game.map.flat().filter(({ unit }) => unit?.teamID === 0).length === 4, 'all four player roles must survive the opening')
+  assert(game.map.flat().filter(({ unit }) => unit?.teamID === 0).length === 5, 'all five player roles must survive the opening')
 })
 
 test('enemy turn order follows the same living units through pushes and deaths without spending actions', () => {
@@ -483,7 +483,7 @@ test('enemy turn order follows the same living units through pushes and deaths w
 })
 
 test('player attacks require validated movement, invalid attacks spend nothing, and enemies still reposition', () => {
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const map = field()
     map[2][1].unit!.unitID = unitID
     const game = createGame(map)
@@ -733,7 +733,7 @@ test('undo ignores removed actors, enforces turn and winner guards, and clears a
 })
 
 test('Pushers on either team can push every allied role without spending the recipients actions', () => {
-  for (const team of [0, 1] as const) for (const unitID of [0, 1, 2, 3] as const) {
+  for (const team of [0, 1] as const) for (const unitID of [0, 1, 2, 3, 4] as const) {
     for (const moved of [false, true]) for (const attacked of [false, true]) {
       const map = field()
       map[2][1].unit = { unitID: 3, teamID: team }

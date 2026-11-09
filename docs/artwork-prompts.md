@@ -36,3 +36,37 @@ Exact drawing brief:
 Actual visual sources inspected: `src/assets/pieces-atlas.png`, `docs/artwork/isometric/unit-isometric-base.png`, and `../documents/my_request/graphical_reference/isometric_board/Capture d’écran 2026-11-07 à 13.45.22.png`. The existing map projection matrix determines the tile footprint.
 
 Retained results in `docs/artwork/forest-fire/`: `01-fire-artwork.svg`, `02-fire-reference-model.svg`, `03-fire-isometric-base.svg`, `04-fire-animation-source.svg`, `contact-sheet.svg`, `preview.html`, `geometry-audit.json`, and `README.md`. Runtime: `src/assets/fire-frames.svg`, 256×64 transparent strip, four 64×64 square frames, local ground pivot (32,32); source and runtime are identical. No more than four frames are used for terrain or unit burn.
+
+## Medic (2026-11-09)
+
+Built-in image generation, no CLI/API fallback. Four successive derived stages, the runtime atlas, contact sheet, playback preview and alpha audit are retained in [docs/artwork/medic](artwork/medic/README.md). All paths below are relative to `docs/artwork/medic/`. Prompts are reproduced verbatim.
+
+### 1. Artwork
+
+Reference: `../isometric/unit-isometric-base.png`. Output: `01-artwork.png`.
+
+> Use case: stylized-concept. Asset type: original 2D concept artwork for a tactical isometric game's human Medic. Input image is the existing human soldier style and scale reference. Design ONE human battlefield Medic with a clearly visible bold RED CROSS on a pale white patch on the helmet, teal blue uniform, dark grey armor, boots and backpack, and a compact dart launcher and medical satchel. Match the reference's compact soldier proportions, hard outlines, restrained muted military palette, pixel-cluster shading and elevated three-quarter view. Full body, neutral ready stance, facing diagonally screen right; isolated on transparent background. No text, no scenery, no floor, no effects, no extra characters.
+
+### 2. Reference model
+
+References: `01-artwork.png`, `../isometric/unit-isometric-base.png`. Output: `02-reference-model.png`.
+
+> Use case: identity-preserve. Asset type: neutral 2D reference model for a tactical game's Medic. Input image 1 is the actual concept and defines the exact human soldier, helmet red cross on white patch, compact dart launcher, medical satchel, dark armor and blue uniform; input image 2 defines the neighboring soldier scale and palette. Derive a clean neutral ready pose reference sheet of EXACTLY TWO equal square cells side by side, one whole Medic per cell, blue left and the same design in muted coral uniform right. Same equipment, proportions, red cross on white helmet patch, apparent size, crisp dark outlines and lighting. Both stand upright facing diagonally screen right, 35-degree elevated three-quarter view. Generous transparent padding and identical foot baseline. Transparent RGBA, no background, ground, shadow, border, grid or text.
+
+### 3. Isometric base
+
+References: `02-reference-model.png`, `../isometric/unit-isometric-base.png`. Output: `03-isometric-base.png`.
+
+> Use case: identity-preserve. Asset type: production isometric 2D base sprite reference for an existing tactical board game. Image 1 is the actual Medic reference model: preserve its exact human identity, launcher, satchel, red cross on white helmet patch, dark armor and blue/coral team colors. Image 2 shows the target existing soldiers' 35-degree elevated three-quarter perspective, crisp pixel-cluster treatment, scale and lighting. Create exactly two complete matching Medic sprites side by side, blue left coral right, in identical neutral ready stance facing diagonally right. Square equal cells, transparent padding, stable matching feet baseline. Match the neighboring soldiers' compact crouched ready stance and silhouette without changing Medic identity. Keep helmet cross large and legible at 40px displayed cell size. Transparent RGBA background; no tile, floor, shadow, text, border, grid, effects or additional figures.
+
+### 4. Animation
+
+References: `03-isometric-base.png`, `02-reference-model.png`. Output: `04-animation-source.png`.
+
+> Use case: identity-preserve. Asset type: production transparent animation atlas for a tactical isometric game. Image 1 is the exact approved Medic isometric base, image 2 is the actual Medic model: derive every pose from these same human soldiers, preserve the red cross on the white helmet patch, blue/coral uniform, compact dart launcher, satchel, armor, helmet, scale, 35 degree perspective, dark outlines and pixel-cluster rendering. OUTPUT ONE REGULAR ATLAS exactly SIX columns by TWO rows of equal SQUARE cells, aspect ratio 3:1. Top row blue Medic, bottom row same Medic in coral. Exactly one complete sprite per cell. The six columns left-to-right are: idle A ready, idle B subtle shoulder and forearm breathing; attack A arm draws launcher back; attack B arm and launcher extend forward in a clear action; hurt A head and shoulders recoil; hurt B partially recover. Each pose is separately drawn articulated anatomy, never just translation or color change. Both feet remain in the same planted positions in all six poses, stable local baseline 87% and body centered x50%. Full figure including launcher fits inside its own square cell with generous transparent padding and no clipping. The arm action should read for a dart shot or close touch. No visual projectile, no ground, pedestal, floor shadow, scenery, text, border, lines, checkerboard or UI. True transparent RGBA.
+
+### 5. Self-heal animation
+
+References: `03-isometric-base.png`, `02-reference-model.png`, `04-animation-source.png`. Output: `06-self-heal-source.png`.
+
+> Use case: identity-preserve. Asset type: production transparent self-heal animation sheet for an existing isometric tactical game. Image 1 is the exact approved Medic isometric base, image 2 the Medic reference model, image 3 is the existing six-pose animation sheet. Preserve the exact HUMAN Medic identity, blue/coral uniforms, white helmet patch with bold red cross, medical satchel, dark armor, backpack, body proportions, 35-degree elevated three-quarter view, dark outlines, crisp pixel clusters and lighting. Create exactly FOUR distinctly drawn full-body sprites in a perfectly regular TWO columns by TWO rows grid of equal SQUARE cells. Top row blue Medic; bottom row same Medic in coral. LEFT column self-heal A: one hand brings a small syringe toward the Medic's OWN upper arm or chest, the dart launcher is lowered or held against the body. RIGHT column self-heal B: the hand applies the syringe or first aid to the Medic's OWN upper arm or chest, with visibly articulated elbow and hand; launcher remains lowered or held against the body. Both frames must unmistakably show treatment directed inward at self, not aiming or reaching outward. Feet stay planted in same positions and local baseline 87%; same body size and camera, clear helmet cross, generous padding. Each complete figure and equipment fits wholly within its own cell. Transparent RGBA background: no floor, shadows, pedestal, text, border, grid, extra objects, floating effects or other characters.

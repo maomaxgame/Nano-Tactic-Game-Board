@@ -85,7 +85,7 @@ if (query.has('capture')) {
 window.fixtureValidateMovement = (row, column) => {
   const unit = window.fixtureGame.map[row][column].unit
   if (!unit || unit.teamID !== 0) throw new Error(`No player unit at ${row},${column}`)
-  const roster = document.querySelector(`#unit-roster [data-unit-id="${unit.unitID}"]`)
+  const roster = document.querySelector(`#unit-roster [data-army-row="${row}"][data-army-column="${column}"]`)
   if (roster.getAttribute('aria-pressed') !== 'true') roster.click()
   if (unit.moved) return
   document.querySelector(`[data-row="${row}"][data-column="${column}"]`).click()

@@ -1,7 +1,7 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
 import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
@@ -10,6 +10,8 @@ import { BattleMusic } from './music'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
 import { unitAnimationState, unitFacing, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
 import unitArtworkUrl from './assets/unit-animations.png'
+import medicArtworkUrl from './assets/medic-animations.png'
+import medicSelfHealUrl from './assets/medic-self-heal.png'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -164,7 +166,7 @@ let feedback = 'Placez vos unités dans la zone de départ, puis confirmez le d�
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
 let arrivingTeam: 0 | 1 | null = null
 let strikeStage: StrikeStage | null = null
-let impact: 'projectile' | 'melee' | 'grenade' | null = null
+let impact: ReturnType<typeof strikeFeedback>['impact'] = null
 let viewMap: GameCell[][] | null = null
 let viewSecondary: typeof game.secondaryObjective | null = null
 let viewEnemyOrder: ReturnType<typeof enemyTurnOrder> | null = null
@@ -185,9 +187,11 @@ document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const unitArtwork = new Image()
-unitArtwork.src = unitArtworkUrl
-const unitArtworkReady = unitArtwork.decode().catch(() => {})
+const unitArtworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl].map((url) => {
+  const artwork = new Image()
+  artwork.src = url
+  return artwork.decode().catch(() => {})
+}))
 let zoom = 1
 let targetZoom = 1
 let zoomFrame = 0
@@ -271,7 +275,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
       <span class="roster-info"><span class="roster-summary">
         <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health}/${stats.health}</span></span>
         ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
-      </span>${status(unit)}</span>
+      </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects">${unitEffectsText(unit)}</span>` : ''}</span>
     </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
@@ -279,7 +283,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
   selectedPanel.hidden = !friendly || game.winner !== null
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
-    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-hp">${friendly.health}/${UNIT_STATS[friendly.unitID].health} PV · ${UNIT_STATS[friendly.unitID].movement} cases</span>${status(friendly)}` : ''
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-hp">${friendly.health}/${UNIT_STATS[friendly.unitID].health} PV · ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span>${status(friendly)}${unitEffectsText(friendly) ? `<span class="unit-effects">${unitEffectsText(friendly)}</span>` : ''}` : ''
   aimButton.hidden = game.phase === 'deployment'
   aimButton.disabled = !friendly || !canSelect || !friendly.moved || friendly.attacked
   aimButton.setAttribute('aria-pressed', String(aiming))
@@ -287,7 +291,8 @@ function renderFriendlyUnits(map: GameCell[][]) {
   document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Case alliée : échanger. Restez dans la zone à gauche.'
     : friendly?.attacked ? 'Deux phases terminées pour cette unité.'
       : friendly && !friendly.moved ? 'Déplacement : choisissez une destination ou cliquez sur votre case pour rester.'
-        : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
+        : friendly?.unitID === 4 ? 'Allié blessé ou vous-même : soin +2 PV. Ennemi : poison 3 tours. Au contact : aucune fléchette. Échap pour annuler.'
+          : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
 }
 
 unitRoster.addEventListener('click', (event) => {
@@ -326,9 +331,10 @@ aimButton.addEventListener('keydown', (event) => {
 })
 
 function unitSprite(unit: NonNullable<GameCell['unit']>, state: keyof typeof UNIT_ANIMATION_FRAMES, row: number, column: number): string {
-  const unitRow = unit.teamID * 4 + unit.unitID
+  const unitRow = unit.unitID === 4 ? 8 + unit.teamID : unit.teamID * 4 + unit.unitID
   const frames = UNIT_ANIMATION_FRAMES[state]
-  return `<span class="tile-piece tile-unit piece-unit-${unit.unitID} piece-team-${unit.teamID}" data-animation="${state}" style="--unit-row: ${unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * 20}%; --pose-b: ${frames[frames.length - 1] * 20}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span>`
+  const frameStep = state === 'self-heal' ? 100 : 20
+  return `<span class="tile-piece tile-unit piece-unit-${unit.unitID} piece-team-${unit.teamID}" data-animation="${state}" style="--unit-row: ${unit.unitID === 4 ? unit.teamID * 100 : unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * frameStep}%; --pose-b: ${frames[frames.length - 1] * frameStep}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span>`
 }
 
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>): string {
@@ -355,6 +361,9 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   if (strikeStage?.kind === 'hit' && strike && (effects.length || positionKey(strike.position) === key)) effectLabel = effects.length
     ? `${spawnBlock ? 'BLOCAGE' : 'HIT'} ${effects.map((effect) => `${effect.target === 'building' ? '⌂ ' : ''}−${effect.damage}`).join(' / ')}` : 'MISS'
   if (strikeStage?.kind === 'contact' && strike && positionKey(strike.position) === key) effectLabel = 'CONTACT'
+  if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'heal')) effectLabel = `SOIN +${effects[0].healing}`
+  if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'poison-apply')) effectLabel = `POISON −${effects[0].poisonDamage}/t · 3 tours`
+  if (strikeStage?.kind === 'poison' && effects.length) effectLabel = `POISON −${effects[0].damage}`
   if (strikeStage?.kind === 'burn' && effects.length) effectLabel = `FEU −${effects[0].damage}`
   if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `PUSH ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
   if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCK' : 'COLLISION'} −${effects[0].damage}`
@@ -395,17 +404,20 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     : source ? strike!.position : outgoing.find((plan) => plan.to)?.to
   const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget) : 1
   const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
-    effects: strikeStage && ['hit', 'collision', 'burn'].includes(strikeStage.kind) ? effects : [] })
-  const unitRow = cell.unit ? cell.unit.teamID * 4 + cell.unit.unitID : 0
+    selfHealing: Boolean(source && strike && positionKey(strike.from) === positionKey(strike.position) && strike.outcome.effects.some(({ cause }) => cause === 'heal')),
+    effects: strikeStage && ['hit', 'collision', 'burn', 'poison'].includes(strikeStage.kind) ? effects : [] })
+  const unitRow = cell.unit ? cell.unit.unitID === 4 ? 8 + cell.unit.teamID : cell.unit.teamID * 4 + cell.unit.unitID : 0
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="unit-poison">☠ ${cell.unit.poisonDamage}×${cell.unit.poisonTurns}</span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : strikeStage?.kind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
-  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 HP fire damage per round, burn persists after leaving fire' : ''}`
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (inspectingEnemy ? 'player unit threatened' : 'attack target') : ''].filter(Boolean)
+  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 HP fire damage per round, burn persists after leaving fire' : ''}`
+  const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
+  const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (healingTarget ? 'heal target' : inspectingEnemy ? 'player unit threatened' : selectedActor?.unitID === 4 ? 'poison target' : 'attack target') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
@@ -659,7 +671,12 @@ function renderConnections(plans: EnemyAttackPreview[]) {
   } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind)) {
     actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }], undefined, game.map.length)[0]?.path ?? ''
   }
-  if (visual?.kind === 'attack' && visual.outcome.blast) {
+  if (visual?.kind === 'attack' && visual.outcome.delivery === 'dart') {
+    const endpoint = projectCell(visual.position, game.map.length)
+    const healing = visual.outcome.effects.some(({ cause }) => cause === 'heal')
+    actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="medic-dart"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><path d="M -9 0 H 9 M 5 -4 L 10 0 L 5 4" stroke="${healing ? '#b4ebcc' : '#bdcf87'}" stroke-width="3" fill="none"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
+    actionLayer.querySelector<SVGAnimationElement>('animateMotion')?.beginElement()
+  } else if (visual?.kind === 'attack' && visual.outcome.blast) {
     const endpoint = projectCell(visual.position, game.map.length)
     actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="grenade-projectile"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><ellipse rx="9" ry="11" fill="#788248" stroke="#20271b" stroke-width="3"/><path d="M -7 -2 L 7 -2 M -5 5 L 5 5" stroke="#c4bc7c" stroke-width="2"/><rect x="-4" y="-14" width="8" height="5" rx="1" fill="#b6ad78"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
     // Dynamically inserted motion must start on the current SVG timeline.
@@ -763,7 +780,7 @@ function renderMap(focus?: Position) {
     newMatchButton.focus({ preventScroll: true })
   }
   const stageMessage = arrivingTeam !== null ? `${arrivingTeam === 0 ? 'Player' : 'Enemy'} units arriving.` : visual?.kind === 'attack' && strikeStage
-    ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Fire damage', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
+    ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Fire damage', poison: 'Poison damage', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => effect.cause === 'heal' ? `Heal +${effect.healing} HP, ${effect.remainingHealth} health remaining.` : effect.cause === 'poison-apply' ? `Poison ${effect.poisonDamage} HP at each enemy-turn start for ${effect.poisonTurns} turns.` : `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
   actionFeedback.classList.toggle('sr-only', visual?.kind !== 'failure')
@@ -885,11 +902,11 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
   const addStrike = (strike: Extract<CombatEffect, { kind: 'attack' }>, unitID: NonNullable<Cell['unit']>['unitID'], targetPresent = false) => {
     for (const stage of strikeSequence(strike.outcome, targetPresent)) {
       const duration = reducedMotion.matches ? (stage.kind === 'death' ? 450 : 250)
-        : { aim: 180, travel: 280, hit: 400, contact: 220, push: 360, collision: 420, burn: 400, death: 650 }[stage.kind]
+        : { aim: 180, travel: 280, hit: 400, contact: 220, push: 360, collision: 420, burn: 400, poison: 400, death: 650 }[stage.kind]
       steps.push({ duration, show: () => {
         visual = strike
         strikeStage = stage
-        const feedback = strikeFeedback(unitID, stage)
+        const feedback = strikeFeedback(unitID, stage, strike.outcome.delivery)
         impact = feedback.impact
         if (stage.kind === 'hit' || stage.kind === 'burn') {
           for (const [row, cells] of viewMap!.entries()) for (const [column, cell] of cells.entries()) {
@@ -899,7 +916,8 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
         }
         for (const event of stage.effects) {
           const cell = viewMap![event.position.row][event.position.column]
-          if (event.unit) cell.unit = { ...event.unit, health: event.remainingHealth }
+          if (event.unit) cell.unit = { ...event.unit, health: event.remainingHealth,
+            ...(event.cause === 'poison-apply' ? { poisonDamage: event.poisonDamage, poisonTurns: event.poisonTurns } : {}) }
           else cell.buildingHealth = event.remainingHealth
         }
         const push = strike.outcome.push
@@ -1210,7 +1228,8 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   }
   const before = actionSnapshot()
   const targetUnit = game.map[position.row]?.[position.column]?.unit
-  const result = chooseCell(game, selected, position, attackIntent || aiming && (explicitAiming || targetUnit?.teamID !== 0), deselectEnemy)
+  const supporting = selected !== null && game.map[selected.row]?.[selected.column]?.unit?.unitID === 4
+  const result = chooseCell(game, selected, position, attackIntent || aiming && (explicitAiming || targetUnit?.teamID !== 0 || supporting), deselectEnemy)
   const selectionChanged = selected?.row !== result.selected?.row || selected?.column !== result.selected?.column
   selected = result.selected
   feedback = result.message
@@ -1309,11 +1328,12 @@ async function beginEnemyTurn(opening = false) {
     const action = next.value
     const effect = action.kind === 'move' ? action : {
       kind: 'attack' as const, from: action.from, position: action.to,
-      damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,
+      damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' || action.kind === 'poison' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,
     }
     feedback = action.kind === 'move'
       ? `Enemy moved from ${action.from.row + 1},${action.from.column + 1} to ${action.to.row + 1},${action.to.column + 1}.`
-      : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
+      : action.kind === 'poison' ? `Poison : ${action.damage} PV perdus au début du tour ennemi en ${action.to.row + 1},${action.to.column + 1}.`
+        : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (!await presentAction(effect, before)) return
   }

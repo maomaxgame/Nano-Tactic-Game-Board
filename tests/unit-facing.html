@@ -69,7 +69,9 @@ try {
     }
     await until(ready, 'bridge move finished')
     game.map[3][3].unit.moved = false
-    if (cell(3, 3).getAttribute('aria-pressed') !== 'true') cell(3, 3).click()
+    const roster = () => doc.querySelector(`#unit-roster [data-unit-id="${id}"]`)
+    if (roster().getAttribute('aria-pressed') === 'true') roster().click()
+    roster().click()
     cell(3, 4).click()
     await until(ready, 'unit leaves bridge')
     check(game.map[3][4].unit?.unitID === id, 'unit must be able to leave the bridge')

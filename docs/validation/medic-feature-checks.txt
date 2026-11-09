@@ -1,0 +1,23 @@
+pnpm test: exit 0
+✔ all fourteen cue paths contain distinct, bounded MP3 assets (6.377167ms)
+﹣ decoded effects have action bodies, quiet edges, and a restrained UI mix (0.162542ms) # SKIP
+ℹ tests 43
+ℹ suites 0
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 85240.634709
+
+pnpm lint: exit 0
+
+> nano-tactic-game-board-front@0.0.0 lint /Users/maxime/Documents/PROGRAMING/guillaume/nano-tactic-board-game/nano-tactic-game-board-front
+> oxlint --deny-warnings src
+
+
+pnpm build: exit 0
+dist/assets/index-wO4ULhcL.css                39.89 kB │ gzip: 10.17 kB
+dist/assets/index-DvrDfCcG.js                 96.49 kB │ gzip: 31.13 kB
+
+✓ built in 466ms

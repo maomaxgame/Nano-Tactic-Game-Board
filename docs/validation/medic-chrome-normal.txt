@@ -1,0 +1,10 @@
+All 9 Medic browser checks passed (normal motion)
+PASS: Both team sprites, drawn animation atlas, health and accessible dart counter
+PASS: Keyboard self-heal inside building, own-cell melee animation, normal action cost and no dart
+PASS: Escape cancels support targeting and preserves ordinary selection, deselection and movement undo
+PASS: Enemy Medic inspection identifies allied healing targets accessibly
+PASS: Full-health healing rejected without consuming action or ammunition
+PASS: Single-target lobbed healing dart inside building; actual motion preference: normal
+PASS: Shared stock 3→2→1→0, occupied-target poison, exact n/n+1/n+2 ticks, expiry and zero-dart melee
+PASS: Always-available melee poison, stack renewal and self-heal with zero darts
+PASS: 390px layout preserves flat HUD, isometric board, self-healing and all counters

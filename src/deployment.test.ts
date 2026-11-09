@@ -1,6 +1,6 @@
 import * as engine from './game.js'
 import type { Game, GameUnit, Position } from './game.js'
-import type { Cell } from './map.js'
+import { createExampleMap, type Cell } from './map.js'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -43,6 +43,20 @@ test('deployment reserves the whole army in roster order without mutating source
   assert(game.winner === null && game.phase === 'deployment' && game.turn === 0, 'pending allies are alive and combat has not begun')
   const ordinary = engine.createGame(map, () => 0)
   assert(ordinary.phase === 'battle' && ordinary.map[2][0].unit?.health === 5, 'ordinary combat fixtures remain compatible')
+})
+
+test('example deployment includes Medic after all four original roles and places the complete five-unit squad', () => {
+  const game = setup(createExampleMap())
+  const units = game.pendingDeployment.slice()
+  assert(units.map(unit => unit.unitID).join(',') === '0,1,2,3,4', 'full roster retains original roles and includes Medic')
+  assert(units[4].health === 4 && units[4].darts === 3, 'reserved Medic retains full health and ammunition')
+  for (let row = 2; row < 7; row++) {
+    assert(!engine.startBattle(game), 'all five units must be placed before confirmation')
+    assert(deployment.deployUnit(game, null, p(row, 0)), 'each roster member deploys on traversable ground')
+  }
+  assert(game.pendingDeployment.length === 0 && game.map.flat().filter(cell => cell.unit?.teamID === 0).length === 5, 'complete five-unit roster leaves reserve exactly once')
+  assert(game.map[6][0].unit === units[4] && units[4].darts === 3 && !units[4].moved && !units[4].attacked, 'Medic placement preserves identity, ammunition and actions')
+  assert(engine.startBattle(game), 'complete five-unit squad can confirm deployment')
 })
 
 test('each free placement consumes one pending unit and completion still waits for explicit confirmation', () => {

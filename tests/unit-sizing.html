@@ -94,7 +94,7 @@ try {
   cell(0, 2).click()
   doc.querySelector('.map-scroll').focus()
   check(cell(0, 2).getAttribute('aria-pressed') === 'true' && occupiedOutline().includes('rgb(164, 228, 237)'), 'selection must preserve the occupied unit outline')
-  cell(0, 2).click()
+  cell(0, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   doc.querySelector('.map-scroll').focus()
   check(cell(0, 2).getAttribute('aria-pressed') === 'false' && occupiedOutline().includes('rgb(164, 228, 237)'), 'unselected and unfocused occupied player must retain its silhouette outline')
   cell(0, 6).focus()

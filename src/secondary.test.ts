@@ -7,7 +7,7 @@ import * as feedback from './interaction.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }

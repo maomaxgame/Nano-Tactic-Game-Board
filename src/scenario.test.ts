@@ -32,13 +32,13 @@ function checkScenario(map: Cell[][], rows: number, columns: number) {
       assert(cell.groundTypeID === 2 && cell.unit === null, 'protected buildings need usable ground without a starting unit')
     }
     if (!cell.unit) continue
-    assert(cell.unit.unitID >= 0 && cell.unit.unitID <= 3, 'enemy types must be supported')
+    assert(cell.unit.unitID >= 0 && cell.unit.unitID <= 4, 'enemy types must be supported')
     assert(cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3), 'units must start on traversable terrain')
     if (cell.unit.teamID === 0) friendly.push({ row, column })
     else enemy.push({ row, column })
     assert(cell.unit.teamID === 0 ? column < Math.ceil(columns / 4) : column >= Math.ceil(columns / 4), 'teams must respect the left deployment boundary')
   }
-  assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort((a, b) => a - b).join(',') === '0,1,2,3', 'preserve the four existing friendly types')
+  assert(friendly.map(({ row, column }) => map[row][column].unit!.unitID).sort((a, b) => a - b).join(',') === '0,1,2,3,4', 'add Medic while preserving the four existing friendly types')
   const survival = map.flat().some((cell) => cell.buildingID === 2)
   assert(enemy.length >= (survival ? 2 : 4) && enemy.length <= (survival ? 5 : 7), 'initial army must match mission type')
   assert(buildings.length === 3, 'retain three protected objectives')
@@ -94,9 +94,12 @@ const maximum = createScenario(10, 12, null, () => .999999)
 assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).length === 2, 'random lower limit must allow exactly two enemies')
 assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).length === 7, 'elimination upper limit must allow exactly seven enemies')
 assert(minimum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 0), 'enemy selection must allow repeated close-combat types')
-assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must include repeated Pushers')
+assert(maximum.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 4), 'enemy selection must include repeated Medics')
 checkScenario(minimum, 10, 12)
 checkScenario(maximum, 10, 12)
+const pushers = createScenario(10, 12, null, () => .7)
+assert(pushers.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must still include repeated Pushers')
+checkScenario(pushers, 10, 12)
 checkScenario(createScenario(10, 12, null, seeded(93729)), 10, 12)
 
 const layouts = new Set<string>(), terrains = new Set<string>(), objectives = new Set<string>(), deployments = new Set<string>(), types = new Set<number>(), counts = new Set<number>()
@@ -124,7 +127,7 @@ for (const expected of [2, 3, 4, 5]) {
   assert(count === expected, `controlled randomness must generate ${expected} enemies`)
   counts.add(count)
 }
-assert(types.size === 4 && [2, 3, 4, 5].every((count) => counts.has(count)), 'generation must exercise every existing enemy type and survival count')
+assert(types.size === 5 && [2, 3, 4, 5].every((count) => counts.has(count)), 'generation must exercise every existing enemy type and survival count')
 for (const survival of [true, false]) for (const baseCount of [2, 3, 4, 5]) {
   const rolls = [(baseCount - 2) / 4, survival ? 0 : .9]
   const random = seeded(baseCount)

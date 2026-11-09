@@ -1,0 +1,20 @@
+PASS — 19/19 browser scenarios (reduced motion)
+medic: PASS — All 9 Medic browser checks passed (reduced motion)
+deployment: PASS — 6 deployment checks passed
+tactical-flow: PASS — 7 tactical flow checks passed
+unit-selection: PASS — PASS — 9 unit selection browser checks
+unit-arrivals: PASS — PASS — 7 unit arrival checks (reduced motion)
+movement-planning: PASS — PASS — 10 movement planning checks
+isometric: PASS — PASS — 12 isometric browser checks
+unit-facing: PASS — PASS — 3 unit facing browser checks
+bridge-exits: PASS — PASS — 16 bridge exits preserve sprite paint order and clean up playback
+unit-sizing: PASS — PASS — 8 unit sizing checks
+map-combat: PASS — 14 browser checks (reduced motion)
+combat-preview: PASS — PASS — 8 combat preview checks
+enemy-hover: PASS — PASS — 8 enemy hover checks
+ranged-combat: PASS — 7 ranged combat checks passed (reduced motion)
+forest-fire: PASS — 13 forest fire checks passed (reduced motion)
+enemy-ai: PASS — 4 enemy tactics browser checks
+tactical-support: PASS — 8 tactical support browser checks
+terrain-edges: PASS — 12 terrain edge configurations
+missions: PASS — All 10 mission browser checks passed

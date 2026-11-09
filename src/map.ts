@@ -1,6 +1,6 @@
 export type GroundTypeID = 0 | 1 | 2 | 3 | 4
 export type BuildingID = 0 | 1 | 2 | 3
-export type UnitID = 0 | 1 | 2 | 3
+export type UnitID = 0 | 1 | 2 | 3 | 4
 export type TeamID = 0 | 1
 
 export type Cell = {
@@ -15,7 +15,7 @@ export const EXAMPLE_MAP_SIZE = { rows: 10, columns: 12 }
 export function describeCell(cell: Cell): string {
   const grounds = ['Empty ground', 'Water', 'Land', 'Forest', 'Mountain']
   const buildings = ['', 'house', 'fortress', 'bridge']
-  const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher']
+  const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher', 'Medic']
   const teams = ['player', 'enemy AI']
   const description = [grounds[cell.groundTypeID]]
 
@@ -55,7 +55,7 @@ export function createExampleMap(): Cell[][] {
   }
 
   const units: [number, number, UnitID, TeamID][] = [
-    [3, 2, 0, 0], [5, 2, 1, 0], [6, 3, 2, 0], [6, 4, 3, 0],
+    [3, 2, 0, 0], [5, 2, 1, 0], [6, 3, 2, 0], [6, 4, 3, 0], [8, 1, 4, 0],
     [3, 3, 0, 1], [5, 4, 1, 1], [4, 9, 2, 1],
   ]
   for (const [row, column, unitID, teamID] of units) {
@@ -145,7 +145,7 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   let connected = reachable({ row: 0, column: 0 })
   const friendly = positions.filter((position) => position.column < deploymentWidth && connected.has(key(position)))
   const allies: typeof positions = []
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const position = take(friendly)
     map[position.row][position.column].unit = { unitID, teamID: 0 }
     allies.push(position)
@@ -174,7 +174,7 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   const enemies = positions.filter((position) => position.column >= deploymentWidth && connected.has(key(position)))
   for (let index = 0; index < enemyCount; index++) {
     const { row, column } = take(enemies)
-    map[row][column].unit = { unitID: Math.floor(random() * 4) as UnitID, teamID: 1 }
+    map[row][column].unit = { unitID: Math.floor(random() * 5) as UnitID, teamID: 1 }
   }
   if (previous && JSON.stringify(map) === JSON.stringify(previous)) {
     const from = positions.find(({ row, column }) => map[row][column].unit?.teamID === 1)!

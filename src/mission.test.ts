@@ -7,7 +7,7 @@ import type { Cell } from './map.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }
@@ -167,6 +167,21 @@ test('wave sizes 1/2/3 use distinct legal cells and immutable announced types', 
     }
     tick(game, () => 1 - roll)
     for (const { position, unitID } of announced) assert(game.map[position.row][position.column].unit?.unitID === unitID, 'arrival may not reroll type/location')
+  }
+})
+
+test('reinforcement selection preserves every old role and deploys Medic with fresh darts', () => {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
+    const game = create(field(), () => 0)
+    until(game, 3, () => (unitID + .1) / 5)
+    const announced = structuredClone(game.mission.spawns)
+    assert(announced.length > 0 && announced.every(spawn => spawn.unitID === unitID), `role ${unitID}: available in announced reinforcements`)
+    tick(game, () => 0)
+    for (const { position: { row, column } } of announced) {
+      const unit = game.map[row][column].unit
+      assert(unit?.unitID === unitID, `role ${unitID}: announced reinforcement arrives unchanged`)
+      if (unitID === 4) assert(unit.health === 4 && unit.darts === 3, 'reinforced Medic starts with full HP and three darts')
+    }
   }
 })
 

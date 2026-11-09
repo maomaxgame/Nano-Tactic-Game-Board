@@ -1,0 +1,158 @@
+{
+  "size": [
+    1086,
+    362
+  ],
+  "cell_size": 181,
+  "threshold_alpha": 32,
+  "rows": {
+    "blue": [
+      {
+        "frame": 0,
+        "bounds_exclusive": [
+          48,
+          37,
+          139,
+          170
+        ],
+        "top": 37,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 1,
+        "bounds_exclusive": [
+          49,
+          33,
+          137,
+          170
+        ],
+        "top": 33,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 2,
+        "bounds_exclusive": [
+          44,
+          41,
+          127,
+          170
+        ],
+        "top": 41,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 3,
+        "bounds_exclusive": [
+          47,
+          43,
+          148,
+          170
+        ],
+        "top": 43,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 4,
+        "bounds_exclusive": [
+          48,
+          36,
+          134,
+          170
+        ],
+        "top": 36,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 5,
+        "bounds_exclusive": [
+          47,
+          40,
+          137,
+          170
+        ],
+        "top": 40,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      }
+    ],
+    "coral": [
+      {
+        "frame": 0,
+        "bounds_exclusive": [
+          48,
+          38,
+          139,
+          170
+        ],
+        "top": 38,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 1,
+        "bounds_exclusive": [
+          49,
+          34,
+          137,
+          170
+        ],
+        "top": 34,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 2,
+        "bounds_exclusive": [
+          44,
+          41,
+          127,
+          170
+        ],
+        "top": 41,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 3,
+        "bounds_exclusive": [
+          47,
+          43,
+          148,
+          170
+        ],
+        "top": 43,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 4,
+        "bounds_exclusive": [
+          48,
+          36,
+          134,
+          170
+        ],
+        "top": 36,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 5,
+        "bounds_exclusive": [
+          47,
+          40,
+          137,
+          170
+        ],
+        "top": 40,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      }
+    ]
+  }
+}

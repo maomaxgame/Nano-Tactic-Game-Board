@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Medic browser checks</title>
+<style>body{margin:16px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1200px;height:800px;border:1px solid #52605b;display:block}li{margin:5px 0}a{color:#bdddc8}</style>
+<h1 id="status" role="status">Running Medic checks…</h1>
+<ol id="results"></ol>
+<iframe title="Medic game fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = (message) => {
+  const li = document.createElement('li'); li.textContent = `PASS: ${message}`; results.append(li)
+  status.textContent = `${results.children.length} Medic checks passed; running…`
+}
+const until = async (predicate, message) => {
+  const start = performance.now()
+  while (!predicate()) { check(performance.now() - start < 30000, `Timed out: ${message}`); await new Promise(requestAnimationFrame) }
+}
+function atStage(c, stage, action) {
+  return new Promise((resolve, reject) => {
+    const table = c.get('#map-table')
+    const timeout = setTimeout(() => { observer.disconnect(); reject(new Error(`Timed out: ${stage} stage`)) }, 30000)
+    const observer = new c.win.MutationObserver(() => {
+      if (table.dataset.stage !== stage) return
+      observer.disconnect(); clearTimeout(timeout); resolve()
+    })
+    observer.observe(table, { attributes: true, attributeFilter: ['data-stage'] })
+    action()
+  })
+}
+async function load(mode = 'medic', narrow = false) {
+  frame.style.width = narrow ? '390px' : '1200px'
+  frame.style.height = narrow ? '844px' : '800px'
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/fixture.html?fixture=${mode}`
+  await loaded
+  await until(() => frame.contentWindow.fixtureReady && frame.contentDocument.querySelector('#map-table')?.dataset.stage === 'planning'
+    && !frame.contentDocument.querySelector('#end-turn')?.disabled, `${mode} current document ready`)
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const get = selector => doc.querySelector(selector)
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => win.fixtureReady && get('#map-table')?.dataset.stage === 'planning' && !get('#end-turn').disabled
+  await until(ready, `${mode} ready`)
+  check(win.fixtureErrors.length === 0, `fixture runtime errors: ${win.fixtureErrors}`)
+  return { win, doc, game, get, cell, ready }
+}
+async function validate(c) { c.win.fixtureValidateMovement(4, 1); await until(c.ready, 'movement confirmed') }
+async function turn(c) {
+  c.game.enemyIntents = []
+  c.get('#end-turn').click()
+  await until(c.ready, 'poison and enemy turn completed')
+}
+const medic = c => c.game.map[4][1].unit
+try {
+  {
+    const c = await load()
+    const sprite = c.cell(4, 1).querySelector('.tile-unit'), enemy = c.cell(9, 11).querySelector('.tile-unit')
+    const style = c.win.getComputedStyle(sprite, '::before')
+    check(style.backgroundImage.includes('medic-animations') && style.backgroundSize === '600% 200%', 'Medic uses its own complete animation atlas')
+    check(c.win.getComputedStyle(enemy, '::before').backgroundPositionY === '100%', 'enemy Medic selects coral row')
+    check(c.get('#unit-roster [data-unit-id="4"]').textContent.includes('3/3'), 'roster exposes three darts')
+    check(c.cell(4, 1).getAttribute('aria-label').includes('Fléchettes : 3/3'), 'tile exposes ammunition accessibly')
+    report('Both team sprites, drawn animation atlas, health and accessible dart counter')
+    await validate(c)
+    c.cell(4, 1).focus()
+    await atStage(c, 'travel', () => c.cell(4, 1).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'a', bubbles: true })))
+    check(c.cell(4, 1).parentElement.classList.contains('tile--attacker') && !c.get('.medic-dart'), 'self melee animation is on its own cell without projectile')
+    const selfSprite = c.cell(4, 1).querySelector('.tile-unit')
+    check(selfSprite.dataset.animation === 'self-heal' && c.win.getComputedStyle(selfSprite, '::before').backgroundImage.includes('medic-self-heal'), 'self-heal uses dedicated self-directed drawn poses')
+    await atStage(c, 'hit', () => {})
+    const reducedSelf = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    check(!reducedSelf || c.win.getComputedStyle(c.cell(4, 1).querySelector('.combat-impact--heal'), '::before').animationName === 'none', 'healing feedback must remain static with reduced motion')
+    await until(c.ready, 'self heal completed')
+    check(medic(c).health === 4 && medic(c).darts === 3 && medic(c).attacked, 'self heal restores two HP using action but no dart')
+    check(c.game.map[4][1].buildingHealth === 4, 'self heal leaves occupied house unchanged')
+    check(c.win.fixtureSounds.some(({ cue, stage }) => cue === 'confirm' && stage === 'hit'), 'healing feedback uses support audio')
+    report('Keyboard self-heal inside building, own-cell melee animation, normal action cost and no dart')
+  }
+  {
+    const c = await load()
+    await validate(c)
+    c.cell(4, 1).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    c.cell(4, 2).click()
+    check(c.cell(4, 2).getAttribute('aria-pressed') === 'true' && c.game.map[4][2].unit.health === 3 && !medic(c).attacked && medic(c).darts === 3, 'Escape permits ordinary ally selection without healing')
+    c.get('#unit-roster [data-unit-id="4"]').click()
+    c.cell(4, 1).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    c.cell(4, 1).click()
+    check(c.cell(4, 1).getAttribute('aria-pressed') === 'false' && medic(c).health === 2 && !medic(c).attacked && c.game.movementHistory.length > 0, 'Escape permits self deselection while preserving undo')
+    report('Escape cancels support targeting and preserves ordinary selection, deselection and movement undo')
+  }
+  {
+    const c = await load('medic-enemy')
+    c.cell(3, 7).click()
+    const label = c.cell(3, 8).getAttribute('aria-label')
+    check(label.includes('heal target') && !label.includes('player unit threatened'), 'enemy allied healing target has correct accessible role')
+    report('Enemy Medic inspection identifies allied healing targets accessibly')
+  }
+  {
+    const c = await load('medic-full')
+    await validate(c)
+    check(!c.cell(4, 1).parentElement.classList.contains('tile--target'), 'full-health self is not targetable')
+    check(!c.cell(4, 2).parentElement.classList.contains('tile--target'), 'full-health ally is not targetable')
+    c.cell(4, 1).dispatchEvent(new c.win.MouseEvent('click', { bubbles: true, shiftKey: true }))
+    check(medic(c).health === 4 && !medic(c).attacked && medic(c).darts === 3, 'invalid self heal preserves health and budgets')
+    report('Full-health healing rejected without consuming action or ammunition')
+  }
+  {
+    const c = await load()
+    const buildingHP = c.game.map[4][4].buildingHealth
+    await validate(c)
+    c.cell(4, 4).focus()
+    c.cell(4, 4).dispatchEvent(new c.win.PointerEvent('pointerover', { bubbles: true }))
+    check(c.get('#attack-preview').textContent.includes('+2') && c.cell(4, 4).textContent.includes('HEAL'), 'forecast explains immediate healing')
+    await atStage(c, 'travel', () => c.cell(4, 4).click())
+    check(c.get('.medic-dart') && !c.get('.grenade-projectile'), 'ranged support renders a dart, no grenade')
+    const reduced = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    check(Boolean(c.get('.medic-dart animateMotion')) === !reduced, 'dart motion respects actual reduced-motion preference')
+    await until(c.ready, 'ranged heal completed')
+    check(c.game.map[4][4].unit.health === 6 && medic(c).darts === 2 && c.game.map[4][4].buildingHealth === buildingHP, 'ranged heal spends one dart on occupant only')
+    report(`Single-target lobbed healing dart inside building; actual motion preference: ${reduced ? 'reduced' : 'normal'}`)
+    await turn(c); await validate(c)
+    const target = c.game.map[4][5].unit, hp = target.health
+    c.cell(4, 5).click()
+    await until(c.ready, 'ranged poison applied')
+    check(target.health === hp && target.poisonDamage === 1 && target.poisonTurns === 3 && medic(c).darts === 1, 'poison consumes same shared stock without immediate damage')
+    check(c.cell(4, 5).getAttribute('aria-label').includes('début du tour ennemi') && c.cell(4, 5).querySelector('.unit-poison')?.textContent.includes('1×3'), 'poison amount and remaining duration are visible and accessible')
+    await turn(c)
+    check(target.health === hp - 1 && target.poisonTurns === 2, 'tick n occurs at first enemy-turn start')
+    await validate(c); c.cell(4, 4).click(); await until(c.ready, 'third dart used')
+    check(c.game.map[4][4].unit.health === 7 && medic(c).darts === 0, 'third mixed dart caps ally at max HP')
+    await turn(c); check(target.health === hp - 2 && target.poisonTurns === 1, 'tick n+1')
+    await validate(c)
+    check(!c.cell(4, 5).parentElement.classList.contains('tile--target'), 'distant enemy is unavailable at zero darts')
+    c.cell(4, 2).click(); await until(c.ready, 'empty-stock allied melee')
+    check(c.game.map[4][2].unit.health === 5 && medic(c).darts === 0, 'adjacent healing remains available at zero darts')
+    await turn(c); check(target.health === hp - 3 && !target.poisonTurns, 'tick n+2 expires poison')
+    await turn(c); check(target.health === hp - 3, 'no fourth tick n+3')
+    check(c.game.map[4][5].buildingHealth === 4 && c.game.map[4][4].buildingHealth === buildingHP, 'poison and healing never affect buildings')
+    report('Shared stock 3→2→1→0, occupied-target poison, exact n/n+1/n+2 ticks, expiry and zero-dart melee')
+  }
+  {
+    const c = await load('medic-empty')
+    await validate(c); c.cell(3, 1).click(); await until(c.ready, 'zero-dart contact poison')
+    check(c.game.map[3][1].unit.poisonDamage === 1 && medic(c).darts === 0, 'melee poison works without darts')
+    await turn(c); await validate(c); c.cell(3, 1).click(); await until(c.ready, 'poison renewed')
+    check(c.game.map[3][1].unit.poisonDamage === 2 && c.game.map[3][1].unit.poisonTurns === 3 && medic(c).darts === 0, 'melee stacks and renews poison without ammunition')
+    await turn(c); await validate(c); c.cell(4, 1).click(); await until(c.ready, 'zero-dart self heal')
+    check(medic(c).health === 4 && medic(c).darts === 0, 'self-heal works with exhausted stock')
+    report('Always-available melee poison, stack renewal and self-heal with zero darts')
+  }
+  {
+    const c = await load('medic', true)
+    await validate(c)
+    check(c.doc.documentElement.scrollWidth <= c.win.innerWidth + 1, 'narrow layout has no document overflow')
+    const roster = c.get('#unit-roster [data-unit-id="4"]')
+    check(roster.textContent.includes('3/3') && c.get('#selected-unit-detail').textContent.includes('Portée 4'), 'narrow HUD retains counters and stats')
+    check(c.win.getComputedStyle(c.get('#map-table')).transform !== 'none', 'narrow board remains isometric')
+    c.cell(4, 1).dispatchEvent(new c.win.PointerEvent('click', { bubbles: true, cancelable: true, pointerType: 'touch' }))
+    await until(c.ready, 'narrow self heal')
+    check(medic(c).health === 4 && medic(c).darts === 3, 'narrow/touch flow keeps self-heal accessible')
+    check(c.win.fixtureErrors.length === 0, `no runtime errors: ${c.win.fixtureErrors}`)
+    report('390px layout preserves flat HUD, isometric board, self-healing and all counters')
+  }
+  const c = await load()
+  await validate(c)
+  c.cell(4, 5).focus(); c.cell(4, 5).dispatchEvent(new c.win.PointerEvent('pointerover', { bubbles: true }))
+  status.textContent = `All ${results.children.length} Medic browser checks passed (${c.win.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)`
+  status.dataset.state = 'passed'
+  document.body.dataset.result = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  document.body.dataset.result = 'failed'
+  console.error(error)
+}
+</script>
+</html>

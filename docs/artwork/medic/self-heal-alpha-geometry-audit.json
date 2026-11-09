@@ -1,0 +1,62 @@
+{
+  "size": [
+    362,
+    362
+  ],
+  "cell_size": 181,
+  "threshold_alpha": 32,
+  "rows": {
+    "blue": [
+      {
+        "frame": 0,
+        "bounds_exclusive": [
+          52,
+          36,
+          136,
+          170
+        ],
+        "top": 36,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 1,
+        "bounds_exclusive": [
+          53,
+          37,
+          134,
+          170
+        ],
+        "top": 37,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      }
+    ],
+    "coral": [
+      {
+        "frame": 0,
+        "bounds_exclusive": [
+          52,
+          37,
+          136,
+          170
+        ],
+        "top": 37,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      },
+      {
+        "frame": 1,
+        "bounds_exclusive": [
+          53,
+          37,
+          134,
+          170
+        ],
+        "top": 37,
+        "bottom_inclusive": 169,
+        "boundary_alpha_max": 0
+      }
+    ]
+  }
+}

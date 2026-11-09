@@ -47,9 +47,10 @@ try {
   const clean = () => !get('.preview-badge--player, #preview-layer path, [data-interception]')
   const health = (row, column, expected) => cell(row, column).getAttribute('aria-label').includes(expected)
 
-  check(doc.querySelectorAll('#map-table .piece-team-0').length === 4 && doc.querySelectorAll('#map-table .piece-team-1').length === 3, 'Pusher must supplement existing armies')
+  check(doc.querySelectorAll('#map-table .piece-team-0').length === 5 && doc.querySelectorAll('#map-table .piece-team-1').length === 3, 'Medic must supplement existing armies')
   check(cell(6, 4).querySelector('.piece-unit-3') && health(6, 4, '10 of 10'), 'new Pusher needs distinct art and 10 health')
-  report('Default match includes a distinct friendly Pusher without removing original pieces')
+  check(cell(8, 1).querySelector('.piece-unit-4') && health(8, 1, '4 of 4'), 'Medic needs distinct art and four health')
+  report('Default match includes Medic and Pusher without removing original pieces')
 
   win.fixtureValidateMovement(5, 2); hover(5, 4)
   check(text().includes('Damage only') && text().includes('3 direct damage'), 'ranged forecast must show direct damage only')

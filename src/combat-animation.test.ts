@@ -6,7 +6,7 @@ import * as animation from './combat-animation.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }
@@ -239,7 +239,7 @@ for (const defeated of [false, true]) {
   const outcome = { effects, damage: 2, remainingHealth: defeated ? 0 : 10, defeated, push: null }
   const stages = animation.strikeSequence(outcome)
   assert(stages.map(({ kind }) => kind).join(',') === (defeated ? 'hit,death' : 'hit'), 'spawn blocking must show actual damage and optional death without an invented attack/travel')
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const feedback = animation.strikeFeedback(unitID, stages[0])
     assert(feedback.cue === 'strike-impact' && feedback.impact === 'melee', 'blocking damage must retain its original impact regardless of the blocker weapon')
   }

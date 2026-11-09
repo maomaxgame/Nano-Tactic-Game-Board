@@ -21,12 +21,15 @@ test('the mission is a 12 by 10 map with legal armies and one fortress', () => {
 
   const cells = map.flat()
   for (const team of [0, 1]) {
-    assert(cells.filter((cell) => cell.unit?.teamID === team).length === (team === 0 ? 4 : 3), 'player gains a Pusher without removing the original armies')
+    assert(cells.filter((cell) => cell.unit?.teamID === team).length === (team === 0 ? 5 : 3), 'player gains a Medic without removing the original armies')
     for (const unitID of [0, 1, 2]) assert(cells.filter((cell) => cell.unit?.teamID === team && cell.unit.unitID === unitID).length === 1, 'each team needs one of each unit')
   }
   const pusher = cells.find((cell) => Number(cell.unit?.unitID) === 3)
   assert(pusher?.unit?.teamID === 0 && pusher.groundTypeID === 2 && pusher.buildingID === 0, 'friendly Pusher starts on free land')
-  assert(describeCell(pusher).includes('Pusher'), 'new unit needs an accessible name')
+  assert(describeCell(pusher).includes('Pusher'), 'Pusher retains its accessible name')
+  const medic = map[8][1]
+  assert(medic.unit?.unitID === 4 && medic.unit.teamID === 0 && medic.groundTypeID === 3 && medic.buildingID === 0, 'friendly Medic starts in traversable forest without replacing an existing role')
+  assert(describeCell(medic).includes('Medic'), 'Medic needs an accessible name')
   assert(cells.filter((cell) => cell.buildingID === 2).length === 1, 'mission needs one fortress')
   assert(cells.filter((cell) => cell.buildingID === 1 || cell.buildingID === 2).every((cell) => cell.groundTypeID === 2), 'authored objectives must be on grass')
   for (const cell of cells.filter((cell) => cell.unit !== null)) {
@@ -72,8 +75,8 @@ test('mission dimensions preserve the authored layout and maximum limit', () => 
 test('cell descriptions include all visible layers, including zero-valued units', () => {
   const occupied = { groundTypeID: 1, buildingID: 3, unit: { unitID: 0, teamID: 0 } } as const
   assert(describeCell(occupied) === 'Water, bridge, player Cutter', 'missing occupied cell description')
-  for (const [id, name] of ['Cutter', 'Rifle', 'Grenade', 'Pusher'].entries()) {
-    assert(describeCell({ ...occupied, unit: { unitID: id as 0 | 1 | 2 | 3, teamID: 0 } }).includes(`player ${name}`), 'every saved unit ID must retain its renamed accessible role')
+  for (const [id, name] of ['Cutter', 'Rifle', 'Grenade', 'Pusher', 'Medic'].entries()) {
+    assert(describeCell({ ...occupied, unit: { unitID: id as 0 | 1 | 2 | 3 | 4, teamID: 0 } }).includes(`player ${name}`), 'every saved unit ID must retain its renamed accessible role')
   }
   assert(describeCell({ groundTypeID: 0, buildingID: 0, unit: null }) === 'Empty ground', 'empty cell description is incorrect')
 })

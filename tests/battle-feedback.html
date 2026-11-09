@@ -151,7 +151,7 @@ run.addEventListener('click', async () => {
     c.get('#new-match').click()
     check(defeatClip.paused && defeatClip.currentTime === 0, 'New battle must cancel and rewind the defeat cue')
     await until(c.ready, 'new battle introduction')
-    check(c.ready() && !c.outcome() && c.doc.querySelectorAll('#map-table .piece-team-0').length === 4 && c.doc.querySelectorAll('#map-table .piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
+    check(c.ready() && !c.outcome() && c.doc.querySelectorAll('#map-table .piece-team-0').length === 5 && c.doc.querySelectorAll('#map-table .piece-team-1').length >= 2, 'New battle must clear the result and generate a fresh playable scenario')
     check(c.win.fixtureErrors.length === 0, `building fixture errors: ${c.win.fixtureErrors}`)
     report('Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and New battle')
 

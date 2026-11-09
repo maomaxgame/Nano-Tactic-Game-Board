@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const fixturePrefix = `${root}tests/`
 const server = await createServer({
   root,
-  server: { host: '127.0.0.1', port: 5174, strictPort: true },
+  server: { host: '127.0.0.1', port: 5174, strictPort: true, watch: { ignored: ['**/.superpowers/**'] } },
   plugins: [{
     name: 'browser-test-fixtures',
     resolveId(id) {
@@ -45,6 +45,11 @@ const server = await createServer({
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
+          if (mode.startsWith('medic')) {
+            if (mode !== 'medic-full') { game.map[4][1].unit.health = 2; game.map[4][2].unit.health = 3; game.map[4][4].unit.health = 4 }
+            if (mode === 'medic-empty') game.map[4][1].unit.darts = 0
+            if (mode === 'medic-enemy') { game.map[3][7].unit.health = 2; game.map[3][8].unit.health = 3 }
+          }
           if (mode === 'elimination') game.map[2][2].unit.health = 7
           if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
           if (mode === 'sequential-allied-push') for (const intent of game.enemyIntents) {
@@ -83,6 +88,14 @@ const server = await createServer({
           if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
+          if (mode.startsWith('medic')) {
+            unit(4, 1, 4, 0); unit(4, 2, 0, 0); unit(4, 4, 1, 0)
+            unit(4, 5, 3, 1); unit(9, 11, 4, 1)
+            if (mode === 'medic-empty') unit(3, 1, 3, 1)
+            if (mode === 'medic-enemy') { unit(3, 7, 4, 1); unit(3, 8, 0, 1) }
+            for (const column of [1, 4, 5]) map[4][column].buildingID = 1
+            return map
+          }
           if (mode === 'readability') {
             unit(2, 1, 2, 0); unit(2, 2, 0, 0); unit(3, 2, 1, 0); unit(4, 1, 3, 0)
             unit(2, 6, 1, 1); unit(4, 6, 1, 1)

@@ -7,7 +7,7 @@ import * as interactionExports from './interaction.js'
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
   for (const row of game.map) for (const cell of row) {
-    if (cell.unit) cell.unit.health = [12, 10, 8, 12][cell.unit.unitID]
+    if (cell.unit) cell.unit.health = [12, 10, 8, 12, 4][cell.unit.unitID]
   }
   return game
 }
@@ -723,7 +723,7 @@ function movePreview(game: Game, selected: Position | null, destination: Positio
 }
 
 test('movement preview returns the selected unit route without changing gameplay', () => {
-  for (const unitID of [0, 1, 2, 3] as const) {
+  for (const unitID of [0, 1, 2, 3, 4] as const) {
     const game = match(6), from = { row: 0, column: 0 }, to = { row: 0, column: 2 }
     game.map[0][0].unit!.unitID = unitID
     const before = JSON.stringify(game)
