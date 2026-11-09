@@ -357,6 +357,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .roster-unit[aria-pressed='true'] { border-color: #edf1d6; box-shadow: inset 3px 0 var(--phase-color, #adcfed), inset 0 0 0 1px #edf1d6; }
 .roster-unit[data-phase='movement'] [data-movement='ready'], .roster-unit[data-phase='action'] [data-action='ready'] { color: var(--phase-color); }
 .roster-unit:disabled { cursor: default; }
+.roster-info { flex: 1; min-width: 0; }
+.roster-summary { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 4px; width: 100px; max-width: 100%; }
+.roster-vitals { min-width: 0; }
+.roster-vitals strong { display: block; }
+.roster-health { display: grid; place-items: center; width: 80px; max-width: 100%; height: 14px; margin-top: 3px; overflow: hidden; border: 1px solid #88a996; border-radius: 2px; color: #f2f8f2; background: linear-gradient(90deg, #50745e var(--health-fill), #15251d var(--health-fill)); font-size: 9px; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 1px #10251b; }
+.roster-complete { display: grid; width: 16px; height: 16px; place-items: center; border: 1px solid #d9c58288; border-radius: 50%; color: #f0e1ad; background: #d9c58218; font-size: 13px; font-weight: 800; line-height: 1; }
 .army-piece { position: relative; flex: 0 0 38px; width: 38px; height: 42px; inset: auto; pointer-events: none; }
 .unit-hp { display: block; margin-top: 2px; color: #b5c9d2; font-size: 11px; }
 .unit-actions { display: grid; gap: 2px; margin-top: 5px; font-size: 10px; line-height: 1.3; }

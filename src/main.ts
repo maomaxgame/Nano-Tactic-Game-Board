@@ -266,7 +266,13 @@ function renderFriendlyUnits(map: GameCell[][]) {
     const stats = UNIT_STATS[unit.unitID]
     const selectable = canSelect && (!game.pendingDeployment.length || unit === current)
     const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
-    return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}><span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><span><strong>${stats.name}</strong><span class="unit-hp">${unit.health}/${stats.health} PV</span>${status(unit)}</span></button></li>`
+    return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
+      <span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
+      <span class="roster-info"><span class="roster-summary">
+        <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health}/${stats.health}</span></span>
+        ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
+      </span>${status(unit)}</span>
+    </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
   document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'

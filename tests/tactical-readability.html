@@ -32,6 +32,23 @@ try {
   const roster = id => get(`#unit-roster [data-unit-id="${id}"]`)
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
   await until(ready, 'planning')
+  const healthLayout = () => {
+    const bars = all('#unit-roster [role="meter"]')
+    check(bars.length === all('#unit-roster button').length, 'every roster unit needs an accessible health bar')
+    const widths = bars.map(bar => bar.getBoundingClientRect().width)
+    check(widths.length > 0 && widths[0] > 0 && widths.every(width => width === widths[0]), 'all roster health bars must have the same defined width')
+    for (const bar of bars) {
+      const bounds = bar.getBoundingClientRect(), card = bar.closest('button').getBoundingClientRect()
+      const range = doc.createRange()
+      range.selectNodeContents(bar)
+      const value = range.getBoundingClientRect()
+      check(bounds.left >= card.left && bounds.right <= card.right, 'health bar must remain inside its unit card')
+      check(Math.abs(value.left + value.width / 2 - bounds.left - bounds.width / 2) < 1 && Math.abs(value.top + value.height / 2 - bounds.top - bounds.height / 2) < 1, 'xx/xx health value must be centered inside its bar')
+    }
+  }
+  healthLayout()
+  check(roster(2).querySelector('[role="meter"]').textContent === '6/6' && roster(2).querySelector('[role="meter"]').getAttribute('aria-valuenow') === '6', 'health bar must expose real current and maximum health')
+  check(!get('#unit-roster .roster-complete'), 'unspent units must not show completed checks')
   const warnings = () => all('#warning-layer .warning-connection')
   check(warnings().length === 2, 'both known enemy trajectories must appear without selection or hover')
   report('All known enemy trajectories visible before interaction')
@@ -55,6 +72,7 @@ try {
   check(grenade.moved && !grenade.attacked && game.map[2][1].unit === grenade, 'own-cell click must validate staying')
   check(get('#aim-toggle').getAttribute('aria-pressed') === 'true' && !get('#aim-toggle').disabled, 'movement must automatically enable aiming')
   check(roster(2).dataset.phase === 'action' && !all('.tile--move').length && all('.tile--range').length > 0, 'action state must show only firing range')
+  check(!roster(2).querySelector('.roster-complete'), 'movement alone must not show a completed check')
   phaseColors.push(win.getComputedStyle(roster(2)).backgroundColor)
   check(!cell(2, 2).parentElement.classList.contains('tile--target') && cell(2, 6).parentElement.classList.contains('tile--target'), 'Grenadier marks enemies, never allies')
   const beforeSelection = JSON.stringify(game)
@@ -99,6 +117,12 @@ try {
   await until(ready, 'free grenade action')
   check(grenade.attacked && ally.health === 4, 'free empty-cell aim preserves allied blast damage')
   check(roster(2).dataset.phase === 'done' && roster(2).textContent.includes('Action utilisée') && get('#aim-toggle').disabled, 'completed phases must show done state and disable aim')
+  const completed = roster(2).querySelector('.roster-complete')
+  check(completed?.textContent === '✓' && completed.getAttribute('aria-label') === 'Deux phases terminées', 'completed unit needs a readable and accessible validation check')
+  const checkBounds = completed.getBoundingClientRect(), vitalsBounds = roster(2).querySelector('.roster-vitals').getBoundingClientRect()
+  check(checkBounds.left >= vitalsBounds.right && checkBounds.right <= roster(2).getBoundingClientRect().right, 'completion check must sit to the right of name and health without overflowing')
+  check(roster(0).querySelector('[role="meter"]').textContent === '4/5' && win.getComputedStyle(roster(0).querySelector('[role="meter"]')).backgroundImage.includes('80%'), 'damage must update centered health text and proportional bar fill')
+  healthLayout()
   phaseColors.push(win.getComputedStyle(roster(2)).backgroundColor)
   check(new Set(phaseColors).size === 3, 'movement, action and done must have three visibly distinct roster backgrounds')
   check(warnings().length === 2, 'enemy trajectories persist after player action')
@@ -107,6 +131,7 @@ try {
   get('#end-turn').click()
   await until(() => ready() && game.playerTurn === 2, 'next player turn')
   check(all('#unit-roster button').every(button => button.dataset.phase === 'movement'), 'new turn refreshes roster phases')
+  check(!get('#unit-roster .roster-complete'), 'new turn clears completed checks')
   game.map[1][1].fireUntilRound = game.playerTurn + 2
   roster(2).click()
   cell(1, 1).click()
@@ -125,6 +150,7 @@ try {
   roster(2).click(); aimSize()
   const bounds = get('#selected-unit').getBoundingClientRect()
   check(bounds.left >= 0 && bounds.right <= 360, 'selected controls fit mobile viewport')
+  healthLayout()
   const removedOrder = Number(warnings()[0].dataset.order)
   const removed = game.enemyIntents.find(intent => intent.order === removedOrder).attacker
   for (const row of game.map) for (const tile of row) if (tile.unit === removed) tile.unit = null
