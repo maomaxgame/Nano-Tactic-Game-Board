@@ -39,13 +39,18 @@ console.log('✓ all factions face projected movement and targets with stable de
 
 const geometry = (animation as { unitSpriteGeometry?: (unitID: number, teamID: number, state: string) => { row: number, anchor: number, head: number, poseA: number, poseB: number, scale: number } }).unitSpriteGeometry
 assert(typeof geometry === 'function', 'renderer must share calibrated sprite geometry for all unit types')
+const normalHeight = Math.max(...[0, 1, 2, 3, 4].flatMap(id => [0, 1].map(team => 169 / 181 - geometry(id, team, 'idle').head)))
 for (const [id, baselines] of [[5, [471.5, 472, 472]], [6, [471.5, 472, 472]], [7, [449, 464.5, 450]], [8, [483, 466, 469]], [9, [468, 468, 468]]] as const) {
   for (const [index, pose] of ['idle', 'attack', 'hurt'].entries()) {
     const sprite = geometry(id, id >= 7 ? 1 : 0, pose)
     assert(sprite.row === index * 50 && sprite.poseA === 0 && sprite.poseB === 100, 'new sprite states select their two drawn cells in the correct atlas row')
-    assert(Math.abs(baselines[index] / 512 + sprite.anchor / 100 - 169 / 181) < .000001, 'all states retain the same ground pivot after anchoring')
+    assert(Math.abs((baselines[index] / 512 - 169 / 181) * sprite.scale + sprite.anchor / 100) < .000001, 'all states retain the same ground pivot after scaling and anchoring')
     assert(Number.isFinite(sprite.head) && sprite.head < 169 / 181, 'healthbar anchor is finite and above feet')
-    assert(sprite.scale === (id >= 7 ? 1.22 : 1), 'bosses are visually larger, civilians keep ordinary scale')
+    assert(sprite.scale === (id >= 7 ? geometry(id, 1, 'idle').scale : 1), 'boss scale stays stable across poses, civilians keep ordinary scale')
+  }
+  if (id >= 7) {
+    const boss = geometry(id, 1, 'idle')
+    assert(Math.abs((169 / 181 - boss.head) / normalHeight - 1.25) < .000001, 'each mini-boss must be 25% taller than the tallest ordinary unit')
   }
   assert(geometry(id, 0, 'still').poseB === 0, 'movement and reduced-motion still state cannot play idle poses')
 }

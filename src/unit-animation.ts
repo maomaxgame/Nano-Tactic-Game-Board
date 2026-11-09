@@ -17,16 +17,20 @@ export type UnitAnimationState = keyof typeof UNIT_ANIMATION_FRAMES
 // Source atlas foot baselines, normalized to the Cutter's ground anchor.
 export const UNIT_SPRITE_BASELINES = [169, 177, 169, 172, 171, 178, 158, 157, 169, 169] as const
 export const UNIT_SPRITE_TOPS = [51, 61, 73, 59, 55, 65, 66, 43, 37, 38] as const
+const MAX_NORMAL_UNIT_HEIGHT = Math.max(...UNIT_SPRITE_BASELINES.map((baseline, row) => baseline - UNIT_SPRITE_TOPS[row])) / 181
 
 export function unitSpriteGeometry(unitID: UnitID, teamID: TeamID, state: UnitAnimationState) {
   if (unitID >= 5) {
     const identity = unitID <= 6 ? 0 : unitID - 6
     const pose = state === 'hurt' ? 2 : state === 'attack' ? 1 : 0
     // Measured from retained 512px source cells; each state shares the same ground pivot.
-    const baseline = [[471.5, 472, 472], [449, 464.5, 450], [483, 466, 469], [468, 468, 468]][identity][pose]
-    const top = [[41, 42, 47], [41, 11, 43], [37, 41, 34], [58, 50, 49]][identity][pose]
-    const scale = unitID >= 7 ? 1.22 : 1
-    return { row: pose * 50, anchor: (169 / 181 - baseline / 512) * 100,
+    const baselines = [[471.5, 472, 472], [449, 464.5, 450], [483, 466, 469], [468, 468, 468]][identity]
+    const tops = [[41, 42, 47], [41, 11, 43], [37, 41, 34], [58, 50, 49]][identity]
+    const baseline = baselines[pose], top = tops[pose]
+    // Match 125% of the tallest ordinary unit's visible idle height, with one scale for every pose.
+    const scale = unitID >= 7
+      ? 1.25 * MAX_NORMAL_UNIT_HEIGHT / ((baselines[0] - tops[0]) / 512) : 1
+    return { row: pose * 50, anchor: (169 / 181 - baseline / 512) * scale * 100,
       head: 169 / 181 + (top - baseline) / 512 * scale, poseA: 0, poseB: state === 'still' ? 0 : 100, scale }
   }
   const row = unitID === 4 ? 8 + teamID : teamID * 4 + unitID

@@ -83,8 +83,12 @@ try {
       check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
     }
     if (id === 'mini-boss') {
+      for (let unitID = 0; unitID < 5; unitID++) cell({ row: unitID * 2 + 1, column: 0 }).click()
       const boss = get('.tile-unit.piece-unit-7')
-      check(boss && getComputedStyle(boss).getPropertyValue('--unit-scale').trim() === '1.22', 'mini-boss distinct et plus grand')
+      const normal = get('.tile-unit.piece-unit-4.piece-team-0')
+      check(boss && normal, 'mini-boss et unité normale visibles')
+      const height = sprite => 169 / 181 - parseFloat(win.getComputedStyle(sprite).getPropertyValue('--unit-head'))
+      check(Math.abs(height(boss) / height(normal) - 1.25) < .000001, 'mini-boss 25 % plus grand que la plus grande unité normale')
       check(game.map.flat().filter(tile => tile.unit?.guard).length === 4, 'groupe protecteur présent')
     }
     if (id === 'escort') {
