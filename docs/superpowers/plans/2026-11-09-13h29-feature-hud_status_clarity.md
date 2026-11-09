@@ -96,9 +96,9 @@ Preserve deployment, movement, staying, undo, targeting, friendly fire, Medic su
 - [x] Verify normal and reduced motion and desktop/narrow/short layouts in Google Chrome; provide captures of final HUD/poison.
 - [x] Run `pnpm test`, `pnpm lint`, `pnpm build`, inspect outputs and record results with requirement-by-requirement acceptance evidence.
 - [x] Request a fresh whole-branch review on an allowed model (GPT-6.1 Terra xhigh or GPT-6.1-Sol high), covering the five review-focus conditions. Resolve material findings, rerun affected checks and commit.
-- [ ] Integrate latest local `main` into the plan branch. Rerun required checks after any integration change.
-- [ ] Squash merge locally into `main` only after all acceptance criteria pass; keep the plan branch. Use `feat: simplify tactical HUD and poison feedback` with no attribution.
-- [ ] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build` and relevant Chrome scenarios. Report behavior, results, captures, limitations, plan path, branch and squash SHA. Mark the goal complete only with this evidence.
+- [x] Integrate latest local `main` into the plan branch. Rerun required checks after any integration change.
+- [x] Squash merge locally into `main` only after all acceptance criteria pass; keep the plan branch. Use `feat: simplify tactical HUD and poison feedback` with no attribution.
+- [x] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build` and relevant Chrome scenarios. Report behavior, results, captures, limitations, plan path, branch and squash SHA. Mark the goal complete only with this evidence.
 
 ## Acceptance criteria
 
@@ -119,7 +119,9 @@ Final branch: unit suite 42 passed, 0 failed, 1 existing optional audio-signal s
 
 Fresh whole-branch Terra xhigh review: cartouche offset clarified by the user, history visibility/summary width fixed, root language set to French. All material findings resolved; no minor findings deferred. Keyboard-only failures after closing DevTools disappeared when Chrome was reactivated, without product changes.
 
-Requirement mapping and three native Chrome captures: [validation report](../validation/hud-status-clarity/README.md). Full command logs remain in `../documents/validation/hud-status-clarity/` outside the application repository. Local integration and resulting main checks follow below when complete.
+Requirement mapping and three native Chrome captures: [validation report](../validation/hud-status-clarity/README.md). Full command logs remain in `../documents/validation/hud-status-clarity/` outside the application repository.
+
+Local integration: latest local main merged into the feature branch without conflicts; implementation squash `f95efc92bd1cc9d0151e66fa662f48c03c971341`. The resulting main passed unit tests (42 passed, 1 existing optional skip), lint, build, Chrome HUD 3/3 and poison 3/3, followed by visual inspection of the Medic showcase. The plan branch is retained. Final plan/report updates add documentation only; no product code changes after verification. No deployment or remote Git operations.
 
 ### User clarification during implementation
 

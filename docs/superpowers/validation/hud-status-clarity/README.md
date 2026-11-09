@@ -46,7 +46,13 @@ Contrôles RED puis GREEN : prévision française/PV, historique visible au surv
 
 - Retours audiovisuels de combat : 10/10 groupes réussis, incluant synchronisation native des effets, annulation au redémarrage, résultats, clavier et absence d’audio.
 
-L’intégration locale et les vérifications de `main` seront consignées après exécution. La branche et les captures sont conservées.
+## Intégration locale
+
+- Dernier `main` local intégré dans la branche avant fusion : aucun changement concurrent ni conflit.
+- Squash d’implémentation sur `main` : `f95efc92bd1cc9d0151e66fa662f48c03c971341` (`feat: simplify tactical HUD and poison feedback`). Arbre identique à la branche validée.
+- Sur ce `main` : `pnpm test` réussi (42 réussis, 0 échec, 1 contrôle optionnel désactivé), `pnpm lint` et `pnpm build` réussis. Chrome : HUD 3/3 et poison 3/3, puis inspection visuelle de la scène Medic avec poison allié et ennemi.
+- Branche du plan conservée. Compte rendu et cases du plan finalisés ensuite sur cette branche ; seul ce complément documentaire est ajouté à `main`. Aucun code du produit ne change après les contrôles.
+- Journaux complets dans `documents/validation/hud-status-clarity/` à la racine du workspace. Spécification mise à jour dans `documents/my_request/request_model.md`, hors du dépôt Git de l’application.
 
 ## Captures
 
