@@ -1,4 +1,4 @@
-import { attackForecast, attackOutcome, createGame, type AttackForecast } from './game.js'
+import { attackForecast, attackOutcome, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, type AttackForecast } from './game.js'
 import { attackPreview, attackPreviewMarks, chooseCell, compactAttackText, describeStrike } from './interaction.js'
 import { intentConnections, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation.js'
 import { unitAnimationState } from './unit-animation.js'
@@ -95,6 +95,34 @@ test('Medic darts use curved paths without blast, while melee stays straight and
   const contact = intentConnections([{ order: 1, from, to: ally, status: 'attack', outcome: melee, target: null }], undefined, 6)[0]
   assert(contact.path.includes(' L '), 'melee does not lob a projectile')
   assert(intentConnections([{ order: 1, from, to: from, status: 'attack', outcome: attackForecast(game, from, from), target: null }], undefined, 6).length === 0, 'self healing has no flight path')
+})
+
+test('locked Medic misses retain dart curves and adjacent melee without changing their effects or ammunition', () => {
+  for (const target of [enemy, ally]) {
+    const game = fixture()
+    const attacker = game.map[from.row][from.column].unit!
+    attacker.teamID = 1
+    const defender = game.map[target.row][target.column].unit!
+    defender.teamID = 0
+    game.enemyIntents = [{ attacker, offset: { row: target.row - from.row, column: target.column - from.column }, order: 1, resolved: false }]
+    const delivery = target === ally ? 'melee' : 'dart'
+    const occupied = enemyAttackPreviews(game)[0]
+    assert(occupied.outcome?.delivery === delivery, 'occupied locked target retains its existing delivery')
+    game.map[target.row][target.column].unit = null
+    game.map[target.row + 1][target.column].unit = defender
+    const before = JSON.stringify(game)
+    const miss = enemyAttackPreviews(game)[0]
+    assert(JSON.stringify(game) === before, 'miss preview cannot mutate live state')
+    assert(miss.status === 'miss' && miss.outcome?.delivery === delivery, `${delivery}: vacated locked target must retain its delivery`)
+    const path = intentConnections([miss], undefined, game.map.length)[0].path
+    assert(path.includes(delivery === 'dart' ? ' C ' : ' L '), `${delivery}: miss preserves its projected trajectory`)
+    assert(miss.to?.row === target.row && miss.to.column === target.column && miss.outcome.effects.length === 0, 'miss stays on the aimed cell with no effects')
+    assert(strikeSequence(miss.outcome).map(({ kind }) => kind).join(',') === 'aim,travel,hit', 'miss retains every flight stage')
+    assert(endTurn(game), 'locked miss starts the enemy turn')
+    const action = enemyTurnActions(game, () => 0).next().value
+    assert(action?.kind === 'attack' && action.outcome.delivery === delivery, 'live miss uses the same delivery as its preview')
+    assert(action.outcome.effects.length === 0 && attacker.darts === 3 && !defender.poisonTurns, 'miss preserves existing ammunition and effect rules')
+  }
 })
 
 test('healing and poison application get real hit stages; poison ticks skip attack flight and retain death', () => {

@@ -349,12 +349,13 @@ function unitSprite(unit: NonNullable<GameCell['unit']>, state: UnitAnimationSta
   return `<span class="tile-piece tile-unit piece-unit-${unit.unitID} piece-team-${unit.teamID}" data-animation="${state}" style="--unit-row: ${sprite.row}%; --unit-anchor: ${sprite.anchor}%; --unit-scale: ${sprite.scale}; --pose-a: ${sprite.poseA}%; --pose-b: ${sprite.poseB}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span>`
 }
 
-function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null): string {
+function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null, escortRoute: Set<string>): string {
   const key = positionKey({ row, column })
   const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
   const buildingMaximum = primaryBuilding ? 10 : BUILDING_HEALTH
   const extraction = game.mission.extraction && positionKey(game.mission.extraction) === key
   const escortDestination = escortStep && positionKey(escortStep) === key
+  const onEscortRoute = escortRoute.has(key)
   const spawn = game.winner === null && game.mission.spawns.some(({ position }) => positionKey(position) === key)
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
@@ -394,6 +395,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     primaryBuilding ? 'tile--primary-building' : '',
     primaryBuilding && game.mission.objective === 'destroy-building' ? 'tile--assault-building' : '',
     extraction ? 'tile--extraction' : '',
+    onEscortRoute ? 'tile--escort-route' : '',
     moves.has(key) ? 'tile--move' : '',
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
     targets.has(key) ? (inspectingEnemy ? 'tile--threatened' : 'tile--target') : '',
@@ -436,7 +438,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${UNIT_STATS[cell.unit.unitID].health} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
   const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
   const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment cible à détruire' : 'bâtiment cible à protéger' : 'bâtiment protégé'}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', extraction ? 'zone d’extraction' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment ennemi cible à détruire' : 'bâtiment cible à protéger' : 'bâtiment protégé'}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', extraction ? 'zone d’extraction' : '', onEscortRoute ? 'trajet fixe de l’escorte' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
@@ -451,7 +453,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
   const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
 }
 
 function positionDamagePreviews() {
@@ -742,7 +744,8 @@ function renderMap(focus?: Position) {
   }).map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
   const escortStep = !playback.busy && game.turn === 0 ? escortMovementPreview(game)?.to ?? null : null
-  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep)))
+  const escortRoute = new Set((game.mission.escortActive ? game.mission.escortRoute ?? [] : []).map(positionKey))
+  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep, escortRoute)))
 
   if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
     table.innerHTML = `<caption class="sr-only">Carte tactique, ${rowCount} lignes et ${columnCount} colonnes</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
@@ -972,7 +975,8 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
   }
   const addMovement = (movement: Extract<EnemyAction, { kind: 'move' }>, unit: GameCell['unit']) => {
     const origin = movement.from
-    const previous = effect.kind === 'move' && positionKey(origin) !== positionKey(effect.from)
+    const pushed = effect.kind === 'move' && effect.push && positionKey(origin) === positionKey(effect.push.from)
+    const previous = effect.kind === 'move' && !pushed && positionKey(origin) !== positionKey(effect.from)
       ? before.map[origin.row][origin.column].unit : null
     const duration = reducedMotion.matches ? 350 : Math.max(360, movement.path.length * 200)
     steps.push({ duration, show: () => {
@@ -991,13 +995,22 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
     const target = before.map[effect.position.row]?.[effect.position.column]
     addStrike(effect, unitID, Boolean(target?.unit) || (target?.buildingHealth ?? 0) > 0)
   } else if (effect.kind === 'move') {
-    const contact = effect.effects?.[0]
+    if (effect.push) {
+      const pushed = before.map[effect.push.from.row][effect.push.from.column].unit!
+      addMovement({ kind: 'move', ...effect.push, path: [effect.push.to] }, pushed)
+      const burns = effect.effects?.filter(event => positionKey(event.position) === positionKey(effect.push!.to)) ?? []
+      if (burns.length) addStrike({ kind: 'attack', from: effect.push.to, position: effect.push.to, attacker: pushed.teamID,
+        damage: burns[0].damage, defeated: burns[0].defeated, outcome: { damage: burns[0].damage, remainingHealth: burns[0].remainingHealth,
+          defeated: burns[0].defeated, effects: burns, push: null } }, pushed.unitID)
+    }
+    const contacts = effect.effects?.filter(event => !effect.push || positionKey(event.position) !== positionKey(effect.push.to)) ?? []
+    const contact = contacts[0]
     if (contact?.unit) {
       const index = effect.path.findIndex(position => positionKey(position) === positionKey(contact.position))
       addMovement({ kind: 'move', from: effect.from, to: contact.position, path: effect.path.slice(0, index + 1) }, before.map[effect.from.row][effect.from.column].unit)
       addStrike({ kind: 'attack', from: contact.position, position: contact.position, damage: contact.damage, defeated: contact.defeated,
         attacker: contact.team ?? 0, outcome: { damage: contact.damage, remainingHealth: contact.remainingHealth,
-          defeated: contact.defeated, effects: effect.effects!, push: null } }, contact.unit.unitID)
+          defeated: contact.defeated, effects: contacts, push: null } }, contact.unit.unitID)
       if (!contact.defeated && index + 1 < effect.path.length) {
         addMovement({ kind: 'move', from: contact.position, to: effect.to, path: effect.path.slice(index + 1) }, game.map[effect.to.row][effect.to.column].unit)
       }
@@ -1448,7 +1461,7 @@ async function beginEnemyTurn(opening = false) {
       damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' || action.kind === 'poison' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,
     }
     feedback = action.kind === 'move'
-      ? `${before.map[action.from.row][action.from.column].unit?.teamID === 0 ? 'Escorte déplacée' : 'Ennemi déplacé'} de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
+      ? `${action.push ? 'Escorte : poussée de l’ennemi, puis déplacement' : before.map[action.from.row][action.from.column].unit?.teamID === 0 ? 'Escorte déplacée' : 'Ennemi déplacé'} de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
       : action.kind === 'poison' ? `Poison : ${action.damage} PV perdus au début du tour ennemi en ${action.to.row + 1},${action.to.column + 1}.`
         : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })

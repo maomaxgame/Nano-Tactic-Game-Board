@@ -24,7 +24,16 @@ function field(): Cell[][] {
   return map
 }
 function mission(id: string, roll = 0, deployment = false): Game {
-  return Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
+  const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
+  if (id === 'escort' && !deployment) {
+    const cell = game.map.flat().find(cell => cell.unit?.unitID === 6)!
+    const escort = cell.unit
+    cell.unit = null
+    game.map[0][1].unit = escort
+    game.mission.extraction = p(1, 0)
+    game.mission.escortRoute = [p(0, 1), p(1, 1), p(1, 0)]
+  }
+  return game
 }
 function tick(game: Game, random = () => 0) {
   assert(endTurn(game), 'player turn must end')
@@ -204,12 +213,14 @@ test('boss melee uses five damage and killing the boss wins with guards still al
 test('destruction target accepts melee and is excluded from friendly building-loss bonus', () => {
   const game = mission('destroy-building')
   game.secondaryObjective.id = 'no-building-loss'
-  game.map[0][2].buildingHealth = 4
+  const target = game.mission.targetBuilding!
+  game.map[target.row][target.column].buildingHealth = 4
   const hero = game.map[0][0].unit!
   game.map[0][0].unit = null
-  game.map[0][1].unit = hero
+  const adjacent = target.column > 0 ? p(target.row, target.column - 1) : p(target.row, target.column + 1)
+  game.map[adjacent.row][adjacent.column].unit = hero
   hero.moved = true
-  const strike = attackOutcome(game, p(0, 1), p(0, 2))
+  const strike = attackOutcome(game, adjacent, target)
   assert(strike?.damage === 4 && game.winner === 0 && !game.secondaryObjective.failed, 'destroying adverse target is victory, not friendly loss')
 })
 
@@ -295,7 +306,7 @@ test('enemies do not deliberately shoot their own designated destruction buildin
   map[0][3].unit = { unitID: 1, teamID: 1 }
   const game = createGame(map, () => 0, false, 'destroy-building')
   const rifle = enemyAttackPreviews(game).find(plan => plan.from.row === 0 && plan.from.column === 3)
-  assert(!rifle?.outcome?.effects.some(effect => effect.target === 'building' && effect.position.row === 0 && effect.position.column === 2), 'enemy AI protects its own objective building')
+  assert(!rifle?.outcome?.effects.some(effect => effect.target === 'building' && effect.position.row === game.mission.targetBuilding!.row && effect.position.column === game.mission.targetBuilding!.column), 'enemy AI protects its own objective building')
 })
 
 function talk(game: Game, from = p(0, 0), to = p(0, 1)): boolean {
@@ -329,7 +340,7 @@ test('ordinary escort click activates dialogue while the NPC remains uncontrolla
   assert(!engine.hasAvailableActions(game), 'automatic escort cannot keep player action phase open')
 })
 
-test('escort announces one legal cell, waits on blocked routes and recalculates when freed', () => {
+test('escort announces one legal cell, waits on blocked routes and resumes when freed', () => {
   const game = mission('escort')
   assert(escortPreview(game) === null, 'no movement before dialogue')
   game.map[0][0].unit!.moved = true
@@ -339,17 +350,19 @@ test('escort announces one legal cell, waits on blocked routes and recalculates 
   game.map[1][1].groundTypeID = 4
   assert(escortPreview(game) === null, 'no route means wait')
   game.map[1][1].groundTypeID = 2
-  game.mission.extraction = p(1, 0)
-  assert(escortPreview(game) === null, 'occupied extraction means wait')
-  game.map[2][0].unit = game.map[1][0].unit
+  game.map[1][1].unit = game.map[1][0].unit
   game.map[1][0].unit = null
-  assert(escortPreview(game)?.to.column === 1, 'route recalculated after obstacle is removed')
+  assert(escortPreview(game) === null, 'occupied next step means wait')
+  game.map[2][0].unit = game.map[1][1].unit
+  game.map[1][1].unit = null
+  assert(escortPreview(game)?.to.column === 1, 'fixed route resumes after obstacle is removed')
 })
 
 test('escort movement occurs before enemy attacks and previews use the future intercept', () => {
   const map = field()
   map[1][5].unit = { unitID: 1, teamID: 1 }
-  const game = createGame(map, () => 0, false, 'escort')
+  const game = mission('escort')
+  place(game, p(1, 5), 1, 1)
   game.map[0][0].unit!.moved = true
   assert(talk(game), 'activate escort')
   const before = JSON.stringify(game)
@@ -371,6 +384,7 @@ test('live extraction wins before enemy actions and freezes terminal escort stat
   game.map[0][0].unit!.moved = true
   assert(talk(game), 'activate escort')
   game.mission.extraction = p(1, 1)
+  game.mission.escortRoute = [p(0, 1), p(1, 1)]
   assert(endTurn(game), 'begin automatic movement')
   const actions = Array.from(enemyTurnActions(game, () => 0))
   assert(actions.length === 1 && actions[0].kind === 'move' && game.winner === 0, 'extraction completes mission before any enemy action')
@@ -389,10 +403,15 @@ test('losing every soldier or the escort fails before and after dialogue', () =>
       game.turn = 1
       assert(attackOutcome(game, p(3, 4), p(3, 3)) !== null, 'last soldier is killed by real attack')
     } else {
-      game.map[0][1].unit!.health = 1
-      place(game, p(1, 1), 0, 1)
-      game.turn = 1
-      assert(attackOutcome(game, p(1, 1), p(0, 1)) !== null, 'escort is killed by real attack')
+      if (active) {
+        game.map[0][1].unit!.health = 1
+        place(game, p(1, 1), 0, 1)
+        game.turn = 1
+        assert(attackOutcome(game, p(1, 1), p(0, 1)) !== null, 'active escort is killed by real attack')
+      } else {
+        game.map[0][1].unit = null
+        settle(game)
+      }
     }
     assert(game.winner === 1 && escortPreview(game) === null, 'both losses fail irrespective of dialogue state')
   }
@@ -410,7 +429,8 @@ test('objective HUD reports designated building health, living civilians and esc
   escort.map[0][0].unit!.moved = true
   assert(talk(escort) && missionObjective(escort).includes('Extraction'), 'extraction progress after activation')
   const destruction = mission('destroy-building')
-  destruction.map[0][2].buildingHealth = 0
+  const target = destruction.mission.targetBuilding!
+  destruction.map[target.row][target.column].buildingHealth = 0
   settle(destruction)
   assert(matchStatus(destruction).includes('bâtiment cible détruit'), 'result explains destruction objective instead of generic defense')
 })

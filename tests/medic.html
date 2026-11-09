@@ -96,6 +96,31 @@ try {
     check(label.includes('cible du soin') && !label.includes('unité alliée menacée'), 'enemy allied healing target has correct accessible role')
     report('Enemy Medic inspection identifies allied healing targets accessibly')
   }
+  for (const movement of ['stationary', 'before', 'during']) {
+    const c = await load('medic-enemy')
+    const attacker = c.game.map[3][7].unit, target = c.game.map[4][4].unit
+    c.game.enemyIntents = [{ attacker, offset: { row: 1, column: -3 }, order: 1, resolved: false }]
+    const vacate = () => { c.game.map[4][4].unit = null; c.game.map[5][4].unit = target }
+    if (movement === 'before') vacate()
+    await atStage(c, 'travel', () => c.get('#end-turn').click())
+    const reduced = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const path = c.get('.medic-dart animateMotion')?.getAttribute('path')
+    check(c.get('.medic-dart') && (reduced || path?.includes(' C ')), `${movement}: locked Medic shot must start as a curved dart`)
+    if (movement === 'during') vacate()
+    let samples = 0
+    while (c.get('#map-table').dataset.stage === 'travel') {
+      check(c.get('.medic-dart') && !c.get('.action-line'), `${movement}: dart must never become a straight shot`)
+      check(reduced || c.get('.medic-dart animateMotion')?.getAttribute('path') === path, `${movement}: curve stays fixed on the aimed tile throughout travel`)
+      samples++
+      await new Promise(requestAnimationFrame)
+    }
+    check(samples > 0, `${movement}: flight must be sampled`)
+    await until(c.ready, `${movement} locked Medic shot completed`)
+    check(attacker.darts === (movement === 'before' ? 3 : 2), `${movement}: existing dart consumption stays unchanged`)
+    check(movement === 'before' ? !target.poisonTurns : target.poisonTurns === 3, `${movement}: effects retain their existing resolution timing`)
+    check(c.win.fixtureErrors.length === 0, `no runtime errors: ${c.win.fixtureErrors}`)
+    report(`Locked Medic dart stays curved with target ${movement === 'stationary' ? 'stationary' : `moving ${movement} flight`}`)
+  }
   {
     const c = await load('medic-full')
     await validate(c)
@@ -116,6 +141,7 @@ try {
     check(c.get('.medic-dart') && !c.get('.grenade-projectile'), 'ranged support renders a dart, no grenade')
     const reduced = c.win.matchMedia('(prefers-reduced-motion: reduce)').matches
     check(Boolean(c.get('.medic-dart animateMotion')) === !reduced, 'dart motion respects actual reduced-motion preference')
+    check(reduced || c.get('.medic-dart animateMotion').getAttribute('path').includes(' C '), 'stationary healing target uses a curved dart path')
     await until(c.ready, 'ranged heal completed')
     check(c.game.map[4][4].unit.health === 6 && medic(c).darts === 2 && c.game.map[4][4].buildingHealth === buildingHP, 'ranged heal spends one dart on occupant only')
     report(`Single-target lobbed healing dart inside building; actual motion preference: ${reduced ? 'reduced' : 'normal'}`)

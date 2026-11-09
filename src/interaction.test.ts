@@ -590,6 +590,25 @@ test('survival countdown includes current turn, warns a full turn ahead and ends
   assert(helpers.missionCountdowns(game) === null, 'no countdown or announcement after result')
 })
 
+test('escort HUD announces immediate first reinforcements and recurring waves without a deadline', () => {
+  const game = match(6)
+  game.mission = { kind: 'elimination', objective: 'escort', turnLimit: null, nextWaveTurn: null, spawns: [], escortActive: false }
+  assert(interactionExports.missionCountdowns(game) === null, 'no reinforcement countdown before dialogue')
+  game.mission.escortActive = true
+  let countdown = interactionExports.missionCountdowns(game)
+  assert(countdown !== null && countdown.wave === 'Premiers renforts : dès le premier déplacement', 'dialogue announces the first movement trigger')
+  assert(!countdown.ending && !countdown.end.includes('Fin de partie'), 'escort has no survival deadline')
+  game.mission.nextWaveTurn = game.playerTurn + 5
+  countdown = interactionExports.missionCountdowns(game)!
+  assert(countdown.wave === 'Prochaine vague : dans 5 tours', 'next wave countdown follows the real mission clock')
+  game.playerTurn += 4
+  game.mission.spawns = [{ position: { row: 0, column: 5 }, unitID: 2 }]
+  countdown = interactionExports.missionCountdowns(game)!
+  assert(countdown.imminent && countdown.announcement.includes('1 ennemi') && countdown.announcement.includes('2 PV'), 'existing count and spawn-block warning remain available')
+  game.winner = 0
+  assert(interactionExports.missionCountdowns(game) === null, 'terminal escort hides reinforcement countdown')
+})
+
 test('elimination HUD shows unlimited objective/current turn with no survival countdowns', () => {
   const game = match(3)
   game.mission = { kind: 'elimination', turnLimit: null, nextWaveTurn: null, spawns: [] }

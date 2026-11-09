@@ -128,7 +128,7 @@ export function missionObjective(game: Game): string {
     const escort = units.find(unit => unit.unitID === 6)
     if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/5 PV · Garder au moins un soldat`
     const next = escortMovementPreview(game)
-    return `Extraction en ${coordinates(extraction!)} · ${escort?.health ?? 0}/5 PV · ${next ? `Prochain pas : ${coordinates(next.to)}` : 'Escorte en attente'} · Garder au moins un soldat`
+    return `Extraction en ${coordinates(extraction!)} · ${escort?.health ?? 0}/5 PV · Trajet fixe · ${next ? `Prochain pas : ${coordinates(next.to)}${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
   }
   const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
@@ -147,19 +147,20 @@ export function secondaryObjectiveInfo(game: Game) {
 
 export function missionCountdowns(game: Game) {
   const { mission } = game
-  if (mission.turnLimit === null || game.winner !== null) return null
-  const remaining = Math.max(0, mission.turnLimit - game.completedRounds)
+  const escort = mission.objective === 'escort' && mission.escortActive
+  if (mission.turnLimit === null && !escort || game.winner !== null) return null
+  const remaining = Math.max(0, (mission.turnLimit ?? 0) - game.completedRounds)
   const untilWave = mission.nextWaveTurn === null ? null : mission.nextWaveTurn - game.playerTurn
   const count = mission.spawns.length
   const imminent = untilWave === 1 && count > 0
   return {
-    end: `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
-    wave: untilWave === null ? 'Aucune autre vague prévue' : untilWave === 0 ? 'Vague en cours' : untilWave === 1
+    end: escort ? 'Escorte · renforts tous les 5 tours' : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
+    wave: untilWave === null ? escort ? 'Premiers renforts : dès le premier déplacement' : 'Aucune autre vague prévue' : untilWave === 0 ? 'Vague en cours' : untilWave === 1
       ? (count ? 'Prochaine vague : au prochain tour' : 'Prochaine vague : aucune case disponible')
       : `Prochaine vague : dans ${untilWave} tours`,
     announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} PV.` : '',
     imminent,
-    ending: remaining <= 3,
+    ending: !escort && remaining <= 3,
   }
 }
 

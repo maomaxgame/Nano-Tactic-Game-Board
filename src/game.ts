@@ -77,6 +77,8 @@ export type Game = {
     targetBuilding?: Position
     extraction?: Position
     escortActive?: boolean
+    escortRoute?: Position[]
+    escortRouteIndex?: number
     escortMovedRound?: number
     civilianCount?: number
   }
@@ -96,7 +98,7 @@ export type EnemyAttackPreview = {
   target: { unitID: UnitID | null, buildingID: Cell['buildingID'] } | null
 }
 export type EnemyAction =
-  | { kind: 'move', from: Position, to: Position, path: Position[], effects?: StrikeEffect[] }
+  | { kind: 'move', from: Position, to: Position, path: Position[], effects?: StrikeEffect[], push?: { from: Position, to: Position } }
   | { kind: 'attack' | 'spawn-block' | 'burn' | 'poison', from: Position, to: Position, damage: number, defeated: boolean, outcome: AttackForecast }
 
 function liveBuilding(cell: GameCell): boolean {
@@ -215,8 +217,9 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
   }
   if (objective.startsWith('defend-building') || objective === 'destroy-building') {
     const buildings = protectedBuildings(game).filter(({ position }) => connected.has(`${position.row},${position.column}`))
-    if (objective === 'destroy-building') buildings.sort((a, b) => b.position.column - a.position.column)
-    const position = buildings[0]?.position ?? take(free())
+    const enemyStart = game.map[0].length - Math.ceil(game.map[0].length / 4)
+    const targetBuildings = objective === 'destroy-building' ? buildings.filter(({ position }) => position.column >= enemyStart && !game.map[position.row][position.column].unit) : buildings
+    const position = targetBuildings[0]?.position ?? take(objective === 'destroy-building' ? free().filter(position => position.column >= enemyStart) : free())
     game.map[position.row][position.column].buildingID ||= 2
     game.map[position.row][position.column].buildingHealth = 10
     game.mission.targetBuilding = { ...position }
@@ -228,12 +231,32 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     const pool = near.length >= count ? near : cells
     for (let index = 0; index < count; index++) put(take(pool), 5, 0)
   } else if (objective === 'escort') {
-    const cells = free().sort((a, b) => a.column - b.column)
-    const escort = cells.slice().sort((a, b) => distance(a, start) - distance(b, start))[0]
-    const extraction = cells.filter(position => position !== escort).at(-1)
-    if (!escort || !extraction) throw new RangeError('No reachable escort route')
-    put(escort, 6, 0)
-    game.mission.extraction = { ...extraction }
+    const cells = free()
+    const width = game.map[0].length
+    const left = cells.filter(position => position.column < Math.ceil(width / 4))
+    const right = cells.filter(position => position.column >= width - Math.ceil(width / 4))
+    const walkable = (position: Position) => floor(position) && !liveBuilding(game.map[position.row][position.column])
+    let route: Position[] | null = null
+    for (const escort of right) {
+      const queue = [{ position: escort, path: [escort] }]
+      const seen = new Set([`${escort.row},${escort.column}`])
+      for (let index = 0; index < queue.length && !route; index++) {
+        const { position, path } = queue[index]
+        if (path.length > 1 && left.some(target => distance(target, position) === 0)) { route = path; break }
+        for (const next of neighbors(position)) {
+          const key = `${next.row},${next.column}`
+          if (seen.has(key) || !walkable(next)) continue
+          seen.add(key)
+          queue.push({ position: next, path: [...path, next] })
+        }
+      }
+      if (route) break
+    }
+    if (!route || route.length < 2) throw new RangeError('No reachable escort route')
+    put(route[0], 6, 0)
+    game.mission.extraction = { ...route[route.length - 1] }
+    game.mission.escortRoute = route
+    game.mission.escortRouteIndex = 0
     game.mission.escortActive = false
   } else if (objective === 'mini-boss') {
     for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
@@ -321,7 +344,7 @@ function spawnable(game: Game, position: Position): boolean {
 
 function* advanceReinforcements(game: Game, random: () => number): Generator<EnemyAction, void> {
   const { mission } = game
-  if (game.winner !== null || mission.kind !== 'survival' || mission.nextWaveTurn === null) return
+  if (game.winner !== null || mission.kind !== 'survival' && mission.objective !== 'escort' || mission.nextWaveTurn === null) return
   if (game.playerTurn === mission.nextWaveTurn) {
     game.waveReport = []
     const spawns = mission.spawns.slice()
@@ -352,9 +375,18 @@ function* advanceReinforcements(game: Game, random: () => number): Generator<Ene
       }
       updateResult(game)
     }
-    if (game.winner === null) scheduleWave(game, random)
+    if (game.winner === null) {
+      if (mission.objective === 'escort') mission.nextWaveTurn += 5
+      else scheduleWave(game, random)
+    }
   }
   if (mission.nextWaveTurn !== game.playerTurn + 1) return
+  if (mission.spawns.length) return
+  generateWave(game, random)
+}
+
+function generateWave(game: Game, random: () => number) {
+  const { mission } = game
   const count = 1 + Math.floor(random() * 3)
   const candidates = game.map.flatMap((row, r) => row.flatMap((_, c) => spawnable(game, { row: r, column: c }) ? [{ row: r, column: c }] : []))
   mission.spawns = []
@@ -568,7 +600,8 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     ? cellsWithin(game, to, attacker.unitID === 9 ? 2 : 1)
     : undefined
   const cell = game.map[to.row]?.[to.column]
-  const defender = cell?.unit ?? null
+  const protectedEscort = (unit: GameUnit | null | undefined) => attacker.teamID === 1 && unit?.unitID === 6 && !game.mission.escortActive
+  const defender = protectedEscort(cell?.unit) ? null : cell?.unit ?? null
   const initialHealth = defender?.health ?? cell?.buildingHealth ?? 0
   const effects: StrikeEffect[] = []
   if (attacker.unitID === 4 && defender) {
@@ -593,16 +626,16 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     for (const position of blast) {
       const affected = game.map[position.row][position.column]
       const blastDamage = position.row === to.row && position.column === to.column ? damage : attacker.unitID === 9 ? 2 : 1
-      if (affected.unit) damageAt(game, position, blastDamage, 'hit', effects)
+      if (affected.unit && !protectedEscort(affected.unit)) damageAt(game, position, blastDamage, 'hit', effects)
       if (liveBuilding(affected)) damageAt(game, position, blastDamage, 'hit', effects, true)
     }
     for (const position of blast) {
       const affected = game.map[position.row][position.column]
       if (affected.groundTypeID !== 3) continue
       affected.fireUntilRound ??= game.playerTurn + 2
-      if (affected.unit) burnUnit(game, affected.unit, position, effects)
+      if (affected.unit && !protectedEscort(affected.unit)) burnUnit(game, affected.unit, position, effects)
     }
-  } else damageAt(game, to, damage, 'hit', effects)
+  } else if (!protectedEscort(cell?.unit)) damageAt(game, to, damage, 'hit', effects)
   if (defender && defender.health > 0 && UNIT_STATS[attacker.unitID].pushes) {
     const dr = to.row - from.row, dc = to.column - from.column
     const destination = Math.abs(dr) > Math.abs(dc)
@@ -613,7 +646,7 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     push = { from: { ...to }, to: destination, blocked }
     if (blocked) {
       damageAt(game, to, COLLISION_DAMAGE, 'collision', effects)
-      if (next && !(defender.teamID !== attacker.teamID && next.unit?.teamID === attacker.teamID)) damageAt(game, destination, COLLISION_DAMAGE, 'collision', effects)
+      if (next && !protectedEscort(next.unit) && !(defender.teamID !== attacker.teamID && next.unit?.teamID === attacker.teamID)) damageAt(game, destination, COLLISION_DAMAGE, 'collision', effects)
     } else {
       cell!.unit = null
       next.unit = defender
@@ -699,7 +732,7 @@ export function enemyTurnOrder(game: Game) {
 
 function enemyGoals(game: Game, unitID: UnitID): Position[] {
   const buildings = weaponID(unitID) === 3 || unitID === 4 ? [] : protectedBuildings(game).map(({ position }) => position)
-  const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
+  const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 && (cell.unit.unitID !== 6 || game.mission.escortActive) ? [{ row, column }] : []))
   if (unitID >= 7) {
     const boss = bossPosition(game)!
     return players.sort((a, b) => game.map[a.row][a.column].unit!.health - game.map[b.row][b.column].unit!.health
@@ -824,12 +857,12 @@ function planEnemyAttacks(game: Game) {
   game.enemyIntents = []
   const projected = structuredClone(game)
   if (projected.phase === 'deployment') projected.phase = 'battle'
-  Array.from(escortTurnActions(projected))
-  if (projected.winner !== null) return
   const attackers: { live: GameUnit, projected: GameUnit }[] = []
   game.map.forEach((cells, row) => cells.forEach((cell, column) => {
     if (cell.unit?.teamID === 1) attackers.push({ live: cell.unit, projected: projected.map[row][column].unit! })
   }))
+  Array.from(escortTurnActions(projected))
+  if (projected.winner !== null) return
   attackers.sort((a, b) => Number(b.live.unitID >= 7) - Number(a.live.unitID >= 7))
   for (const attacker of attackers) {
     const from = unitPosition(projected, attacker.projected)
@@ -852,7 +885,7 @@ function intentPreview(game: Game, intent: EnemyIntent, planning = false): Enemy
   const victim = game.map[impact.row]?.[impact.column]
   const target = { unitID: victim?.unit?.unitID ?? null, buildingID: victim?.buildingID ?? 0 }
   if (intent.attacker.unitID === 4 && !attackableCells({ ...game, turn: 1 }, from).some((position) => position.row === to.row && position.column === to.column)) {
-    return { order: intent.order, from, to, status: 'miss', outcome: { impact: to, damage: 0, remainingHealth: victim?.unit?.health ?? 0, defeated: false, effects: [], push: null }, target }
+    return { order: intent.order, from, to, status: 'miss', outcome: { impact: to, delivery: distance(from, to) <= 1 ? 'melee' : 'dart', damage: 0, remainingHealth: victim?.unit?.health ?? 0, defeated: false, effects: [], push: null }, target }
   }
   const outcome = planning ? resolvePlanningStrike(game, from, to) : resolveStrike(game, from, to)
   return { order: intent.order, from, to, status: outcome.effects.length || outcome.push ? 'attack' : 'miss', outcome, target }
@@ -910,6 +943,7 @@ export function talkToEscort(game: Game, from: Position, to: Position): boolean 
   game.movementHistory = game.movementHistory.filter(entry => entry.unit !== unit)
   game.mission.escortActive = true
   updateResult(game)
+  if (game.winner === null) planEnemyAttacks(game)
   return true
 }
 
@@ -921,19 +955,37 @@ export function escortMovementPreview(game: Game): Extract<EnemyAction, { kind: 
   if (!from) return null
   const unit = game.map[from.row][from.column].unit!
   if (unit.poisonTurns && unit.lastPoisonRound !== game.playerTurn && unit.health <= (unit.poisonDamage ?? 0)) return null
-  const queue = [{ position: from, path: [] as Position[] }]
-  const seen = new Set([`${from.row},${from.column}`])
-  for (let index = 0; index < queue.length; index++) {
-    const { position, path } = queue[index]
-    if (distance(position, extraction) === 0) return path.length ? { kind: 'move', from, to: path[0], path: [path[0]] } : null
-    for (const next of neighbors(position)) {
-      const key = `${next.row},${next.column}`
-      if (seen.has(key) || !spawnable(game, next)) continue
-      seen.add(key)
-      queue.push({ position: next, path: [...path, next] })
+  const route = game.mission.escortRoute ?? []
+  const waypoint = route[game.mission.escortRouteIndex ?? 0]
+  if (!waypoint) return null
+  let to: Position | undefined = route[(game.mission.escortRouteIndex ?? 0) + 1]
+  if (distance(from, waypoint) !== 0) {
+    const queue = [{ position: from, path: [] as Position[] }]
+    const seen = new Set([`${from.row},${from.column}`])
+    to = undefined
+    for (let index = 0; index < queue.length; index++) {
+      const { position, path } = queue[index]
+      if (distance(position, waypoint) === 0) { to = path[0]; break }
+      for (const next of neighbors(position)) {
+        const key = `${next.row},${next.column}`
+        const cell = game.map[next.row]?.[next.column]
+        if (seen.has(key) || !cell || liveBuilding(cell) || cell.groundTypeID === 4
+          || cell.groundTypeID === 1 && cell.buildingID !== 3) continue
+        seen.add(key)
+        queue.push({ position: next, path: [...path, next] })
+      }
     }
   }
-  return null
+  if (!to) return null
+  const destination = game.map[to.row]?.[to.column]
+  if (!destination || liveBuilding(destination) || destination.groundTypeID === 4
+    || destination.groundTypeID === 1 && destination.buildingID !== 3) return null
+  const blocker = destination.unit
+  if (!blocker) return { kind: 'move', from, to, path: [to] }
+  if (blocker.teamID !== 1) return null
+  const behind = { row: to.row + to.row - from.row, column: to.column + to.column - from.column }
+  if (!spawnable(game, behind)) return null
+  return { kind: 'move', from, to, path: [to], push: { from: to, to: behind } }
 }
 
 function* escortTurnActions(game: Game): Generator<EnemyAction, void> {
@@ -944,9 +996,21 @@ function* escortTurnActions(game: Game): Generator<EnemyAction, void> {
   const unit = game.map[movement.from.row][movement.from.column].unit!
   const effects: StrikeEffect[] = []
   const destination = game.map[movement.to.row][movement.to.column]
+  if (movement.push) {
+    const pushed = destination.unit!
+    const behind = game.map[movement.push.to.row][movement.push.to.column]
+    destination.unit = null
+    behind.unit = pushed
+    if (behind.fireUntilRound !== undefined) burnUnit(game, pushed, movement.push.to, effects)
+  }
   if (destination.fireUntilRound !== undefined) burnUnit(game, unit, movement.to, effects)
   game.map[movement.from.row][movement.from.column].unit = null
   if (unit.health > 0) destination.unit = unit
+  const route = game.mission.escortRoute ?? []
+  const index = game.mission.escortRouteIndex ?? 0
+  if (route[index] && route[index + 1] && distance(movement.from, route[index]) === 0 && distance(movement.to, route[index + 1]) === 0) {
+    game.mission.escortRouteIndex = index + 1
+  }
   unit.moved = true
   unit.attacked = true
   updateResult(game)
@@ -998,24 +1062,26 @@ function beforeEnemyAttack(game: Game, from: Position): { game: Game, from: Posi
   return { game: projected, from: unitPosition(projected, subject) }
 }
 
-function pathToGoal(game: Game, from: Position, firstOptions: ReturnType<typeof movementOptions>): Position[] {
+function pathToGoal(game: Game, from: Position, firstOptions: ReturnType<typeof movementOptions>, escortNext?: Position): Position[] {
   const unitID = game.map[from.row][from.column].unit!.unitID
   const range = UNIT_STATS[unitID].range + (weaponID(unitID) === 2 ? unitID === 9 ? 2 : 1 : 0)
-  const targets = enemyGoals(game, unitID)
+  const targets = escortNext ? [escortNext] : enemyGoals(game, unitID)
   let nearest = { path: [] as Position[], distance: Math.min(...targets.map(target => distance(from, target))) }
   const queue: { position: Position, path: Position[] }[] = [{ position: from, path: [] }]
   const visited = new Set([`${from.row},${from.column}`])
   for (let index = 0; index < queue.length; index++) {
     const { position, path } = queue[index]
     const separation = Math.min(...targets.map(target => distance(position, target)))
-    if (unitID >= 7 && separation < nearest.distance) nearest = { path, distance: separation }
+    if ((unitID >= 7 || escortNext) && separation < nearest.distance) nearest = { path, distance: separation }
+    if (escortNext && separation <= 1) return path
     const view = positionedGame(game, from, position)
-    if (index > 0 && targets.some((target) => distance(position, target) <= range)) {
+    if (!escortNext && index > 0 && targets.some((target) => distance(position, target) <= range)) {
       const projected = beforeEnemyAttack(view, position)
       if (projected.from && bestEnemyAttack(projected.game, projected.from)) return path
     }
     // Search legal turn-ending cells, so a route through allies never requires stopping on one.
-    for (const option of (index === 0 ? firstOptions : movementOptions(view, position)).sort((a, b) => b.path.length - a.path.length)) {
+    for (const option of (index === 0 ? firstOptions : movementOptions(view, position)).sort((a, b) => b.path.length - a.path.length
+      || (escortNext ? Math.abs(a.position.column - escortNext.column) - Math.abs(b.position.column - escortNext.column) : 0))) {
       const key = `${option.position.row},${option.position.column}`
       if (visited.has(key)) continue
       visited.add(key)
@@ -1028,6 +1094,8 @@ function pathToGoal(game: Game, from: Position, firstOptions: ReturnType<typeof 
 function enemyMovementPath(game: Game, from: Position): Position[] {
   const unit = game.map[from.row][from.column].unit!
   const ranged = !UNIT_STATS[unit.unitID].pushes
+  const route = game.mission.escortActive ? game.mission.escortRoute : undefined
+  const escortNext = route?.[(game.mission.escortRouteIndex ?? 0) + 1]
   let options = [{ position: from, path: [] as Position[] }, ...movementOptions(game, from)]
   if (unit.guard) {
     const boss = bossPosition(game)
@@ -1055,11 +1123,16 @@ function enemyMovementPath(game: Game, from: Position): Position[] {
     const players = projected.game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
     const weak = unit.unitID >= 7 ? enemyGoals(projected.game, unit.unitID)[0] : null
     const separation = weak ? -distance(projected.from, weak) : ranged ? Math.min(...players.map((player) => distance(projected.from!, player))) : -path.length
-    const score = [...attack.score, separation, supportAt(projected.game, projected.from, attack.target), -path.length]
+    const building = game.mission.objective === 'destroy-building' ? game.mission.targetBuilding : undefined
+    const score = [...attack.score, building ? -distance(projected.from, building) : 0, escortNext ? -distance(projected.from, escortNext) : 0, separation, supportAt(projected.game, projected.from, attack.target), -path.length]
     if (!best || betterScore(score, best.score)) best = { path, score }
   }
   if (best) return best.path
-  return pathToGoal(game, from, options)
+  const target = game.mission.objective === 'destroy-building' ? game.mission.targetBuilding : undefined
+  if (target && !enemyGoals(game, unit.unitID).some(player => distance(player, target) <= 6)) {
+    return options.sort((a, b) => distance(a.position, target) - distance(b.position, target) || a.path.length - b.path.length)[0].path
+  }
+  return pathToGoal(game, from, options, escortNext)
 }
 
 function* poisonActions(game: Game): Generator<EnemyAction, void> {
@@ -1085,7 +1158,16 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
   if (game.phase === 'deployment' || game.turn !== 1 || game.winner !== null) return
   yield* poisonActions(game)
   if (game.turn !== 1 || game.winner !== null) return
+  const escortMove = escortMovementPreview(game)
+  const escortWaypoint = game.mission.escortRoute?.[game.mission.escortRouteIndex ?? 0]
+  const firstEscortStep = game.mission.objective === 'escort' && game.mission.nextWaveTurn === null
+    && escortMove !== null && escortWaypoint !== undefined && distance(escortMove.from, escortWaypoint) === 0
   yield* escortTurnActions(game)
+  if (firstEscortStep && game.winner === null) {
+    game.mission.nextWaveTurn = game.playerTurn
+    generateWave(game, random)
+    yield* advanceReinforcements(game, random)
+  }
   if (game.turn !== 1 || game.winner !== null) return
   for (const intent of game.enemyIntents) {
     if (game.turn !== 1 || game.winner !== null) return

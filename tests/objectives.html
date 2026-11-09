@@ -72,6 +72,12 @@ try {
     if (game.mission.targetBuilding) {
       const target = cell(game.mission.targetBuilding)
       check(target.closest('td').classList.contains('tile--primary-building') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné agrandi avec jauge 10 PV accessible')
+      if (id === 'destroy-building') {
+        const sprite = target.querySelector('.tile-building')
+        check(game.mission.targetBuilding.column >= Math.floor(game.map[0].length * 3 / 4), 'bâtiment cible dans la zone ennemie')
+        check(win.getComputedStyle(sprite, '::before').filter !== 'none', 'bâtiment ennemi teinté, identifiable sans sélection')
+        check(target.getAttribute('aria-label').includes('ennemi'), 'identité ennemie accessible sans dépendre de la couleur')
+      }
     }
     if (id.startsWith('defend-civilians')) {
       check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
@@ -83,6 +89,8 @@ try {
     }
     if (id === 'escort') {
       check(get('.tile--extraction') && get('.tile-unit.piece-unit-6'), 'cible et extraction visibles')
+      check(game.mission.escortRoute?.length > 1 && game.mission.escortRoute[0].column >= Math.floor(game.map[0].length * 3 / 4), 'trajet fixe depuis la zone ennemie')
+      check(game.mission.extraction.column < Math.ceil(game.map[0].length / 4) && !get('.escort-route'), 'extraction alliée et trajet masqué avant discussion')
     }
     check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
     report(`Mission ${id} : état, HUD, sprites et déploiement`)
@@ -95,33 +103,89 @@ try {
       report('Bâtiment cible : survol et jauge utilisent bien 10 PV')
     }
   }
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  check(picker().open && picker().getBoundingClientRect().width <= 360, 'carrousel adapté à 360 px')
+  check(get('#choose-objective').getBoundingClientRect().right <= 360 && card('escort').getBoundingClientRect().width < 360, 'carte et confirmation accessibles en mobile')
+  report('Carrousel mobile : carte sélectionnée, navigation et confirmation accessibles')
+  card('escort').click()
+  get('#choose-objective').click()
+  await until(ready, 'nouvelle mission escorte')
+  frame.style.width = '100%'
   let game = win.fixtureGame
   await deploy()
   const escortPosition = () => game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 6 ? [{ row: r, column: c }] : []))[0]
   const escort = escortPosition()
   const soldiers = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.teamID === 0 && tile.unit.unitID <= 4 ? [{ row: r, column: c }] : []))
-  const speaker = soldiers.find(position => Math.abs(position.row - escort.row) + Math.abs(position.column - escort.column) === 1)
-  check(speaker, 'un soldat adjacent peut parler à la cible')
+  const soldier = soldiers[0]
+  const adjacent = [{ row: escort.row + 1, column: escort.column }, { row: escort.row - 1, column: escort.column }, { row: escort.row, column: escort.column - 1 }, { row: escort.row, column: escort.column + 1 }]
+    .find(position => JSON.stringify(position) !== JSON.stringify(game.mission.escortRoute[1]) && game.map[position.row]?.[position.column]?.unit === null && game.map[position.row][position.column].buildingHealth === null && ![1, 4].includes(game.map[position.row][position.column].groundTypeID))
+  check(adjacent, 'case praticable adjacente à la cible dans la zone ennemie')
+  // Place the speaker near the distant escort; dialogue and all subsequent actions use the real UI.
+  game.map[adjacent.row][adjacent.column].unit = game.map[soldier.row][soldier.column].unit
+  game.map[soldier.row][soldier.column].unit = null
+  cell(escort).click()
+  const speaker = adjacent
+  check(!get('.escort-route') && game.mission.nextWaveTurn === null, 'trajet masqué et aucun renfort avant discussion')
   win.fixtureValidateMovement(speaker.row, speaker.column)
   cell(escort).click()
   check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')
+  const fixedRoute = JSON.stringify(game.mission.escortRoute)
+  check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length, 'tout le trajet fixe devient visible après discussion')
+  check(game.mission.escortRoute.every(position => cell(position).getAttribute('aria-label').includes('trajet fixe')), 'trajet disponible dans les descriptions accessibles')
+  check(!get('#mission-countdowns').hidden && get('#mission-countdowns').textContent.includes('premier déplacement'), 'première vague annoncée sans limite de tours')
   check(!get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`) || get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`).disabled, 'cible automatique hors contrôle direct')
   const civilSprite = get('.tile-unit.piece-unit-6')
   check(win.getComputedStyle(civilSprite, '::before').backgroundImage.includes('civil-animations'), 'sprite civil réel chargé dans la carte')
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
   check(win.getComputedStyle(civilSprite, '::before').animationName === (reduced ? 'none' : 'sprite-poses'), 'animation civile respecte le réglage de mouvement réduit')
   report('Escorte : déploiement, ouverture, dialogue à une action et intention alliée visible')
+  const nextStep = game.mission.escortRoute[1]
+  const ally = game.map[speaker.row][speaker.column].unit
+  game.map[nextStep.row][nextStep.column].unit = ally
+  game.map[speaker.row][speaker.column].unit = null
+  cell(escort).click()
+  check(!get('.escort-intent') && get('#mission-objective').textContent.includes('attente'), 'allié bloquant : attente annoncée sans détour')
+  const blockedTurn = game.playerTurn
+  get('#end-turn').click()
+  await until(() => ready() && game.turn === 0 && game.playerTurn === blockedTurn + 1, 'tour bloqué terminé')
+  check(game.map[escort.row][escort.column].unit?.unitID === 6 && game.mission.nextWaveTurn === null && !game.waveReport.length, 'premier pas bloqué : aucun mouvement ni renfort')
+  check(JSON.stringify(game.mission.escortRoute) === fixedRoute, 'blocage sans recalcul du trajet')
+  game.map[speaker.row][speaker.column].unit = ally
+  game.map[nextStep.row][nextStep.column].unit = null
+  const enemyPosition = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.teamID === 1 ? [{ row: r, column: c }] : []))[0]
+  const pushedEnemy = game.map[enemyPosition.row][enemyPosition.column].unit
+  game.map[enemyPosition.row][enemyPosition.column].unit = null
+  game.map[nextStep.row][nextStep.column].unit = pushedEnemy
+  pushedEnemy.health = 1
+  const behind = { row: 2 * nextStep.row - escort.row, column: 2 * nextStep.column - escort.column }
+  check(game.map[behind.row][behind.column].unit === null, 'destination de poussée libre')
+  game.map[behind.row][behind.column].fireUntilRound = game.playerTurn + 3
+  cell(escort).click()
+  check(get('.escort-intent') && get('#mission-objective').textContent.includes('Poussée'), 'poussée ennemie annoncée après libération du passage')
+  const firstStepTurn = game.playerTurn
+  const pushStages = new Set()
+  get('#end-turn').click()
+  await until(() => {
+    const moving = get('.map-movement .tile-unit')
+    if (moving) pushStages.add(moving.classList.contains('piece-unit-6') ? 'escort' : 'enemy')
+    if (get('.tile--burn-hit')) pushStages.add('burn')
+    return ready() && game.turn === 0 && game.playerTurn === firstStepTurn + 1
+  }, 'poussée, feu et première vague')
+  check(game.map[nextStep.row][nextStep.column].unit?.unitID === 6 && pushedEnemy.health === 0, 'civil avancé et ennemi poussé brûlé sans modifier le civil')
+  check(reduced || pushStages.has('enemy') && pushStages.has('escort'), 'poussée et déplacement civil animés séparément')
+  check(pushStages.has('burn') && !win.fixtureErrors.length, 'feu de l’unité poussée présenté sans erreur')
+  check(game.mission.nextWaveTurn === firstStepTurn + 5 && game.waveReport.length >= 1 && !get('#wave-report').hidden, 'première vague immédiate et prochaine à T+5 avec compte rendu visible')
+  check(JSON.stringify(game.mission.escortRoute) === fixedRoute, 'trajet toujours identique après attente, poussée et renfort')
+  report('Escorte : attente alliée, poussée ennemie animée, feu et renforts immédiats sans recalcul')
   frame.style.width = '360px'
   await new Promise(requestAnimationFrame)
   check(get('#mission-objective').getBoundingClientRect().width <= 350 && !win.fixtureErrors.length, 'HUD lisible sur 360 px, sans erreur')
   check(win.getComputedStyle(get('#map-table')).transform !== 'none' && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'carte isométrique et HUD plat aussi en mobile')
   report('Vue mobile : HUD conservé et carte toujours isométrique')
-  get('.settings > summary').click()
-  get('#restart-match').click()
-  check(picker().open && picker().getBoundingClientRect().width <= 360, 'carrousel adapté à 360 px')
-  check(get('#choose-objective').getBoundingClientRect().right <= 360 && card('escort').getBoundingClientRect().width < 360, 'carte et confirmation accessibles en mobile')
-  report('Carrousel mobile : carte sélectionnée, navigation et confirmation accessibles')
   status.textContent = `PASS — ${results.children.length} contrôles des objectifs (${reduced ? 'mouvement réduit' : 'mouvement normal'})`
   document.body.dataset.state = 'passed'
 } catch (error) {
