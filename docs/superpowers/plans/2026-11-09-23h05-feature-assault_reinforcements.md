@@ -68,8 +68,8 @@ No unresolved product decisions. Keep the existing injected random function and 
 
 - [x] Review entire branch against spec, including every Review Focus item; resolve material findings with focused red/green proof and rerun suite.
 - [x] Verify local main and recorded base; merge latest local main into feature branch. Rerun required checks after integration.
-- [ ] Switch to main, squash feature branch and commit `feat: add assault reinforcements`. Do not push or delete branches.
-- [ ] Verify resulting main using `pnpm test`, `pnpm lint`, `pnpm build` and relevant Chrome scenarios. Check clean status and report squash SHA, plan and validation evidence in French, including actual limitations.
+- [x] Switch to main, squash feature branch and commit `feat: add assault reinforcements`. Do not push or delete branches.
+- [x] Verify resulting main using `pnpm test`, `pnpm lint`, `pnpm build` and relevant Chrome scenarios. Check clean status and report squash SHA, plan and validation evidence in French, including actual limitations.
 
 ## Baseline evidence
 

@@ -49,6 +49,8 @@ Logs complets dans le workspace, hors dépôt front-end : `../documents/validati
 
 Revue indépendante du diff et de ses appels reliés : aucun défaut Critical, Important ou Minor ; aucun comportement écarté de la revue. Verdict : prêt à intégrer.
 
-`git merge main` sur la branche du plan : « Already up to date. » ; main reste au commit de base. Après cette intégration, `pnpm test`, `pnpm lint` et `pnpm build` passent à nouveau (`integrated-*.log`). Les vérifications du résultat squash sur main seront enregistrées avant livraison.
+`git merge main` sur la branche du plan : « Already up to date. » ; main reste au commit de base. Après cette intégration, `pnpm test`, `pnpm lint` et `pnpm build` passent à nouveau (`integrated-*.log`). Squash du plan et de l’implémentation dans main : `5ed9a91` (`feat: add assault reinforcements`). Vérification après squash : `pnpm test`, `pnpm lint` et `pnpm build` passent (`main-*.log`), avec 296 contrôles de comportement, 44 réussites du runner, 0 échec et le même test audio optionnel ignoré. Google Chrome sur ce résultat : `tests/objectives.html?check=assault-main` affiche **PASS — 16 contrôles** ; `tests/missions.html?check=assault-main` affiche **All 10 mission browser checks passed**. Le contenu du squash est identique à celui de la branche revue (`git diff --exit-code <branche> main`).
+
+La branche du plan est conservée. Aucune opération Git distante ni déploiement. Le dernier changement de livraison enregistre uniquement ce bilan et les étapes terminées du plan ; aucun fichier du jeu, fixture ou outil n’est modifié après la validation Chrome.
 
 Le contrôle audio décodé `decoded effects have action bodies, quiet edges, and a restrained UI mix` reste désactivé par défaut sans `SFX_SIGNAL_TEST=1`, comme à la référence. Aucun asset ni traitement audio n’a changé. Les vérifications navigateur rapportées ici utilisent le mouvement normal.
