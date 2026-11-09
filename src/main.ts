@@ -9,13 +9,17 @@ import { SoundEffects } from './sfx'
 import { BattleMusic } from './music'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
 import { unitAnimationState, unitFacing, unitSpriteGeometry, type UnitAnimationState } from './unit-animation'
-import unitArtworkUrl from './assets/unit-animations.png'
+import unitArtworkUrl from './assets/unit-animations.webp'
 import medicArtworkUrl from './assets/medic-animations.png'
 import medicSelfHealUrl from './assets/medic-self-heal.png'
-import civilArtworkUrl from './assets/civil-animations.png'
-import bossCutterArtworkUrl from './assets/mini-boss-cutter-animations.png'
-import bossRifleArtworkUrl from './assets/mini-boss-riffle-animations.png'
-import bossGrenadeArtworkUrl from './assets/mini-boss-grenade-animations.png'
+import civilArtworkUrl from './assets/civil-animations.webp'
+import bossCutterArtworkUrl from './assets/mini-boss-cutter-animations.webp'
+import bossRifleArtworkUrl from './assets/mini-boss-riffle-animations.webp'
+import bossGrenadeArtworkUrl from './assets/mini-boss-grenade-animations.webp'
+import piecesArtworkUrl from './assets/pieces-atlas.webp'
+import terrainArtworkUrl from './assets/terrain-atlas.webp'
+import pusherArtworkUrl from './assets/pusher-sprites.png'
+import fireArtworkUrl from './assets/fire-frames.svg'
 import { OBJECTIVES, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
@@ -205,6 +209,8 @@ let connectionPlans: EnemyAttackPreview[] = []
 const playback = new ActionPlayback()
 const sounds = new SoundEffects()
 const music = new BattleMusic()
+sounds.preload()
+void music.preload()
 function unlockAudio(event: Event) {
   sounds.unlock()
   if (event.isTrusted) music.unlock()
@@ -216,7 +222,7 @@ document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const unitArtworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl].map((url) => {
+const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl, piecesArtworkUrl, terrainArtworkUrl, pusherArtworkUrl, fireArtworkUrl].map((url) => {
   const artwork = new Image()
   artwork.src = url
   return artwork.decode().catch(() => {})
@@ -861,7 +867,7 @@ async function presentArrivals(): Promise<void> {
     await playback.play(teams.map((team) => ({ duration: 80, show: async () => {
       arrivingTeam = team
       renderMap()
-      await unitArtworkReady
+      await artworkReady
       if (game !== currentGame || arrivingTeam !== team) return
       const arrivals = [...table.querySelectorAll<HTMLElement>(`.unit-group:has(.piece-team-${team})`)].map((group) => group.animate([
         { transform: 'translateY(-180%)', opacity: 0 },

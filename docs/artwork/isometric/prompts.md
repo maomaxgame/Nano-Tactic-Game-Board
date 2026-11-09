@@ -9,14 +9,14 @@ Generated with the built-in image generation tool on 2026-11-06. No CLI or API f
 3. Isometric base: [unit-isometric-base.png](unit-isometric-base.png), derived using the actual reference model, 1774×887 RGBA.
 4. Animation source: [unit-animation-source-v1.png](unit-animation-source-v1.png), derived using both actual model and base. All 48 poses were present, but its rectangular cells required layout repair.
 5. Layout repair: [unit-animation-source-v2.png](unit-animation-source-v2.png), 1086×1448 RGBA, exact 181×181 cells. Rejected for Cutter thrust sword bleeding into the following cell.
-6. Accepted padding repair: [unit-animation-source-v3.png](unit-animation-source-v3.png), 1086×1448 RGBA. Copied unchanged to [runtime unit-animations.png](../../../src/assets/unit-animations.png).
+6. Accepted padding repair: [unit-animation-source-v3.png](unit-animation-source-v3.png), 1086×1448 RGBA. Originally copied to the runtime atlas; its optimized runtime version is now [unit-animations.webp](../../../src/assets/unit-animations.webp). The original PNG source remains here.
 7. In-game playback, damage triggers and reduced motion are verified by the renderer integration task.
 
 The six isometric screenshots in `../../../../documents/my_request/graphical_reference/isometric_board/` were inspected for upright silhouettes, elevated perspective, restrained detail and outlines. Existing human characters remain the identity reference; reference-game mechs were not substituted.
 
 ## Runtime atlas contract
 
-- Image: `src/assets/unit-animations.png`, 1086×1448 pixels, transparent RGBA.
+- Image: `src/assets/unit-animations.webp`, 1086×1448 pixels, transparent RGBA.
 - Six columns × eight rows. Every cell is exactly 181×181 pixels.
 - Row index: `teamID * 4 + unitID`.
 - Rows: blue Cutter, blue Rifle, blue kneeling Grenade, blue shield Pusher, red Cutter, red Rifle, red kneeling Grenade, red shield Pusher.

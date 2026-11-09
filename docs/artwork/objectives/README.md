@@ -18,10 +18,10 @@ All four animation sheets are 1024 × 1536 RGBA, **2 columns × 3 rows of 512 px
 
 | Source folder | Runtime asset | Identity |
 | --- | --- | --- |
-| `civil` | `civil-animations.png` | Cream hood, teal civilian jacket, ochre scarf, shoulder bag; no armor or weapon |
-| `cutter` | `mini-boss-cutter-animations.png` | Coral enemy, heavy cleaver, torn waist cloth |
-| `rifle` | `mini-boss-riffle-animations.png` | Coral enemy, long rifle, high shoulder armor and charcoal cape |
-| `grenade` | `mini-boss-grenade-animations.png` | Coral enemy, grenade launcher, large canister backpack |
+| `civil` | `civil-animations.webp` | Cream hood, teal civilian jacket, ochre scarf, shoulder bag; no armor or weapon |
+| `cutter` | `mini-boss-cutter-animations.webp` | Coral enemy, heavy cleaver, torn waist cloth |
+| `rifle` | `mini-boss-riffle-animations.webp` | Coral enemy, long rifle, high shoulder armor and charcoal cape |
+| `grenade` | `mini-boss-grenade-animations.webp` | Coral enemy, grenade launcher, large canister backpack |
 
 Rows: idle A/B, attack A/B, hurt A/B. Two separately drawn poses per animation, below the four-frame limit. Attacks change articulated arms and equipment; hurt changes head/shoulder pose. No baked projectile, tile, shadow or HUD.
 

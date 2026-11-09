@@ -41,8 +41,7 @@ export class SoundEffects {
     if (!enabled) this.clear()
   }
 
-  unlock() {
-    if (this.unlocked) return
+  preload() {
     try {
       for (const cue of Object.keys(soundFiles) as SoundCue[]) {
         if (this.clips.has(cue)) continue
@@ -54,6 +53,14 @@ export class SoundEffects {
         this.clips.set(cue, clip)
         clip.load()
       }
+      return true
+    } catch { return false }
+  }
+
+  unlock() {
+    if (this.unlocked) return
+    if (!this.preload()) return
+    try {
       this.unlocked = true
       // Prime each media element during input so delayed enemy actions can play on mobile browsers.
       for (const [cue, clip] of this.clips) {

@@ -4,7 +4,7 @@ The atlases in `src/assets/` were generated with the built-in image generation t
 
 ## Mission objective characters (2026-11-09)
 
-New civilian/escort and three human mini-boss identities follow the complete artwork → reference model → isometric base → animation chain. Sources, exact prompts, contact sheets, animated preview and geometry measurements are retained in [objective artwork documentation](artwork/objectives/README.md) and [generation prompts](artwork/objectives/generation-prompts.json). Runtime sheets are `civil-animations.png`, `mini-boss-cutter-animations.png`, `mini-boss-riffle-animations.png` and `mini-boss-grenade-animations.png`, each two columns × three rows, two drawn poses per state. Chrome artwork checks passed for all 24 poses. Gameplay and calibrated rendering are integrated on the mission-objectives branch; Chrome objective checks validate their mission context.
+New civilian/escort and three human mini-boss identities follow the complete artwork → reference model → isometric base → animation chain. Sources, exact prompts, contact sheets, animated preview and geometry measurements are retained in [objective artwork documentation](artwork/objectives/README.md) and [generation prompts](artwork/objectives/generation-prompts.json). Runtime sheets are `civil-animations.webp`, `mini-boss-cutter-animations.webp`, `mini-boss-riffle-animations.webp` and `mini-boss-grenade-animations.webp`, each two columns × three rows, two drawn poses per state. Chrome artwork checks passed for all 24 poses. Gameplay and calibrated rendering are integrated on the mission-objectives branch; Chrome objective checks validate their mission context.
 
 ## `pieces-atlas.png`
 
@@ -25,7 +25,7 @@ Exact generation prompt:
 
 ## Isometric unit animation atlas (2026-11-06)
 
-The eight existing human unit/team variants now have two drawn frames for each idle, attack and hurt state. The runtime atlas is `src/assets/unit-animations.png` (1086×1448 RGBA; six columns × eight rows; 181×181 cells). Actual artwork → reference model → isometric base → animation sources, full prompts, grid mapping and alpha-bound geometry audit are retained in [docs/artwork/isometric/prompts.md](artwork/isometric/prompts.md). Generated with the built-in image generation tool; no CLI/API fallback.
+The eight existing human unit/team variants now have two drawn frames for each idle, attack and hurt state. The runtime atlas is `src/assets/unit-animations.webp` (1086×1448 RGBA; six columns × eight rows; 181×181 cells). Actual artwork → reference model → isometric base → animation sources, full prompts, grid mapping and alpha-bound geometry audit are retained in [docs/artwork/isometric/prompts.md](artwork/isometric/prompts.md). Generated with the built-in image generation tool; no CLI/API fallback.
 
 ## Forest fire and unit burn (2026-11-07)
 
@@ -74,3 +74,7 @@ References: `03-isometric-base.png`, `02-reference-model.png`. Output: `04-anima
 References: `03-isometric-base.png`, `02-reference-model.png`, `04-animation-source.png`. Output: `06-self-heal-source.png`.
 
 > Use case: identity-preserve. Asset type: production transparent self-heal animation sheet for an existing isometric tactical game. Image 1 is the exact approved Medic isometric base, image 2 the Medic reference model, image 3 is the existing six-pose animation sheet. Preserve the exact HUMAN Medic identity, blue/coral uniforms, white helmet patch with bold red cross, medical satchel, dark armor, backpack, body proportions, 35-degree elevated three-quarter view, dark outlines, crisp pixel clusters and lighting. Create exactly FOUR distinctly drawn full-body sprites in a perfectly regular TWO columns by TWO rows grid of equal SQUARE cells. Top row blue Medic; bottom row same Medic in coral. LEFT column self-heal A: one hand brings a small syringe toward the Medic's OWN upper arm or chest, the dart launcher is lowered or held against the body. RIGHT column self-heal B: the hand applies the syringe or first aid to the Medic's OWN upper arm or chest, with visibly articulated elbow and hand; launcher remains lowered or held against the body. Both frames must unmistakably show treatment directed inward at self, not aiming or reaching outward. Feet stay planted in same positions and local baseline 87%; same body size and camera, clear helmet cross, generous padding. Each complete figure and equipment fits wholly within its own cell. Transparent RGBA background: no floor, shadows, pedestal, text, border, grid, extra objects, floating effects or other characters.
+
+## Runtime compression — 2026-11-09
+
+Seven runtime PNGs above 1,000,000 bytes were converted to WebP using `cwebp -q 92 -alpha_q 100 -m 6 -sharp_yuv -exact`. Filenames retain their basenames with a `.webp` extension. Dimensions, frame layout and all alpha values are unchanged; RGB compression is lossy. Historical PNG references above describe generation inputs. Original artwork sources remain in this documentation and Git history. No new artwork or animation frames were generated.

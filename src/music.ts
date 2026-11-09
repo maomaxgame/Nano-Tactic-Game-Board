@@ -4,6 +4,7 @@ export class BattleMusic {
   private context: AudioContext | null = null
   private gain: GainNode | null = null
   private buffer: AudioBuffer | null = null
+  private file: Promise<ArrayBuffer> | null = null
   private loading: Promise<AudioBuffer> | null = null
   private source: AudioBufferSourceNode | null = null
   private unlocked = false
@@ -23,6 +24,11 @@ export class BattleMusic {
   ) {
     this.createContext = createContext
     this.loadAudio = loadAudio
+  }
+
+  async preload() {
+    try { await (this.file ??= this.loadAudio()) }
+    catch { this.file = null }
   }
 
   unlock() {
@@ -70,7 +76,7 @@ export class BattleMusic {
       const context = this.context
       await context.resume()
       if (!this.playing || !this.enabled || context.state !== 'running') return
-      const buffer = this.buffer ?? await (this.loading ??= this.loadAudio().then((file) => context.decodeAudioData(file)))
+      const buffer = this.buffer ?? await (this.loading ??= (this.file ??= this.loadAudio()).then((file) => context.decodeAudioData(file.slice(0))))
       this.buffer = buffer
       if (!this.playing || !this.enabled || this.source || context.state !== 'running') return
       const source = context.createBufferSource()
@@ -85,6 +91,7 @@ export class BattleMusic {
     } catch {
       // Retry failed loading or playback on the next input without blocking combat.
       this.loading = null
+      this.file = null
     }
   }
 }

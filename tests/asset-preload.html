@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Asset preload browser checks</title>
+<style>body { font: 16px/1.5 system-ui; margin: 2rem; } iframe { width: 1100px; height: 720px; border: 1px solid #aaa; }</style>
+<h1 id="status">Vérification du préchargement…</h1>
+<ol id="results"></ol>
+<iframe id="game" title="Menu principal sans interaction" src="/tests/fixture.html?fixture=objectives&amp;music=inspect&amp;hold-artwork"></iframe>
+<script type="module">
+const frame = document.querySelector('#game')
+const status = document.querySelector('#status')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = (message) => {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  document.querySelector('#results').append(item)
+}
+async function until(predicate, message) {
+  const deadline = performance.now() + 15000
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error(message)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady, 'menu fixture ready')
+  const win = frame.contentWindow, doc = frame.contentDocument
+  check(doc.querySelector('#objective-dialog').open, 'preloading must happen in the main menu')
+  check(win.fixtureAudioElements.length === 14, 'all fourteen SFX must start loading before any user input')
+  await until(() => win.fixtureAudioElements.every((clip) => clip.readyState >= 3), 'all SFX downloaded')
+  check(win.fixtureAudioElements.every((clip) => clip.paused) && win.fixtureMediaPlays.length === 0, 'preloading must remain silent')
+  report('Les quatorze bruitages sont préchargés sans lecture ni interaction')
+  const images = ['pieces-atlas', 'terrain-atlas', 'unit-animations', 'civil-animations', 'mini-boss-cutter-animations', 'mini-boss-riffle-animations', 'mini-boss-grenade-animations', 'medic-animations', 'medic-self-heal', 'pusher-sprites', 'fire-frames']
+  await until(() => {
+    const requests = win.performance.getEntriesByType('resource')
+    return [...images, 'battle-bgm'].every((name) => requests.some((request) => request.name.includes(name)))
+  }, 'all images and music downloaded while unit artwork is held')
+  check(win.fixtureMusic.contexts.length === 0 && win.fixtureMusic.sources.length === 0, 'music download must not create a context or start autoplay')
+  report('Images et musique téléchargées en parallèle même si une image reste en attente de décodage')
+  check(win.fixtureErrors.length === 0, `no errors: ${win.fixtureErrors.join(', ')}`)
+  win.fixtureReleaseArtwork()
+  doc.querySelector('#choose-objective').click()
+  await until(() => doc.querySelector('#map-table').getAttribute('aria-busy') !== 'true', 'mission entrance completed')
+  check(!doc.querySelector('#objective-dialog').open && doc.querySelector('.tile-unit'), 'preloading must preserve mission startup')
+  report('Le menu reste utilisable et la mission démarre avec les assets préchargés')
+  status.textContent = 'All 3 asset preload browser checks passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

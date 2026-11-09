@@ -5,7 +5,7 @@ function assert(condition: boolean, message: string): asserts condition {
 }
 const api = audio as unknown as {
   BattleMusic: new (createContext?: () => AudioContext, loadAudio?: () => Promise<ArrayBuffer>) => {
-    unlock(): void, setPlaying(playing: boolean): void, setEnabled(enabled: boolean): void, setVolume(volume: number): void
+    preload(): Promise<void>, unlock(): void, setPlaying(playing: boolean): void, setEnabled(enabled: boolean): void, setVolume(volume: number): void
   }
 }
 assert(typeof api.BattleMusic === 'function', 'battle music controller must exist')
@@ -40,6 +40,30 @@ function harness() {
   })
   return { music, state, sources, buffer }
 }
+
+const menu = harness()
+assert(typeof menu.music.preload === 'function', 'music must support downloading from the menu before user activation')
+let finishMenuDownload!: (value: ArrayBuffer) => void
+menu.state.file = new Promise((resolve) => { finishMenuDownload = resolve })
+const menuDownloads = [menu.music.preload(), menu.music.preload()]
+await settle()
+assert(menu.state.fetches === 1 && menu.state.contexts === 0 && menu.sources.length === 0, 'concurrent menu preloads must share one download without creating or playing audio')
+menu.music.setPlaying(true)
+menu.music.unlock()
+await settle()
+assert(menu.sources.length === 0 && menu.state.fetches === 1, 'activation during preloading must wait for the existing download')
+finishMenuDownload(new ArrayBuffer(8))
+await Promise.all(menuDownloads)
+await settle()
+assert(Number(menu.sources.length) === 1 && menu.state.fetches === 1 && menu.state.decodes === 1, 'playback must reuse the menu download and decode it once')
+const failedMenu = harness()
+failedMenu.state.failFetch = true
+await failedMenu.music.preload()
+failedMenu.state.failFetch = false
+failedMenu.music.setPlaying(true)
+failedMenu.music.unlock()
+await settle()
+assert(failedMenu.state.fetches === 2 && failedMenu.sources.length === 1, 'a failed menu preload must allow playback to retry without an unhandled rejection')
 
 const h = harness()
 h.music.setPlaying(true)

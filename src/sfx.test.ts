@@ -4,7 +4,7 @@ function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 const api = audio as unknown as {
-  SoundEffects: new (factory?: (source: string) => HTMLAudioElement) => { unlock(): void, play(cue: audio.SoundCue): void, clear(): void, setVolume(volume: number): void, setEnabled(enabled: boolean): void }
+  SoundEffects: new (factory?: (source: string) => HTMLAudioElement) => { preload(): void, unlock(): void, play(cue: audio.SoundCue): void, clear(): void, setVolume(volume: number): void, setEnabled(enabled: boolean): void }
 }
 const clips: { src: string, preload: string, muted: boolean, volume: number, currentTime: number, paused: boolean, ended: boolean, plays: number, pauses: number, onended: (() => void) | null, onerror: (() => void) | null, play(): Promise<void>, pause(): void, load(): void }[] = []
 let rejectPlay = false
@@ -22,6 +22,11 @@ const sounds = new api.SoundEffects((src) => {
 const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'slash', 'slash-impact', 'victory', 'defeat']
 sounds.play('move')
 assert(clips.length === 0, 'SFX must wait for user activation')
+assert(typeof sounds.preload === 'function', 'SFX must support silent preloading from the main menu')
+sounds.preload()
+sounds.preload()
+sounds.play('move')
+assert(Number(clips.length) === 14 && clips.every((clip) => clip.preload === 'auto' && clip.plays === 0 && clip.paused), 'menu preloading must start all fourteen clips once without playing or unlocking them')
 sounds.unlock()
 assert(Number(clips.length) === 14 && new Set(clips.map(({ src }) => src)).size === 14 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action and outcome must preload a distinct real MP3')
 assert(clips.every(({ muted, preload }) => muted && preload === 'auto'), 'unlock must prime native media silently inside input gesture')
@@ -54,6 +59,18 @@ const unavailable = new api.SoundEffects(() => { throw new Error('Audio unavaila
 unavailable.unlock()
 unavailable.play('confirm')
 unavailable.clear()
+let audioUnavailable = true
+let recoveredClips = 0
+const recoverable = new api.SoundEffects((src) => {
+  if (audioUnavailable) throw new Error('Audio temporarily unavailable')
+  recoveredClips++
+  return { ...clips[0], src, play: () => Promise.resolve() } as unknown as HTMLAudioElement
+})
+recoverable.preload()
+recoverable.unlock()
+audioUnavailable = false
+recoverable.unlock()
+assert(recoveredClips === 14, 'unavailable audio during menu loading or activation must allow a later gesture to retry')
 const pending = new api.SoundEffects((src) => {
   const clip = clips[0]
   return { ...clip, src, play: () => Promise.reject(new Error('Decode unavailable')) } as unknown as HTMLAudioElement

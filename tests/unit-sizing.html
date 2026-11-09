@@ -36,8 +36,8 @@ try {
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
   const selectors = ['.tile-unit', '.unit-group .tile-health']
   const atlas = new win.Image(), units = new win.Image()
-  atlas.src = '/src/assets/pieces-atlas.png'
-  units.src = '/src/assets/unit-animations.png'
+  atlas.src = '/src/assets/pieces-atlas.webp'
+  units.src = '/src/assets/unit-animations.webp'
   await Promise.all([atlas.decode(), units.decode()])
   function opaqueBounds(image, column, row, columns, rows, topCrop = 0) {
     const canvas = doc.createElement('canvas')

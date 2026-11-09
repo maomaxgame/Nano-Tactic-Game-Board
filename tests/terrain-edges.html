@@ -20,7 +20,7 @@ const until = async (predicate, message) => {
 const paint = async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) }
 try {
   const atlas = new Image()
-  atlas.src = '/src/assets/pieces-atlas.png'
+  atlas.src = '/src/assets/pieces-atlas.webp'
   await atlas.decode()
   const frames = new Map()
   for (const ground of [3, 4]) {
