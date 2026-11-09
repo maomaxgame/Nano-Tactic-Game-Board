@@ -85,7 +85,7 @@
       check(!c.win.fixtureSounds.some(({ cue }) => cue === 'victory'), 'victory cue must wait for final action playback')
       await until(() => !c.get('#battle-result').hidden, 'victory result')
       await until(() => active(c.music).length === 0, 'victory stops music')
-      check(c.get('#result-label').textContent === 'Victory', 'real attack must resolve to victory')
+      check(c.get('#result-label').textContent === 'Victoire', 'real attack must resolve to victory')
       await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/victory.mp3')), 'native victory playback')
       const victoryClip = c.win.fixtureAudioElements.find((clip) => clip.src.includes('/victory.mp3'))
       const victoryCount = () => c.win.fixtureSounds.filter(({ cue }) => cue === 'victory').length
@@ -103,7 +103,7 @@
       c.get('#music-toggle').click()
       await new Promise(requestAnimationFrame)
       check(victoryCount() === 1 && active(c.music).length === 0, 'render, visibility and channel re-enable must not replay the result or music')
-      report('Victory stops music, clears combat and plays once; render/visibility/re-enable cannot replay it')
+      report('Victoire stops music, clears combat and plays once; render/visibility/re-enable cannot replay it')
 
       c.get('#new-match').click()
       check(victoryClip.paused && victoryClip.currentTime === 0, 'New battle must rewind the outcome cue')
@@ -112,10 +112,10 @@
       c.get('#end-turn').click()
       await until(() => !c.get('#battle-result').hidden, 'defeat result')
       await until(() => active(c.music).length === 0, 'defeat stops music')
-      check(c.get('#result-label').textContent === 'Defeat', 'enemy attack must resolve to defeat')
+      check(c.get('#result-label').textContent === 'Défaite', 'enemy attack must resolve to defeat')
       await until(() => c.win.fixtureMediaPlays.some(({ source }) => source.includes('/defeat.mp3')), 'native defeat playback')
       check(c.win.fixtureSounds.filter(({ cue }) => cue === 'defeat').length === 1, 'defeat must issue its distinct cue exactly once')
-      report('New battle starts music; defeat stops it and plays its distinct cue once after action playback')
+      report('Nouvelle partie starts music; defeat stops it and plays its distinct cue once after action playback')
 
       c.get('#music-toggle').click()
       c.get('#new-match').click()
@@ -145,7 +145,7 @@
       c.cell(1, 1).click()
       c.cell(2, 1).click()
       await until(() => !c.get('#battle-result').hidden, 'combat without Web Audio')
-      check(c.win.fixtureErrors.length === 0 && c.get('#result-label').textContent === 'Victory', 'unavailable music must leave combat functional')
+      check(c.win.fixtureErrors.length === 0 && c.get('#result-label').textContent === 'Victoire', 'unavailable music must leave combat functional')
       report('Unavailable Web Audio leaves real combat and its result functional without errors')
       status.textContent = `All ${results.children.length} music integration checks passed`
       status.dataset.state = 'passed'

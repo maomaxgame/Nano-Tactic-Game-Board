@@ -12,7 +12,7 @@ for (const teamID of [0, 1] as const) {
     assert(preview.classes.includes(`piece-unit-${unitID}`), 'unit art must match type')
     assert(preview.classes.includes(`piece-team-${teamID}`), 'unit art must match team')
     assert(preview.team === String(teamID), 'frame must match team')
-    assert(preview.label.includes(teamID === 0 ? 'player' : 'enemy'), 'accessible label must identify team')
+    assert(preview.label.includes(teamID === 0 ? 'allié' : 'ennemi'), 'accessible label must identify team')
   }
 }
 cell.unit = null
@@ -25,5 +25,5 @@ cell.groundTypeID = 0
 assert(selectionPreview(cell).classes === '', 'missing terrain art must use neutral fallback')
 const empty = selectionPreview(null)
 assert(empty.classes === '' && empty.team === 'neutral', 'clearing selection must clear art and team')
-assert(empty.label === 'No selection', 'empty selection must have meaningful accessible text')
+assert(empty.label === 'Aucune sélection', 'empty selection must have meaningful accessible text')
 console.log('✓ selection preview matches unit, team, building or terrain and clears without stale art')

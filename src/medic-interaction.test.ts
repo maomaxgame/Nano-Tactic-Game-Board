@@ -35,7 +35,7 @@ test('Medic self click validates movement first, then heals with one normal acti
   const healed = chooseCell(game, from, from, true)
   assert(healed.effect?.kind === 'attack' && Number(unit.health) === 4 && unit.attacked && unit.darts === 3, 'second self click performs ammo-free heal')
   assert(healed.selected?.row === 2 && healed.selected.column === 1, 'healing keeps source selection')
-  assert(healed.message.toLowerCase().includes('heal') && !healed.message.includes('0 damage'), 'live announcement explains healing')
+  assert(healed.message.toLowerCase().includes('soin') && !healed.message.includes('0 dégât'), 'live announcement explains healing')
 })
 
 test('allied selection remains available before move confirmation, then wounded ally becomes support target', () => {
@@ -74,8 +74,8 @@ test('support forecasts, badges and announcements explain healing or poison rath
   const game = fixture()
   game.map[2][1].unit!.moved = true
   const heal = attackPreview(game, from, ally)!
-  assert(heal.label.toLowerCase().includes('heal') && compactAttackText(heal.outcome).includes('+2'), 'healing preview has positive HP')
-  assert(heal.marks[0].text.includes('+2') && !heal.marks[0].text.includes('BLOCKED'), 'healing badge is not blocked damage')
+  assert(heal.label.toLowerCase().includes('soin') && compactAttackText(heal.outcome).includes('+2'), 'healing preview has positive HP')
+  assert(heal.marks[0].text.includes('+2') && !heal.marks[0].text.includes('BLOQUÉ'), 'healing badge is not blocked damage')
   const poison = attackPreview(game, from, enemy)!
   assert(poison.label.toLowerCase().includes('poison') && poison.text.includes('3'), 'poison preview includes duration')
   assert(compactAttackText(poison.outcome).toLowerCase().includes('poison') && poison.marks[0].text.includes('1'), 'poison summary conveys one damage per tick')

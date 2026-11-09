@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poison display checks</title>
+<style>body{margin:8px;font:14px system-ui;background:#10171c;color:#ecf2ef}iframe{width:100%;height:820px;border:0}li{margin:5px 0}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Running poison display checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=readability" title="Poison display fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+function check(condition, message) { if (!condition) throw new Error(message) }
+function report(message) { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady, 'fixture ready')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const get = selector => doc.querySelector(selector)
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const roster = id => get(`#unit-roster [data-unit-id="${id}"]`)
+  const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  await until(ready, 'planning')
+  const ally = game.map[2][1].unit, enemy = game.map[2][6].unit
+  Object.assign(ally, { poisonDamage: 1, poisonTurns: 3 })
+  Object.assign(enemy, { poisonDamage: 2, poisonTurns: 2 })
+  roster(2).click()
+  for (const [row, column, damage, turns] of [[2, 1, 1, 3], [2, 6, 2, 2]]) {
+    const tile = cell(row, column), badge = tile.querySelector('.unit-poison'), motes = tile.querySelector('.poison-motes')
+    check(badge && motes, 'each poisoned faction needs a persistent badge and attached visual effect')
+    check(badge.textContent.includes(`−${damage}`) && badge.textContent.includes(`${turns} t`), 'badge must expose actual damage and remaining turns without selection')
+    check(tile.getAttribute('aria-label').includes(`−${damage} PV au début du tour ennemi`) && tile.getAttribute('aria-label').includes(`${turns} tours`), 'accessible status must explain enemy-turn timing and duration')
+    check(win.getComputedStyle(badge).pointerEvents === 'none' && win.getComputedStyle(motes).pointerEvents === 'none', 'poison visuals must never intercept board input')
+    const icon = badge.querySelector('.poison-icon')
+    check(icon?.textContent === '☠', 'poison must have a recognizable symbol independent of color')
+    const badgeBounds = badge.getBoundingClientRect(), health = tile.querySelector('.tile-health').getBoundingClientRect()
+    check(badgeBounds.height >= 14 && badgeBounds.bottom <= health.top + 1, 'readable poison badge must sit above health without covering it')
+    const particles = [...motes.children]
+    check(particles.length > 0 && particles.length <= 4, 'effect must stay small and contained')
+    const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    check(particles.every(node => win.getComputedStyle(node).animationName === (reduced ? 'none' : 'poison-drift')), 'particles must animate gently or remain static under reduced motion')
+  }
+  report('Both teams share readable poison identity, exact values, input transparency and motion preference')
+
+  const health = ally.health
+  cell(2, 0).click()
+  await until(ready, 'poisoned ally moved')
+  check(game.map[2][0].unit === ally && ally.health === health, 'display must not alter real poison rules while moving')
+  check(!cell(2, 1).querySelector('.unit-poison') && cell(2, 0).querySelector('.poison-motes'), 'status must leave the origin and follow the moving unit')
+  check(cell(2, 0).querySelector('.unit-poison').textContent.includes('3 t'), 'movement must not consume a poison turn')
+  report('Poison follows actual movement without leaving an effect behind or changing game state')
+
+  Object.assign(ally, { poisonDamage: 3, poisonTurns: 3 })
+  roster(2).click(); roster(2).click()
+  check(cell(2, 0).querySelector('.unit-poison').textContent.includes('−3') && get('#selected-unit .unit-effects').textContent.includes('−3 PV'), 'stack refresh must agree on the board and in the selected cartouche')
+  delete ally.poisonDamage; delete ally.poisonTurns
+  roster(2).click(); roster(2).click()
+  check(!cell(2, 0).querySelector('.unit-poison, .poison-motes') && !get('#selected-unit .unit-effects'), 'expiry must clear every attached marker and contextual description')
+  game.map[2][6].unit = null
+  roster(2).click(); roster(2).click()
+  check(!cell(2, 6).querySelector('.unit-poison, .poison-motes'), 'removed enemy must leave no status effect')
+  report('Stack refresh, expiry and unit removal keep board and information synchronized')
+
+  check(!win.fixtureErrors.length, `fixture errors: ${win.fixtureErrors.join('; ')}`)
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} poison display checks (${win.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

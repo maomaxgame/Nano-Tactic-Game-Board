@@ -13,10 +13,10 @@ export const MAX_DIMENSION = 100
 export const EXAMPLE_MAP_SIZE = { rows: 10, columns: 12 }
 
 export function describeCell(cell: Cell): string {
-  const grounds = ['Empty ground', 'Water', 'Land', 'Forest', 'Mountain']
-  const buildings = ['', 'house', 'fortress', 'bridge']
+  const grounds = ['Terrain vide', 'Eau', 'Sol', 'Forêt', 'Montagne']
+  const buildings = ['', 'maison', 'forteresse', 'pont']
   const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher', 'Medic']
-  const teams = ['player', 'enemy AI']
+  const teams = ['allié', 'ennemi']
   const description = [grounds[cell.groundTypeID]]
 
   if (cell.buildingID !== 0) description.push(buildings[cell.buildingID])

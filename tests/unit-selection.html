@@ -103,7 +103,7 @@ try {
     const enemy = cell(row, 1), hit = hitSprite(enemy, 90, 110)
     check(hit?.closest('.tile-button') === enemy, `enemy type ${row - 4} body must remain reachable between neighboring sprites`)
     hit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
-    check(selected() === enemy && doc.querySelector('#action-feedback').textContent.includes('Enemy inspection'), 'enemy sprite click must inspect when no player is selected')
+    check(selected() === enemy && doc.querySelector('#action-feedback').textContent.includes('Inspection ennemie'), 'enemy sprite click must inspect when no player is selected')
     cancel()
   }
   report('All four enemy unit bodies retain inspection through the existing buttons')

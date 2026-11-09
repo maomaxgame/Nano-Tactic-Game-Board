@@ -41,7 +41,7 @@ try {
   const plans = enemyAttackPreviews(game)
   check(JSON.stringify(game) === before, 'rendered forecasts must not mutate live game')
   for (const [id, name] of ['Cutter', 'Rifle', 'Grenade', 'Pusher'].entries()) {
-    check(cell(id + 1, 1).getAttribute('aria-label').includes(`player ${name}`), `${name} must be named accessibly`)
+    check(cell(id + 1, 1).getAttribute('aria-label').includes(`allié ${name}`), `${name} must be named accessibly`)
   }
   report('All four renamed roles appear in accessible cell descriptions')
   const pusher = plans.find(({ from }) => from.row === 5 && from.column === 7)

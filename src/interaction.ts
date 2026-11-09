@@ -9,14 +9,14 @@ type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
 
 export function matchStatus(game: Game): string {
-  if (game.winner === 0) return game.resultReason === 'elimination' ? 'Victory — all enemies eliminated' : 'Victory — buildings defended'
-  if (game.winner === 1) return game.resultReason === 'buildings' ? 'Defeat — all buildings destroyed' : 'Defeat — all friendly units lost'
-  return game.turn === 0 ? 'Your turn' : 'Enemy turn'
+  if (game.winner === 0) return game.resultReason === 'elimination' ? 'Victoire — tous les ennemis éliminés' : 'Victoire — bâtiments défendus'
+  if (game.winner === 1) return game.resultReason === 'buildings' ? 'Défaite — tous les bâtiments détruits' : 'Défaite — toutes les unités alliées perdues'
+  return game.turn === 0 ? 'À vous de jouer' : 'Tour ennemi'
 }
 
-export function battleResult(game: Game, busy: boolean): { label: 'Victory' | 'Defeat', detail: string } | null {
+export function battleResult(game: Game, busy: boolean): { label: 'Victoire' | 'Défaite', detail: string } | null {
   if (busy || game.winner === null) return null
-  const label = game.winner === 0 ? 'Victory' : 'Defeat'
+  const label = game.winner === 0 ? 'Victoire' : 'Défaite'
   return { label, detail: matchStatus(game).replace(`${label} — `, '') }
 }
 
@@ -25,28 +25,28 @@ function coordinates(position: Position): string {
 }
 
 function strikeText(outcome: AttackForecast): string {
-  const push = outcome.push ? `Push ${outcome.push.blocked ? 'blocked at' : 'to'} ${coordinates(outcome.push.to)}. ` : ''
+  const push = outcome.push ? `Poussée ${outcome.push.blocked ? 'bloquée en' : 'vers'} ${coordinates(outcome.push.to)}. ` : ''
   const effects = outcome.effects.map((effect) => {
-    const target = effect.target === 'building' ? 'building' : `${effect.team === 0 ? 'Player' : 'Enemy'} unit`
-    if (effect.cause === 'heal') return `heal: ${target} at ${coordinates(effect.position)} · +${effect.healing} HP · HP ${effect.remainingHealth - effect.healing!} → ${effect.remainingHealth}`
-    if (effect.cause === 'poison-apply') return `poison: ${target} at ${coordinates(effect.position)} · ${effect.poisonDamage} damage at the start of each enemy turn · ${effect.poisonTurns} turns · no immediate damage`
-    return `${effect.cause}: ${target} at ${coordinates(effect.position)} · ${effect.damage} damage · HP ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Defeat' : ''}`
+    const target = effect.target === 'building' ? 'bâtiment' : `unité ${effect.team === 0 ? 'alliée' : 'ennemie'}`
+    if (effect.cause === 'heal') return `soin : ${target} en ${coordinates(effect.position)} · +${effect.healing} PV · PV ${effect.remainingHealth - effect.healing!} → ${effect.remainingHealth}`
+    if (effect.cause === 'poison-apply') return `poison : ${target} en ${coordinates(effect.position)} · ${effect.poisonDamage} PV au début de chaque tour ennemi · ${effect.poisonTurns} tours · aucun dégât immédiat`
+    return `${{ hit: 'impact', collision: 'collision', water: 'noyade', reinforcement: 'renfort', fire: 'feu', poison: 'poison' }[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
   }).join('; ')
-  return `${push}${effects || (outcome.push ? 'No direct hit damage' : 'Miss · no damage')}`
+  return `${push}${effects || (outcome.push ? 'Aucun dégât direct' : 'Raté · aucun dégât')}`
 }
 
 export function describeStrike(team: TeamID, from: Position, to: Position, outcome: AttackForecast): string {
-  const action = outcome.effects.some(({ cause }) => cause === 'heal') ? 'heals'
-    : outcome.effects.some(({ cause }) => cause === 'poison-apply') ? 'poisons'
-      : outcome.push && !outcome.effects.some(({ cause }) => cause === 'hit') ? 'pushes' : 'attacks'
-  return `${team === 0 ? 'Player' : 'Enemy'} at ${coordinates(from)} ${action} ${coordinates(to)}. ${strikeText(outcome)}`
+  const action = outcome.effects.some(({ cause }) => cause === 'heal') ? 'soigne'
+    : outcome.effects.some(({ cause }) => cause === 'poison-apply') ? 'empoisonne'
+      : outcome.push && !outcome.effects.some(({ cause }) => cause === 'hit') ? 'pousse' : 'attaque'
+  return `${team === 0 ? 'Allié' : 'Ennemi'} en ${coordinates(from)} ${action} ${coordinates(to)}. ${strikeText(outcome)}`
 }
 
 export function enemyIntentText(preview: EnemyAttackPreview): string {
-  const origin = `#${preview.order} Enemy ${coordinates(preview.from)}`
-  if (preview.status === 'wait') return `${origin}: no attack this round; repositions afterward.`
-  if (preview.status === 'off-map') return `${origin}: attack cancelled — target outside map.`
-  return `${origin} targets ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
+  const origin = `#${preview.order} Ennemi ${coordinates(preview.from)}`
+  if (preview.status === 'wait') return `${origin}: aucune attaque ce tour ; se repositionne ensuite.`
+  if (preview.status === 'off-map') return `${origin}: attaque annulée — cible hors carte.`
+  return `${origin} vise ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
 }
 
 export function compactAttackText(outcome: AttackForecast): string {
@@ -71,26 +71,26 @@ export function unitEffectsText(unit: GameUnit): string {
 export function enemyHoverPreview(game: Game, position: Position | null): { text: string, summary: string } | null {
   const unit = position && game.map[position.row]?.[position.column]?.unit
   if (!position || unit?.teamID !== 1 || game.turn !== 0 || game.winner !== null) return null
-  const origin = `Enemy ${coordinates(position)}`
+  const origin = `Ennemi ${coordinates(position)}`
   const intent = game.enemyIntents.find(({ attacker }) => attacker === unit)
-  if (!intent || intent.resolved) return { text: `${origin}: no planned attack.`, summary: 'Sans attaque' }
+  if (!intent || intent.resolved) return { text: `${origin}: aucune attaque prévue.`, summary: 'Sans attaque' }
   const preview = enemyAttackPreviews(game).find(({ order }) => order === intent.order)
-  if (!preview) return { text: `${origin}: no attack — earlier attacks remove this enemy or end the battle.`, summary: 'Annulé' }
+  if (!preview) return { text: `${origin}: aucune attaque — les actions précédentes éliminent cet ennemi ou terminent la partie.`, summary: 'Annulé' }
   const shiftedOrigin = preview.from.row !== position.row || preview.from.column !== position.column
-    ? `${origin} now; attacks from ${coordinates(preview.from)} after earlier attacks. ` : ''
-  const text = `Next enemy turn · ${shiftedOrigin}${enemyIntentText(preview)}`
+    ? `${origin} actuellement ; attaque depuis ${coordinates(preview.from)} après les actions précédentes. ` : ''
+  const text = `Prochain tour ennemi · ${shiftedOrigin}${enemyIntentText(preview)}`
   if (preview.status !== 'attack' || !preview.outcome) return {
     text, summary: preview.status === 'wait' ? 'Attente' : preview.status === 'off-map' ? 'Hors carte' : 'Raté',
   }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = preview.outcome.blast ? `${UNIT_STATS[2].damage} center damage · 1 adjacent damage` : `${directDamage} direct damage`
+  const damageDescription = preview.outcome.blast ? `${UNIT_STATS[2].damage} dégâts au centre · 1 dégât adjacent` : `${directDamage} dégâts directs`
   const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
   const targetName = preview.target?.unitID != null ? UNIT_STATS[preview.target.unitID].name
     : preview.target?.buildingID === 1 ? 'Maison' : preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
   if (preview.outcome.delivery) return { text, summary: `${targetName} ${compactAttackText(preview.outcome)}` }
   return {
-    text: `${text}. ${damageDescription} · ${totalDamage} damage total · ${damage} damage to target · HP ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Defeat' : ''}`,
+    text: `${text}. ${damageDescription} · ${totalDamage} dégâts au total · ${damage} dégâts sur la cible · PV ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Défaite' : ''}`,
     summary: `${targetName} ${compactAttackText(preview.outcome)}`,
   }
 }
@@ -125,7 +125,7 @@ export function missionCountdowns(game: Game) {
     wave: untilWave === null ? 'Aucune autre vague prévue' : untilWave === 0 ? 'Vague en cours' : untilWave === 1
       ? (count ? 'Prochaine vague : au prochain tour' : 'Prochaine vague : aucune case disponible')
       : `Prochaine vague : dans ${untilWave} tours`,
-    announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} HP.` : '',
+    announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} PV.` : '',
     imminent,
     ending: remaining <= 3,
   }
@@ -139,16 +139,16 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
   const victim = game.map[impact.row]?.[impact.column]
   const health = victim?.unit?.health ?? victim?.buildingHealth ?? 0
   const directDamage = forecast.effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = forecast.blast ? `${UNIT_STATS[2].damage} center damage · 1 adjacent damage` : `${directDamage} direct damage`
+  const damageDescription = forecast.blast ? `${UNIT_STATS[2].damage} dégâts au centre · 1 dégât adjacent` : `${directDamage} dégâts directs`
   const totalDamage = forecast.effects.reduce((total, effect) => total + effect.damage, 0)
   const push = forecast.push
-  const support = forecast.delivery ? `${forecast.delivery === 'melee' ? 'Melee' : 'Dart'} ${forecast.effects.some(({ cause }) => cause === 'heal') ? 'heal' : 'poison'}` : null
-  const label = support ?? (forecast.blast ? 'Grenade blast' : push ? (directDamage ? 'Damage + push' : 'Push only') : 'Damage only')
+  const support = forecast.delivery ? `${forecast.delivery === 'melee' ? 'Contact' : 'Fléchette'} ${forecast.effects.some(({ cause }) => cause === 'heal') ? 'soin' : 'poison'}` : null
+  const label = support ?? (forecast.blast ? 'Explosion de grenade' : push ? (directDamage ? 'Dégâts + poussée' : 'Poussée seule') : 'Dégâts seuls')
   return {
     outcome: forecast, label, marks: attackPreviewMarks(forecast, target),
     interception: victim?.unit?.teamID === 0 && (impact.row !== target.row || impact.column !== target.column) ? impact : null,
-    text: support ? `${label} · ${strikeText(forecast)}${forecast.delivery === 'melee' ? ' · No dart used' : ' · Uses 1 dart'}`
-      : `${label} · ${damageDescription} · ${totalDamage} damage total · HP ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Defeat' : ''}. ${strikeText(forecast)}`,
+    text: support ? `${label} · ${strikeText(forecast)}${forecast.delivery === 'melee' ? ' · Aucune fléchette utilisée' : ' · Utilise 1 fléchette'}`
+      : `${label} · ${damageDescription} · ${totalDamage} dégâts au total · PV ${health} → ${forecast.remainingHealth}${forecast.defeated ? ' · Défaite' : ''}. ${strikeText(forecast)}`,
   }
 }
 
@@ -160,18 +160,18 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
   const marks: { position: Position, kind: 'target' | 'destination' | 'blocked' | 'death' | 'collateral', text: string }[] = [{
     position: targetPosition ?? unitPositions?.[forecast.effects.findIndex(({ target }) => target === 'unit')] ?? impact,
     kind: push?.blocked ? 'blocked' : forecast.defeated && !push ? 'death' : 'target',
-    text: heal ? `HEAL\n+${heal.healing} HP` : poison ? `POISON\n−${poison.poisonDamage}/t ×${poison.poisonTurns}`
-      : push?.blocked ? `BLOCK\n−${forecast.damage} HP${forecast.defeated ? ' · KO' : ''}`
-      : forecast.defeated && !push ? `KO\n−${forecast.damage} HP`
-        : forecast.damage ? `−${forecast.damage} HP${push ? '\n+ PUSH' : ''}` : push ? 'PUSH\n0 DIRECT' : 'BLOCKED\n0 HP',
+    text: heal ? `SOIN\n+${heal.healing} PV` : poison ? `POISON\n−${poison.poisonDamage}/t ×${poison.poisonTurns}`
+      : push?.blocked ? `BLOCAGE\n−${forecast.damage} PV${forecast.defeated ? ' · KO' : ''}`
+      : forecast.defeated && !push ? `KO\n−${forecast.damage} PV`
+        : forecast.damage ? `−${forecast.damage} PV${push ? '\n+ POUSSÉE' : ''}` : push ? 'POUSSÉE\n0 DIRECT' : 'BLOQUÉ\n0 PV',
   }]
   if (push && !push.blocked) {
-    const death = forecast.effects.some(effect => effect.defeated && effect.cause === 'water') ? 'SINK' : 'KO'
-    marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? death : 'LAND' })
+    const death = forecast.effects.some(effect => effect.defeated && effect.cause === 'water') ? 'NOYADE' : 'KO'
+    marks.push({ position: push.to, kind: forecast.defeated ? 'death' : 'destination', text: forecast.defeated ? death : 'ARRIVÉE' })
   }
   for (const [index, effect] of forecast.effects.entries()) {
     if (effect.cause !== 'collision' || effect.position.row === impact.row && effect.position.column === impact.column) continue
-    marks.push({ position: unitPositions?.[index] ?? effect.position, kind: effect.defeated ? 'death' : 'collateral', text: `${effect.defeated ? (effect.target === 'building' ? 'RUIN' : 'KO') : 'COLLISION'}\n−${effect.damage} HP` })
+    marks.push({ position: unitPositions?.[index] ?? effect.position, kind: effect.defeated ? 'death' : 'collateral', text: `${effect.defeated ? (effect.target === 'building' ? 'RUINE' : 'KO') : 'COLLISION'}\n−${effect.damage} PV` })
   }
   if (forecast.blast) {
     marks.length = 0
@@ -183,7 +183,7 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
         marks.push(mark)
       }
       if (effect.defeated) mark.kind = 'death'
-      mark.text += `${mark.text ? '\n' : ''}${effect.target === 'building' ? '⌂' : effect.team === 0 ? 'ALLY' : 'ENEMY'} −${effect.damage}${effect.defeated ? '\nKO' : ''}`
+      mark.text += `${mark.text ? '\n' : ''}${effect.target === 'building' ? '⌂' : effect.team === 0 ? 'ALLIÉ' : 'ENNEMI'} −${effect.damage}${effect.defeated ? '\nKO' : ''}`
     }
   }
   return marks
@@ -206,13 +206,13 @@ export function movementPreview(game: Game, selected: Position | null, destinati
 }
 
 export function liveFeedback(game: Game, message: string): string {
-  return game.winner === null ? message : `${matchStatus(game)}. ${message} Start a new match to play again.`
+  return game.winner === null ? message : `${matchStatus(game)}. ${message} Lancez une nouvelle partie pour rejouer.`
 }
 
 export function chooseCell(game: Game, selected: Position | null, position: Position, attackIntent = false, deselectEnemy = false): Interaction {
   const result = (next: Position | null, message: string, effect: Interaction['effect'] = null): Interaction => ({ selected: next, message, effect })
   if (game.winner !== null) return result(selected, matchStatus(game))
-  if (game.turn !== 0) return result(selected, 'Wait for your turn.')
+  if (game.turn !== 0) return result(selected, 'Attendez votre tour.')
 
   const cell = game.map[position.row]?.[position.column]
   const unit = selected && game.map[selected.row]?.[selected.column]?.unit
@@ -221,12 +221,12 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
   const automaticAttack = forecast && (cell?.unit?.teamID === 1 || friendly?.unitID === 3 && cell?.unit?.teamID === 0)
   if (attackIntent || automaticAttack) {
-    const reason = !friendly || !selected ? 'Select a friendly unit to attack.'
-      : friendly.attacked ? 'This unit has already attacked this turn.'
+    const reason = !friendly || !selected ? 'Sélectionnez une unité alliée pour attaquer.'
+      : friendly.attacked ? 'Cette unité a déjà agi ce tour.'
         : !friendly.moved ? 'Validez le déplacement avant de viser. Cliquez sur votre case pour rester sur place.'
-          : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'There is no enemy on this cell.'
-            : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 && friendly.unitID !== 4 ? 'Cannot attack a friendly unit.'
-              : !forecast ? 'Target is out of attack range.' : ''
+          : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'Aucun ennemi sur cette case.'
+            : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 && friendly.unitID !== 4 ? 'Impossible d’attaquer une unité alliée.'
+              : !forecast ? 'Cible hors de portée.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 
     const outcome = attackOutcome(game, selected!, position)!
@@ -240,13 +240,13 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
       const staying = moveOutcome(game, position, position)
       if (staying) return result(position, 'Déplacement validé sur place. Choisissez votre action.', staying)
     }
-    return result(same ? null : position, same ? 'Unit deselected.' : 'Vert : déplacement. Validez une destination ou votre case, puis choisissez votre action en bleu.')
+    return result(same ? null : position, same ? 'Unité désélectionnée.' : 'Vert : déplacement. Validez une destination ou votre case, puis choisissez votre action en bleu.')
   }
-  if (cell?.unit?.teamID === 1) return result(position, 'Enemy inspection: dashed moves · red possible range. Numbered intentions show the exact locked attacks.')
-  if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unit deselected.')
-  if (!friendly || !selected) return result(selected, 'Select a friendly unit to move, or an enemy to inspect.')
+  if (cell?.unit?.teamID === 1) return result(position, 'Inspection ennemie : déplacements en pointillés et portée en rouge. Les intentions numérotées indiquent les attaques annoncées.')
+  if (deselectEnemy && cell && unit?.teamID === 1) return result(null, 'Unité désélectionnée.')
+  if (!friendly || !selected) return result(selected, 'Sélectionnez une unité alliée à déplacer ou un ennemi à inspecter.')
   const movement = moveOutcome(game, selected, position)
   if (movement) return result(game.map[movement.to.row][movement.to.column].unit === friendly ? movement.to : null,
-    movement.effects?.length ? `Unit moved. Fire: ${movement.effects.map(effect => `${effect.damage} damage, ${effect.remainingHealth} HP remaining`).join('; ')}.` : 'Unit moved. Attack remains available if unused.', movement)
-  return result(cell ? null : selected, cell ? 'Unit deselected.' : 'Choose a cell on the map.')
+    movement.effects?.length ? `Unité déplacée. Feu : ${movement.effects.map(effect => `${effect.damage} damage, ${effect.remainingHealth} PV restants`).join('; ')}.` : 'Unité déplacée. Action disponible si elle n’a pas encore été utilisée.', movement)
+  return result(cell ? null : selected, cell ? 'Unité désélectionnée.' : 'Choisissez une case du plateau.')
 }

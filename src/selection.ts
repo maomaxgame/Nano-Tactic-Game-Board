@@ -1,7 +1,7 @@
 import { describeCell, type Cell } from './map.js'
 
 export function selectionPreview(cell: Cell | null): { classes: string, label: string, team: string } {
-  if (!cell) return { classes: '', label: 'No selection', team: 'neutral' }
+  if (!cell) return { classes: '', label: 'Aucune sélection', team: 'neutral' }
   const classes = cell.unit
     ? `tile-piece piece-unit-${cell.unit.unitID} piece-team-${cell.unit.teamID}`
     : cell.buildingID === 3 ? 'tile-piece preview-bridge'

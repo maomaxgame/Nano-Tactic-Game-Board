@@ -38,9 +38,9 @@ try {
     const c = await load('sequential-allied-push')
     c.cell(2, 3).dispatchEvent(new c.win.PointerEvent('pointerover', { bubbles: true }))
     const badge = c.cell(1, 2).querySelector('.preview-badge')?.textContent ?? ''
-    check(badge.includes('PUSH') && badge.includes('0 DIRECT'), `second zero-damage PUSH badge must identify the ally at its current visible position: ${badge}`)
-    check(!c.cell(1, 3).querySelector('.preview-badge')?.textContent.includes('PUSH'), 'the future empty cell must not receive the second target badge')
-    check(c.cell(0, 3).querySelector('.preview-badge')?.textContent.includes('LAND'), 'second projected landing must retain its future destination')
+    check(badge.includes('POUSSÉE') && badge.includes('0 DIRECT'), `second zero-damage POUSSÉE badge must identify the ally at its current visible position: ${badge}`)
+    check(!c.cell(1, 3).querySelector('.preview-badge')?.textContent.includes('POUSSÉE'), 'the future empty cell must not receive the second target badge')
+    check(c.cell(0, 3).querySelector('.preview-badge')?.textContent.includes('ARRIVÉE'), 'second projected landing must retain its future destination')
     report('Sequential zero-damage allied pushes keep target badges on the visible recipient and future landing separate')
   }
   for (const mode of ['allied-safe', 'allied-water', 'allied-bridge', 'allied-collision']) {
@@ -56,9 +56,9 @@ try {
     c.cell(3, 3).focus()
     c.cell(3, 3).dispatchEvent(new c.win.PointerEvent('pointerover', { bubbles: true }))
     check(c.cell(3, 3).parentElement.classList.contains('tile--target'), 'allied target must receive the same target indicator as a legal enemy push')
-    check(!c.get('#attack-preview').hidden && c.get('#attack-preview').textContent.includes('Push only'), 'allied push must have readable keyboard/mouse consequences')
-    if (mode === 'allied-water') check(c.cell(3, 4).querySelector('.preview-badge')?.textContent === 'SINK', 'dangerous allied landing must visibly announce drowning')
-    if (mode === 'allied-bridge') check(c.cell(3, 4).parentElement.dataset.preview === 'destination' && !c.get('#attack-preview').textContent.includes('Defeat'), 'bridge must not announce drowning')
+    check(!c.get('#attack-preview').hidden && c.get('#attack-preview').textContent.includes('Poussée seule'), 'allied push must have readable keyboard/mouse consequences')
+    if (mode === 'allied-water') check(c.cell(3, 4).querySelector('.preview-badge')?.textContent === 'NOYADE', 'dangerous allied landing must visibly announce drowning')
+    if (mode === 'allied-bridge') check(c.cell(3, 4).parentElement.dataset.preview === 'destination' && !c.get('#attack-preview').textContent.includes('Défaite'), 'bridge must not announce drowning')
     if (mode === 'allied-collision') check(c.get('#attack-preview').textContent.toLowerCase().includes('collision'), 'blocked push must announce real collision damage')
     const stages = new Set()
     const observer = new c.win.MutationObserver(() => stages.add(c.get('#map-table').dataset.stage))

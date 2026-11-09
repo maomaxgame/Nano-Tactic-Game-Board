@@ -209,7 +209,7 @@ function* advanceReinforcements(game: Game, random: () => number): Generator<Ene
         const effects: StrikeEffect[] = []
         damageAt(game, position, SPAWN_BLOCK_DAMAGE, 'reinforcement', effects)
         const effect = effects[0]
-        game.waveReport.push(`Renfort annulé en ${location} : blocage, ${effect.damage} dégâts${effect.defeated ? ', unité détruite' : `, ${effect.remainingHealth} HP restants`}.`)
+        game.waveReport.push(`Renfort annulé en ${location} : blocage, ${effect.damage} dégâts${effect.defeated ? ', unité détruite' : `, ${effect.remainingHealth} PV restants`}.`)
         updateResult(game)
         yield { kind: 'spawn-block', from: position, to: position, damage: effect.damage, defeated: effect.defeated,
           outcome: { damage: effect.damage, remainingHealth: effect.remainingHealth, defeated: effect.defeated, effects, push: null } }
@@ -506,7 +506,7 @@ export function previewUnit(game: Game, from: Position): { moves: Position[], ra
 }
 
 export function unitStatus(unit: GameUnit): string {
-  return unit.moved ? (unit.attacked ? 'Used' : 'Walked') : (unit.attacked ? 'Attack used' : 'Ready')
+  return unit.moved ? (unit.attacked ? 'Deux phases terminées' : 'Action disponible') : (unit.attacked ? 'Action utilisée' : 'Déplacement disponible')
 }
 
 export function hasAvailableActions(game: Game): boolean {

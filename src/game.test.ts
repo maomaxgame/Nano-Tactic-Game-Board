@@ -103,7 +103,7 @@ test('direct-fire shooters never push at any range or damage cells behind the vi
       game.turn = team
       const before = JSON.stringify(game)
       const outcome = attackForecast(game, p(2, 1), target)!
-      assert(outcome?.push === null && outcome.effects.length === 1 && outcome.effects[0].cause === 'hit', `${team}/${unitID}/${distance}/${behind}: shot must produce only direct damage`)
+      assert(outcome?.push === null && outcome.effects.length === 1 && outcome.effects[0].cause === 'hit', `${team}/${unitID}/${distance}/${behind}: shot must produce only dégâts directs`)
       assert(outcome.remainingHealth === (unitID === 1 ? 9 : 10), 'ranged damage must keep existing stats')
       assert(JSON.stringify(game) === before, 'ranged forecast must not mutate any state')
       assert(JSON.stringify(engine.attackOutcome(game, p(2, 1), target)) === JSON.stringify(outcome), 'forecast must equal committed outcome')
@@ -307,7 +307,7 @@ test('enemy inspection and status previews do not refresh live action flags', ()
   const before = JSON.stringify(game)
   const preview = previewUnit(game, p(2, 2))
   assert(preview.moves.length > 0 && preview.targets.some(({ row, column }) => row === 2 && column === 1), 'enemy inspection must expose geometry')
-  assert(JSON.stringify(game) === before && unitStatus(enemy) === 'Used', 'inspection must not spend or refresh actions')
+  assert(JSON.stringify(game) === before && unitStatus(enemy) === 'Deux phases terminées', 'inspection must not spend or refresh actions')
 })
 
 test('enemy intention is visible before input and does not follow a moved player', () => {

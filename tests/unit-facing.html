@@ -110,7 +110,7 @@ try {
     await until(() => table.dataset.stage === 'aim', 'enemy attack')
     check(facing(cell(2, 2).querySelector('.tile-unit')) === direction, 'every enemy weapon must face its attacked target')
     if (capture === 'attack') {
-      status.textContent = 'CAPTURE — enemy facing its attack target'
+      status.textContent = 'CAPTURE — enemy facing its cible de l’attaque'
       await new Promise(() => {})
     }
     await until(ready, 'enemy attack finished')

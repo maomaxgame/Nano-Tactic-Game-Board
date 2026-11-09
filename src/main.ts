@@ -19,8 +19,14 @@ app.innerHTML = `
   <div class="app-shell">
     <section class="mission-panel" aria-label="Mission" lang="fr">
       <p class="mission-status" id="mission-status"></p>
-      <p class="mission-objective" id="mission-objective"></p>
-      <p class="mission-secondary" id="secondary-objective" role="status" aria-live="polite"></p>
+      <div class="mission-goal mission-goal--primary">
+        <span class="objective-icon" aria-hidden="true">⚑</span>
+        <div><span class="objective-label">Principal</span><p class="mission-objective" id="mission-objective"></p></div>
+      </div>
+      <div class="mission-goal mission-goal--secondary">
+        <span class="objective-icon" aria-hidden="true">◇</span>
+        <div><span class="objective-label">Secondaire</span><p class="mission-secondary" id="secondary-objective" role="status" aria-live="polite" aria-label="Objectif secondaire"></p></div>
+      </div>
       <div class="mission-countdowns" id="mission-countdowns" role="status" aria-live="polite" aria-atomic="true" hidden>
         <span id="mission-end"></span><span id="mission-wave"></span>
       </div>
@@ -32,7 +38,6 @@ app.innerHTML = `
     </nav>
     <section class="selected-unit" id="selected-unit" aria-label="Unité sélectionnée" lang="fr" hidden>
       <div id="selected-unit-detail"></div>
-      <button class="button button--secondary" id="aim-toggle" type="button" aria-pressed="false">Viser</button>
       <p class="aim-hint" id="aim-hint"></p>
     </section>
     <section class="deployment-panel" id="deployment-panel" aria-label="Placement initial" lang="fr" hidden>
@@ -43,7 +48,7 @@ app.innerHTML = `
       <button class="button button--secondary" id="undo-move" type="button" lang="fr" disabled>annuler dernier deplacement</button>
       <button class="button button--primary" id="end-turn" type="button">Fin du tour <span aria-hidden="true">↗</span></button>
       <details class="settings">
-        <summary aria-label="Game settings" title="Game settings">⚙</summary>
+        <summary aria-label="Réglages du jeu" title="Réglages du jeu">⚙</summary>
         <div class="settings-menu">
           <div class="settings-volume" lang="fr">
             <label for="audio-volume">Volume global</label><output id="audio-volume-value" for="audio-volume" aria-hidden="true">100%</output>
@@ -51,8 +56,12 @@ app.innerHTML = `
           </div>
           <button id="music-toggle" type="button" aria-pressed="true" lang="fr">Musique : activée</button>
           <button id="sfx-toggle" type="button" aria-pressed="true" lang="fr">Bruitages : activés</button>
-          <button id="open-size" type="button">Adjust map size</button>
-          <button id="restart-match" type="button">Restart match</button>
+          <button id="open-size" type="button">Taille de la carte</button>
+          <button id="restart-match" type="button">Recommencer la partie</button>
+          <details class="wave-report" id="wave-report" lang="fr" hidden>
+            <summary>Historique des renforts</summary>
+            <p id="wave-report-detail"></p>
+          </details>
         </div>
       </details>
     </div>
@@ -66,21 +75,17 @@ app.innerHTML = `
       <p class="action-feedback sr-only" id="action-feedback" role="status" aria-live="polite"></p>
       <p class="sr-only" id="movement-preview-status" role="status" aria-live="polite" lang="fr"></p>
       <p class="sr-only" id="deployment-preview-status" role="status" aria-live="polite" lang="fr"></p>
-      <details class="wave-report" id="wave-report" lang="fr" hidden>
-        <summary>Rapport des renforts</summary>
-        <p id="wave-report-detail"></p>
-      </details>
     </div>
     <main class="map-area">
-      <div class="map-scroll" role="region" aria-label="Tactical map. Drag to move the view. Scroll to zoom between 50% and 200%. Right-click to cancel. Use arrow keys to navigate cells and Enter or Space to choose. Press A to attempt an attack. Press P to read attack consequences, Escape to return." tabindex="0">
+      <div class="map-scroll" role="region" aria-label="Carte tactique. Glissez pour déplacer la vue. Molette : zoom de 50 % à 200 %. Clic droit : annuler. Flèches : parcourir les cases. Entrée ou Espace : choisir. A : agir. P : lire les conséquences. Échap : revenir." tabindex="0">
         <div class="map-stage"><div class="board"><table class="map" id="map-table"></table><svg class="intent-paths" id="intent-paths" aria-hidden="true"></svg></div></div>
       </div>
       <section class="battle-result" id="battle-result" role="region" aria-labelledby="result-label" hidden>
         <div class="battle-result-panel">
-          <span class="result-index">TACTICAL COMMAND / MISSION REPORT</span>
+          <span class="result-index">COMMANDEMENT / RAPPORT DE MISSION</span>
           <div role="status" aria-live="polite" aria-atomic="true"><h1 id="result-label"></h1><p id="result-detail"></p></div>
           <p id="result-secondary" lang="fr"></p>
-          <button class="button button--primary" id="new-match" type="button">New battle <span aria-hidden="true">↗</span></button>
+          <button class="button button--primary" id="new-match" type="button">Nouvelle partie <span aria-hidden="true">↗</span></button>
         </div>
       </section>
     </main>
@@ -88,17 +93,17 @@ app.innerHTML = `
 
   <dialog class="size-dialog" id="size-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
     <form id="size-form" novalidate>
-      <div class="dialog-heading"><span class="dialog-index">MAP SETTINGS / 01</span><button class="dialog-close" id="close-size" type="button" aria-label="Close map size dialog">×</button></div>
-      <h2 id="dialog-title">Adjust map size<span class="heading-period">.</span></h2>
-      <p id="dialog-description">Choose the number of rows and columns for your board.</p>
+      <div class="dialog-heading"><span class="dialog-index">RÉGLAGES DE CARTE / 01</span><button class="dialog-close" id="close-size" type="button" aria-label="Fermer les réglages de carte">×</button></div>
+      <h2 id="dialog-title">Taille de la carte<span class="heading-period">.</span></h2>
+      <p id="dialog-description">Choisissez le nombre de lignes et de colonnes du plateau.</p>
       <div class="size-fields">
-        <label for="rows">Rows <input id="rows" name="rows" type="number" min="${EXAMPLE_MAP_SIZE.rows}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
-        <label for="columns">Columns <input id="columns" name="columns" type="number" min="${EXAMPLE_MAP_SIZE.columns}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
+        <label for="rows">Lignes <input id="rows" name="rows" type="number" min="${EXAMPLE_MAP_SIZE.rows}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
+        <label for="columns">Colonnes <input id="columns" name="columns" type="number" min="${EXAMPLE_MAP_SIZE.columns}" max="${MAX_DIMENSION}" step="1" inputmode="numeric" required aria-describedby="size-hint size-error"></label>
       </div>
-      <p class="size-hint" id="size-hint">Whole numbers only: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
+      <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. New battle and Restart match generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Blue units deploy on the left; 2–5 enemies start in survival, 4–7 in elimination, outside their starting zone.</p></div>
-      <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Cancel</button><button class="button button--primary" type="submit">Apply changes <span aria-hidden="true">↗</span></button></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. Nouvelle partie and Recommencer la partie generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Les unités bleues se déploient à gauche. La survie commence avec 2 à 5 ennemis, l’élimination avec 4 à 7, hors de leur zone de départ.</p></div>
+      <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
 `
@@ -121,11 +126,14 @@ const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
 const undoMoveButton = document.querySelector<HTMLButtonElement>('#undo-move')!
 const unitRoster = document.querySelector<HTMLOListElement>('#unit-roster')!
 const missionPanel = document.querySelector<HTMLElement>('.mission-panel')!
+// Defer layout writes so one panel cannot resize another during observer delivery.
 new ResizeObserver(() => {
-  app.style.setProperty('--roster-top', `${missionPanel.offsetTop + missionPanel.offsetHeight + 10}px`)
+  requestAnimationFrame(() => app.style.setProperty('--roster-top', `${missionPanel.offsetTop + missionPanel.offsetHeight + 10}px`))
 }).observe(missionPanel)
 const selectedPanel = document.querySelector<HTMLElement>('#selected-unit')!
-const aimButton = document.querySelector<HTMLButtonElement>('#aim-toggle')!
+new ResizeObserver(() => {
+  requestAnimationFrame(() => app.style.setProperty('--selected-height', `${selectedPanel.offsetHeight}px`))
+}).observe(selectedPanel)
 const startBattleButton = document.querySelector<HTMLButtonElement>('#start-battle')!
 const deploymentPanel = document.querySelector<HTMLElement>('#deployment-panel')!
 const movementPreviewStatus = document.querySelector<HTMLElement>('#movement-preview-status')!
@@ -156,7 +164,8 @@ let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
 let aiming = false
-let explicitAiming = false
+let touchAttack: { timer: number, pointer: number, x: number, y: number } | null = null
+let touchAttackConsumed = false
 let highlightedEnemyOrder: number | null = null
 let hoveredCell: Position | null = null
 let previewedTarget: Position | null = null
@@ -265,7 +274,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
   const friendly = current?.teamID === 0 ? current : null
   const status = (unit: NonNullable<GameCell['unit']>) => game.phase === 'deployment'
     ? `<span class="unit-actions">${game.pendingDeployment.includes(unit) ? unit === current ? 'À placer maintenant' : 'En attente de placement' : 'Déployée'}</span>`
-    : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span><span data-action="${unit.attacked ? 'used' : 'ready'}">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span>`
+    : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}" role="img" aria-label="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}" title="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}"><span aria-hidden="true">↗ ${unit.moved ? '✓' : '1'}</span><span class="sr-only">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span></span><span data-action="${unit.attacked ? 'used' : 'ready'}" role="img" aria-label="${unit.attacked ? 'Action utilisée' : 'Action disponible'}" title="${unit.attacked ? 'Action utilisée' : 'Action disponible'}"><span aria-hidden="true">◎ ${unit.attacked ? '✓' : '2'}</span><span class="sr-only">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span></span>`
   unitRoster.innerHTML = units.map(({ unit, position }) => {
     const stats = UNIT_STATS[unit.unitID]
     const selectable = canSelect && (!game.pendingDeployment.length || unit === current)
@@ -275,7 +284,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
       <span class="roster-info"><span class="roster-summary">
         <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health}/${stats.health}</span></span>
         ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
-      </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects">${unitEffectsText(unit)}</span>` : ''}</span>
+      </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
@@ -283,16 +292,13 @@ function renderFriendlyUnits(map: GameCell[][]) {
   selectedPanel.hidden = !friendly || game.winner !== null
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
-    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-hp">${friendly.health}/${UNIT_STATS[friendly.unitID].health} PV · ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span>${status(friendly)}${unitEffectsText(friendly) ? `<span class="unit-effects">${unitEffectsText(friendly)}</span>` : ''}` : ''
-  aimButton.hidden = game.phase === 'deployment'
-  aimButton.disabled = !friendly || !canSelect || !friendly.moved || friendly.attacked
-  aimButton.setAttribute('aria-pressed', String(aiming))
-  aimButton.textContent = aiming ? 'Annuler la visée' : 'Viser'
-  document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Case alliée : échanger. Restez dans la zone à gauche.'
-    : friendly?.attacked ? 'Deux phases terminées pour cette unité.'
-      : friendly && !friendly.moved ? 'Déplacement : choisissez une destination ou cliquez sur votre case pour rester.'
-        : friendly?.unitID === 4 ? 'Allié blessé ou vous-même : soin +2 PV. Ennemi : poison 3 tours. Au contact : aucune fléchette. Échap pour annuler.'
-          : aiming ? 'Choisissez la case de tir. Échap pour annuler.' : 'Viser, Maj-clic ou touche A pour tirer.'
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.'][friendly.unitID]}</p>${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
+  document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
+    : friendly?.attacked ? ''
+      : friendly && !friendly.moved ? 'Choisissez une destination. Votre case : rester.'
+        : friendly?.unitID === 4 ? 'Allié : soigner. Ennemi : empoisonner. Contact : sans fléchette. Échap : annuler.'
+          : friendly?.unitID === 1 || friendly?.unitID === 2 ? 'Choisissez une cible. Allié : appui long, Maj-clic ou A. Échap : annuler.'
+            : 'Choisissez une cible. Échap : annuler.'
 }
 
 unitRoster.addEventListener('click', (event) => {
@@ -311,25 +317,10 @@ unitRoster.addEventListener('click', (event) => {
   selected = selected && positionKey(selected) === positionKey(position) ? null : position
   const unit = selected && game.map[selected.row][selected.column].unit
   aiming = game.phase === 'battle' && Boolean(unit?.moved && !unit.attacked)
-  explicitAiming = false
   activeCell = position
   feedback = selected ? 'Unité sélectionnée.' : 'Unité désélectionnée.'
   renderMap(position)
 })
-aimButton.addEventListener('click', () => {
-  if (aimButton.disabled) return
-  aiming = !aiming
-  explicitAiming = aiming
-  touchDestination = null
-  renderMap()
-})
-aimButton.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !aiming || playback.busy) return
-  event.preventDefault()
-  aiming = false
-  renderMap()
-})
-
 function unitSprite(unit: NonNullable<GameCell['unit']>, state: keyof typeof UNIT_ANIMATION_FRAMES, row: number, column: number): string {
   const unitRow = unit.unitID === 4 ? 8 + unit.teamID : unit.teamID * 4 + unit.unitID
   const frames = UNIT_ANIMATION_FRAMES[state]
@@ -356,18 +347,18 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const source = !spawnBlock && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind) && strike && positionKey(strike.from) === key
   const blocked = strikeStage?.kind === 'collision' && strike?.outcome.push && [strike.outcome.push.from, strike.outcome.push.to].some((position) => positionKey(position) === key)
   let effectLabel = ''
-  if (visual?.kind === 'move' && moving) effectLabel = `MOVE ${directionSymbol(visual.from, visual.to)}`
-  if (visual?.kind === 'failure' && positionKey(visual.position) === key) effectLabel = 'INVALID'
+  if (visual?.kind === 'move' && moving) effectLabel = `DÉPLACEMENT ${directionSymbol(visual.from, visual.to)}`
+  if (visual?.kind === 'failure' && positionKey(visual.position) === key) effectLabel = 'INVALIDE'
   if (strikeStage?.kind === 'hit' && strike && (effects.length || positionKey(strike.position) === key)) effectLabel = effects.length
-    ? `${spawnBlock ? 'BLOCAGE' : 'HIT'} ${effects.map((effect) => `${effect.target === 'building' ? '⌂ ' : ''}−${effect.damage}`).join(' / ')}` : 'MISS'
+    ? `${spawnBlock ? 'BLOCAGE' : 'IMPACT'} ${effects.map((effect) => `${effect.target === 'building' ? '⌂ ' : ''}−${effect.damage}`).join(' / ')}` : 'RATÉ'
   if (strikeStage?.kind === 'contact' && strike && positionKey(strike.position) === key) effectLabel = 'CONTACT'
   if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'heal')) effectLabel = `SOIN +${effects[0].healing}`
-  if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'poison-apply')) effectLabel = `POISON −${effects[0].poisonDamage}/t · 3 tours`
-  if (strikeStage?.kind === 'poison' && effects.length) effectLabel = `POISON −${effects[0].damage}`
+  if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'poison-apply')) effectLabel = `POISON −${effects[0].poisonDamage} PV/t · 3 tours`
+  if (strikeStage?.kind === 'poison' && effects.length) effectLabel = `POISON −${effects[0].damage} PV`
   if (strikeStage?.kind === 'burn' && effects.length) effectLabel = `FEU −${effects[0].damage}`
-  if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `PUSH ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
-  if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCK' : 'COLLISION'} −${effects[0].damage}`
-  if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'SUNK' : effects[0].target === 'building' ? 'RUIN' : 'KO'
+  if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `POUSSÉE ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
+  if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCAGE' : 'COLLISION'} −${effects[0].damage}`
+  if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'NOYADE' : effects[0].target === 'building' ? 'RUINE' : 'KO'
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
     game.turn === 0 && game.winner === null && (game.pendingDeployment.length || cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
@@ -409,20 +400,21 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const unitRow = cell.unit ? cell.unit.unitID === 4 ? 8 + cell.unit.teamID : cell.unit.teamID * 4 + cell.unit.unitID : 0
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="unit-poison">☠ ${cell.unit.poisonDamage}×${cell.unit.poisonTurns}</span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
-  const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : strikeStage?.kind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
-  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health} of ${UNIT_STATS[cell.unit.unitID].health} health${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 HP fire damage per round, burn persists after leaving fire' : ''}`
+  const badgeKind = effects.some(({ cause }) => cause === 'poison-apply') ? 'poison' : effects.some(({ cause }) => cause === 'heal') ? 'heal' : strikeStage?.kind
+  const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : badgeKind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
+  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${UNIT_STATS[cell.unit.unitID].health} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
   const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
   const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'destroyed building, walkable ruins' : `protected building, ${cell.buildingHealth} of ${BUILDING_HEALTH} health`) : '', isSelected ? 'selected' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'enemy movement preview' : 'available move') : '', range.has(key) ? (inspectingEnemy ? 'enemy attack range' : 'available attack range') : '', targets.has(key) ? (healingTarget ? 'heal target' : inspectingEnemy ? 'player unit threatened' : selectedActor?.unitID === 4 ? 'poison target' : 'attack target') : ''].filter(Boolean)
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `bâtiment protégé, ${cell.buildingHealth}/${BUILDING_HEALTH} PV`) : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
-    ? ', burning forest, walkable, contact causes 1 HP now and 1 HP next round' : ', walkable forest' : ''
-  const description = `Row ${row + 1}, column ${column + 1}: ${describeCell(cell)}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
+    ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
+  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell(cell)}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = (UNIT_SPRITE_TOPS[unitRow] + 169 - UNIT_SPRITE_BASELINES[unitRow]) / 181
   const buildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
   const attackDirection = ` style="--depth: ${(row + column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
@@ -499,8 +491,20 @@ function positionAttackPreview() {
       }
     }
   }
-  hoverPreview.style.left = `${Math.max(8, Math.min(left, innerWidth - badge.width - 8))}px`
-  hoverPreview.style.top = `${Math.max(8, Math.min(top, innerHeight - badge.height - 8))}px`
+  left = Math.max(8, Math.min(left, innerWidth - badge.width - 8))
+  top = Math.max(8, Math.min(top, innerHeight - badge.height - 8))
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit, .deployment-panel, .game-controls, .enemy-order'))
+    .filter(panel => !panel.hidden).map(panel => panel.getBoundingClientRect())
+  const positions = [{ left, top }, ...panels.flatMap(panel => [
+    { left: panel.right + 8, top }, { left: panel.left - badge.width - 8, top },
+    { left, top: panel.bottom + 8 }, { left, top: panel.top - badge.height - 8 },
+  ])]
+  const free = positions.find(position => position.left >= 8 && position.top >= 8
+    && position.left + badge.width <= innerWidth - 8 && position.top + badge.height <= innerHeight - 8
+    && [...panels, cell].every(area => position.left + badge.width <= area.left || position.left >= area.right
+      || position.top + badge.height <= area.top || position.top >= area.bottom))
+  hoverPreview.style.left = `${free?.left ?? left}px`
+  hoverPreview.style.top = `${free?.top ?? top}px`
 }
 
 function renderMovementPreview(destination: Position | null) {
@@ -568,7 +572,7 @@ function renderAttackPreview() {
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
-  const buildingText = buildingHealth === null ? '' : `Building at ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · HP ${buildingHealth}/${BUILDING_HEALTH}`
+  const buildingText = buildingHealth === null ? '' : `Bâtiment en ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · PV ${buildingHealth}/${BUILDING_HEALTH}`
   for (const [panel, summary, text] of [
     [attackPreview, preview ? `Vous ${compactAttackText(preview.outcome)}` : '', preview?.text ?? ''],
     [enemyAttackPreview, enemy?.summary ?? '', enemy?.text ?? ''],
@@ -612,6 +616,7 @@ function renderAttackPreview() {
     button.parentElement!.dataset.preview = mark.kind
     const badge = document.createElement('span')
     badge.className = `preview-badge preview-badge--${mark.source === 'VOUS' ? 'player' : 'enemy'}`
+    badge.classList.toggle('preview-badge--poison', group.some(({ text }) => text.startsWith('POISON')))
     badge.setAttribute('aria-hidden', 'true')
     badge.textContent = group.map((mark) => `${group.length > 1 ? `${mark.source}\n` : ''}${mark.text}`).join('\n')
     button.querySelector('.tile-content')!.append(badge)
@@ -709,7 +714,7 @@ function renderMap(focus?: Position) {
   const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment)))
 
   if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
-    table.innerHTML = `<caption class="sr-only">Tactical map, ${rowCount} rows by ${columnCount} columns</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
+    table.innerHTML = `<caption class="sr-only">Carte tactique, ${rowCount} lignes et ${columnCount} colonnes</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
   } else {
     const parser = document.createElement('tr')
     cells.forEach((row, rowIndex) => row.forEach((markup, column) => {
@@ -740,7 +745,8 @@ function renderMap(focus?: Position) {
   document.querySelector<HTMLElement>('#mission-objective')!.textContent = missionObjective(displayedGame)
   const secondary = secondaryObjectiveInfo(displayedGame)
   const secondaryStatus = document.querySelector<HTMLElement>('#secondary-objective')!
-  if (secondaryStatus.textContent !== secondary.text) secondaryStatus.textContent = secondary.text
+  const secondaryText = secondary.text.replace('Secondaire : ', '')
+  if (secondaryStatus.textContent !== secondaryText) secondaryStatus.textContent = secondaryText
   secondaryStatus.dataset.state = secondary.state
   const countdown = missionCountdowns(game)
   countdowns.hidden = countdown === null
@@ -772,15 +778,15 @@ function renderMap(focus?: Position) {
   mapScroll.inert = outcome !== null
   if (enteringResult) {
     sounds.clear()
-    sounds.play(outcome.label === 'Victory' ? 'victory' : 'defeat')
-    resultPanel.dataset.outcome = outcome.label.toLowerCase()
+    sounds.play(game.winner === 0 ? 'victory' : 'defeat')
+    resultPanel.dataset.outcome = game.winner === 0 ? 'victory' : 'defeat'
     resultLabel.textContent = outcome.label
     resultDetail.textContent = outcome.detail
     document.querySelector<HTMLElement>('#result-secondary')!.textContent = secondary.text
     newMatchButton.focus({ preventScroll: true })
   }
-  const stageMessage = arrivingTeam !== null ? `${arrivingTeam === 0 ? 'Player' : 'Enemy'} units arriving.` : visual?.kind === 'attack' && strikeStage
-    ? `${{ aim: 'Preparing attack', travel: 'Attack in flight', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Fire damage', poison: 'Poison damage', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => effect.cause === 'heal' ? `Heal +${effect.healing} HP, ${effect.remainingHealth} health remaining.` : effect.cause === 'poison-apply' ? `Poison ${effect.poisonDamage} HP at each enemy-turn start for ${effect.poisonTurns} turns.` : `${effect.target} at ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} damage, ${effect.remainingHealth} health remaining.`).join(' ')}`
+  const stageMessage = arrivingTeam !== null ? `Arrivée des unités ${arrivingTeam === 0 ? 'alliées' : 'ennemies'}.` : visual?.kind === 'attack' && strikeStage
+    ? `${{ aim: 'Préparation de l’attaque', travel: 'Projectile en vol', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Dégâts de feu', poison: 'Dégâts de poison', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => effect.cause === 'heal' ? `Soin +${effect.healing} PV, ${effect.remainingHealth} PV restants.` : effect.cause === 'poison-apply' ? `Poison ${effect.poisonDamage} PV au début de chaque tour ennemi pendant ${effect.poisonTurns} tours.` : `${effect.target === 'building' ? 'Bâtiment' : 'Unité'} en ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} dégâts, ${effect.remainingHealth} PV restants.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
   actionFeedback.classList.toggle('sr-only', visual?.kind !== 'failure')
@@ -790,6 +796,8 @@ function renderMap(focus?: Position) {
 }
 
 function clearTimers() {
+  cancelTouchAttack()
+  touchAttackConsumed = false
   renderedCells = []
   highlightedEnemyOrder = null
   cancelAnimationFrame(zoomFrame)
@@ -1058,6 +1066,7 @@ let dragged = false
 
 app.addEventListener('pointerdown', (event) => {
   if (event.button === 0) dragged = false
+  touchAttackConsumed = false
 }, true)
 
 mapScroll.addEventListener('pointerdown', (event) => {
@@ -1111,6 +1120,7 @@ app.addEventListener('click', (event) => {
 
 app.addEventListener('contextmenu', (event) => {
   event.preventDefault()
+  if (touchAttackConsumed) return
   if (dialog.open) closeSize()
   else if (settings.open) {
     settings.open = false
@@ -1119,7 +1129,7 @@ app.addEventListener('contextmenu', (event) => {
   else if (selected && !playback.busy) {
     selected = null
     touchDestination = null
-    feedback = 'Unit deselected.'
+    feedback = 'Unité désélectionnée.'
     sounds.play('back')
     renderMap()
   }
@@ -1137,7 +1147,7 @@ app.addEventListener('click', (event) => {
   if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null
   touchDestination = null
-  feedback = 'Unit deselected.'
+  feedback = 'Unité désélectionnée.'
   sounds.play('back')
   renderMap()
 })
@@ -1150,13 +1160,13 @@ form.addEventListener('submit', (event) => {
     const invalidRows = !isValidDimensions(rows, EXAMPLE_MAP_SIZE.columns)
     rowsInput.setAttribute('aria-invalid', String(invalidRows))
     columnsInput.setAttribute('aria-invalid', String(!isValidDimensions(EXAMPLE_MAP_SIZE.rows, columns)))
-    errorMessage.textContent = `Enter whole numbers: rows ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, columns ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.`
+    errorMessage.textContent = `Saisissez des nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.`
     errorMessage.hidden = false
     const invalidInput = invalidRows ? rowsInput : columnsInput
     invalidInput.focus()
     return
   }
-  startMatch(createScenario(rows, columns, setupMap), 'New scenario generated at the chosen size. Restart restores the default board dimensions.')
+  startMatch(createScenario(rows, columns, setupMap), 'Nouveau scénario à la taille choisie. Recommencer rétablit la taille par défaut.')
   dialog.close()
 })
 
@@ -1204,6 +1214,7 @@ table.addEventListener('pointerout', (event) => {
 })
 
 function choose(position: Position, attackIntent = false, deselectEnemy = false) {
+  cancelTouchAttack()
   if (playback.busy || game.turn !== 0 || game.winner !== null) return
   touchDestination = null
   activeCell = position
@@ -1229,14 +1240,13 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   const before = actionSnapshot()
   const targetUnit = game.map[position.row]?.[position.column]?.unit
   const supporting = selected !== null && game.map[selected.row]?.[selected.column]?.unit?.unitID === 4
-  const result = chooseCell(game, selected, position, attackIntent || aiming && (explicitAiming || targetUnit?.teamID !== 0 || supporting), deselectEnemy)
+  const result = chooseCell(game, selected, position, attackIntent || aiming && (targetUnit?.teamID !== 0 || supporting), deselectEnemy)
   const selectionChanged = selected?.row !== result.selected?.row || selected?.column !== result.selected?.column
   selected = result.selected
   feedback = result.message
   if (selectionChanged || result.effect?.kind === 'move') {
     const unit = selected && game.map[selected.row]?.[selected.column]?.unit
     aiming = unit?.teamID === 0 && unit.moved && !unit.attacked
-    explicitAiming = false
   }
   if (result.effect?.kind === 'attack' || !selected) aiming = false
   if (result.effect?.kind === 'move' && !result.effect.path.length) {
@@ -1258,7 +1268,7 @@ table.addEventListener('keydown', (event) => {
       return
     }
     selected = null
-    feedback = 'Unit deselected.'
+    feedback = 'Unité désélectionnée.'
     sounds.play('back')
     renderMap(activeCell)
     return
@@ -1281,7 +1291,43 @@ table.addEventListener('keydown', (event) => {
   table.querySelector<HTMLButtonElement>(`[data-row="${position.row}"][data-column="${position.column}"]`)?.focus()
 })
 
+function cancelTouchAttack() {
+  if (touchAttack) clearTimeout(touchAttack.timer)
+  touchAttack = null
+}
+
+table.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch') return
+  cancelTouchAttack()
+  touchAttackConsumed = false
+  if (!event.isPrimary || playback.busy || game.phase !== 'battle' || game.turn !== 0 || !selected) return
+  const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
+  const actor = game.map[selected.row][selected.column].unit
+  if (!button || !actor?.moved || actor.attacked || actor.teamID !== 0 || actor.unitID !== 1 && actor.unitID !== 2) return
+  const position = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
+  if (game.map[position.row][position.column].unit?.teamID !== 0 || !forecastPreview(game, selected, position)) return
+  touchAttack = { pointer: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+    if (!selected || game.map[selected.row][selected.column].unit !== actor || playback.busy || !actor.moved || actor.attacked) return
+    touchAttackConsumed = true
+    choose(position, true)
+  }, 450) }
+})
+window.addEventListener('pointermove', (event) => {
+  if (touchAttack?.pointer === event.pointerId && Math.hypot(event.clientX - touchAttack.x, event.clientY - touchAttack.y) > 8) cancelTouchAttack()
+})
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+  window.addEventListener(type, (event) => {
+    if (touchAttack?.pointer === event.pointerId) cancelTouchAttack()
+  })
+}
+window.addEventListener('blur', cancelTouchAttack)
+mapScroll.addEventListener('scroll', cancelTouchAttack)
+
 table.addEventListener('click', (event) => {
+  if (touchAttackConsumed && event instanceof PointerEvent && event.pointerType === 'touch') {
+    touchAttackConsumed = false
+    return
+  }
   const button = (event.target as Element).closest<HTMLButtonElement>('.tile-button')
   if (!button) return
   const position = { row: Number(button.dataset.row), column: Number(button.dataset.column) }
@@ -1331,21 +1377,21 @@ async function beginEnemyTurn(opening = false) {
       damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' || action.kind === 'poison' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,
     }
     feedback = action.kind === 'move'
-      ? `Enemy moved from ${action.from.row + 1},${action.from.column + 1} to ${action.to.row + 1},${action.to.column + 1}.`
+      ? `Ennemi déplacé de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
       : action.kind === 'poison' ? `Poison : ${action.damage} PV perdus au début du tour ennemi en ${action.to.row + 1},${action.to.column + 1}.`
         : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (!await presentAction(effect, before)) return
   }
   if (game !== currentGame) return
-  feedback = game.winner === null ? opening ? 'À vous de jouer. Consultez les actions ennemies annoncées avant de terminer votre tour.' : 'Enemy intentions ready. Select a unit and plan your response.' : 'Mission resolved.'
+  feedback = game.winner === null ? opening ? 'À vous de jouer. Consultez les actions ennemies annoncées avant de terminer votre tour.' : 'Intentions ennemies annoncées. Sélectionnez une unité et préparez votre réponse.' : 'Mission terminée.'
   renderMap()
 }
 
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
-  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'New mission generated. Read its objective above.')
+  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Consultez son objectif en haut à gauche.')
 }
 newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)

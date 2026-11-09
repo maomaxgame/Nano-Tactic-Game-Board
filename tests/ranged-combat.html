@@ -53,8 +53,8 @@ try {
   hover(1, 7)
   check(all('.warning-connection').length === warningCount && get('.warning-line').getAttribute('d').includes(' C '), 'enemy grenade hover retains all paths and its curved arrow')
   check(all('[data-blast]').length === 5, `enemy grenade hover must show its five-cell cross: ${JSON.stringify(all('[data-blast]').map((tile) => ({ kind: tile.dataset.blast, row: tile.querySelector('[data-row]')?.dataset.row, column: tile.querySelector('[data-column]')?.dataset.column })))}`)
-  check(cell(0, 9).querySelector('.preview-badge')?.textContent.includes('ALLY −1'), 'enemy blast must label allied splash damage')
-  check(cell(1, 10).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'enemy blast must label its own friendly fire')
+  check(cell(0, 9).querySelector('.preview-badge')?.textContent.includes('ALLIÉ −1'), 'enemy blast must label allied splash damage')
+  check(cell(1, 10).querySelector('.preview-badge')?.textContent.includes('ENNEMI −1'), 'enemy blast must label its own friendly fire')
   check(cell(1, 9).querySelector('.preview-badge')?.textContent.includes('⌂ −2'), 'enemy blast must label building damage')
   const line = get('.warning-line'), group = get('.warning-connection')
   await paint()
@@ -96,10 +96,10 @@ try {
   check(cell(4, 4).querySelector('.preview-badge').textContent.includes('⌂'), 'stacked building damage must be readable')
   const sharedBadge = cell(4, 4).querySelector('.preview-badge')
   check(cell(4, 4).querySelectorAll('.preview-badge').length === 1 && sharedBadge.textContent.includes('#') && sharedBadge.textContent.includes('VOUS'), 'overlapping enemy and player forecasts must share one badge with distinct sources')
-  check(cell(5, 4).querySelector('.preview-badge')?.textContent.includes('ENEMY −2') && cell(5, 3).querySelector('.preview-badge')?.textContent.includes('ALLY −1') && cell(5, 5).querySelector('.preview-badge')?.textContent.includes('ENEMY −1'), 'player blast must label every affected allied and enemy unit')
+  check(cell(5, 4).querySelector('.preview-badge')?.textContent.includes('ENNEMI −2') && cell(5, 3).querySelector('.preview-badge')?.textContent.includes('ALLIÉ −1') && cell(5, 5).querySelector('.preview-badge')?.textContent.includes('ENNEMI −1'), 'player blast must label every affected allied and enemy unit')
   const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
   const labelBounds = [3, 4, 5].map((column) => cell(5, column).querySelector('.preview-badge').getBoundingClientRect())
-  check(labelBounds.every((box, index) => labelBounds.slice(index + 1).every((other) => apart(box, other))), `adjacent damage labels must not overlap: ${labelBounds.map(({ left, right, width }) => [left, right, width].join(',')).join(' / ')}; tile=${cell(5, 4).getBoundingClientRect().width}`)
+  check(labelBounds.every((box, index) => labelBounds.slice(index + 1).every((other) => apart(box, other))), `dégât adjacent labels must not overlap: ${labelBounds.map(({ left, right, width }) => [left, right, width].join(',')).join(' / ')}; tile=${cell(5, 4).getBoundingClientRect().width}`)
   const victim = win.fixtureGame.map[5][4].unit, health = victim.health
   victim.health = 1
   hover(5, 4)
@@ -137,7 +137,7 @@ try {
   win.fixtureGame.map[2][2].unit = null
   hover(2, 3)
   check(!get('[data-interception]') && win.getComputedStyle(get('.player-line')).stroke === 'rgb(102, 186, 255)', 'clear direct shot must retain a blue path without a friendly-fire warning')
-  check(cell(2, 3).querySelector('.preview-badge')?.textContent.includes('−3 HP'), 'clear direct shot must label its actual enemy target')
+  check(cell(2, 3).querySelector('.preview-badge')?.textContent.includes('−3 PV'), 'clear direct shot must label its actual enemy target')
   win.fixtureGame.map[2][2].unit = ally
   hover(2, 4)
   cell(2, 4).click()

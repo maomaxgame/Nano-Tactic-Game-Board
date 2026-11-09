@@ -224,7 +224,10 @@ test('blocking cancels only occupied spawn, applies damage once, and departure a
     assert(game.winner === null && game.mission.spawns.length === 0, 'wave resolved and markers removed')
     for (const { position } of rest) assert(game.map[position.row][position.column].unit?.teamID === 1, 'other members must still arrive')
     assert(scenario === 'depart' ? target.unit?.teamID === 1 : scenario === 'lethal' || scenario === 'terrain' ? target.unit === null : target.unit?.teamID === (scenario === 'enemy' ? 1 : 0), 'blocked enemy must never move, postpone or replace occupant')
-    if (scenario === 'block') assert(blocker.health === 10, 'blocking costs exactly 2 HP')
+    if (scenario === 'block') {
+      assert(blocker.health === 10, 'blocking costs exactly 2 HP')
+      assert(game.waveReport.some(message => message.includes('10 PV restants')), 'reinforcement history must preserve remaining health in French PV')
+    }
     if (scenario === 'depart') assert(blocker.health === 12, 'departed blocker must take no damage')
     if (scenario === 'enemy') assert(target.unit?.health === 12, 'enemy obstruction takes no blocking damage')
     assert(game.secondaryObjective.failed === (scenario === 'block' || scenario === 'lethal'), 'blocking injury must fail Perfect units, lethal blocking must fail no-unit-loss')

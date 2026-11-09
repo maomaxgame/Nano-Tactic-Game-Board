@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUD clarity checks</title>
+<style>body{margin:8px;font:14px system-ui;background:#10171c;color:#ecf2ef}iframe{width:1260px;height:820px;border:0;max-width:none}li{margin:5px 0}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Running HUD clarity checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html?fixture=readability" title="HUD clarity fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+function check(condition, message) { if (!condition) throw new Error(message) }
+function report(message) { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady, 'fixture ready')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const get = selector => doc.querySelector(selector)
+  const all = selector => [...doc.querySelectorAll(selector)]
+  const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const roster = id => get(`#unit-roster [data-unit-id="${id}"]`)
+  const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  await until(ready, 'planning')
+
+  check(!get('#aim-toggle'), 'obsolete aim toggle must be removed')
+  roster(2).click()
+  check(!get('#selected-unit .unit-hp') && !get('#selected-unit .unit-actions'), 'cartouche must not repeat health or readiness')
+  check(get('#selected-unit-detail').textContent.includes('2 cases'), 'cartouche must retain movement distance')
+  for (const indicator of all('#unit-roster [data-movement], #unit-roster [data-action]')) {
+    check(indicator.getAttribute('aria-label')?.includes('disponible'), 'compact readiness needs its full accessible meaning')
+  }
+  check(all('#unit-roster [role="meter"]').length === all('#unit-roster button').length, 'every roster entry must retain exact accessible health')
+  check(roster(2).getBoundingClientRect().height < 66, 'roster cards must be more compact than the original 66px minimum')
+  check(get('.mission-goal--primary .objective-label')?.textContent === 'Principal', 'primary objective needs a distinct visual heading')
+  check(get('.mission-goal--secondary .objective-label')?.textContent === 'Secondaire', 'secondary objective needs a distinct visual heading')
+  check(get('#mission-objective').textContent.includes('Survivre') && get('#secondary-objective').textContent.length > 0, 'both objective conditions must remain readable')
+  check(get('.settings-menu #wave-report') && !get('.context-feedback #wave-report'), 'unique reinforcement history must move into settings')
+  game.waveReport.push('Renfort annulé en 4,9 : blocage, 2 dégâts, 3 PV restants.')
+  roster(2).click(); roster(2).click()
+  get('.settings').open = true
+  get('#wave-report').open = true
+  check(!get('#wave-report').hidden && get('#wave-report-detail').textContent.includes('3 PV restants'), 'reinforcement history must remain available inside settings')
+  cell(9, 0).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(win.getComputedStyle(get('#wave-report')).display !== 'none', 'building hover must not hide reinforcement history inside settings')
+  check(get('#wave-report > summary').getBoundingClientRect().width > 100, 'reinforcement history label needs full menu width rather than the gear button dimensions')
+  get('.settings').open = false
+  check(doc.documentElement.lang === 'fr' && /<html lang="fr">/.test(await (await fetch('/')).text()), 'French interface must inherit French document language in fixture and production')
+  check(get('#map-table caption').textContent.startsWith('Carte tactique'), 'accessible map caption must be French')
+  const labels = all('[aria-label], [title]').map(node => `${node.getAttribute('aria-label') ?? ''} ${node.getAttribute('title') ?? ''}`).join(' ')
+  check(!/\bHP\b/.test(doc.body.textContent + labels), 'visible and accessible health references must use PV')
+  report('French compact roster, concise cartouche, objective hierarchy and retained reinforcement history')
+
+  const panel = get('#selected-unit')
+  for (const [width, height] of [[1260, 820], [390, 844], [960, 480], [320, 640]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    await until(() => win.innerWidth === width && win.innerHeight === height, 'responsive viewport')
+    await new Promise(requestAnimationFrame)
+    const bounds = panel.getBoundingClientRect()
+    check(win.getComputedStyle(panel).transform === 'none', 'accepted cartouche position must not receive an additional offset')
+    check(bounds.left >= 0 && bounds.right <= width && bounds.top >= 0 && bounds.bottom <= height, `cartouche must stay on screen at ${width}×${height}`)
+    check(width > 620 ? bounds.width >= 260 : bounds.width > 154, 'cartouche must be wider than its previous layout')
+    const rosterBounds = get('.unit-roster').getBoundingClientRect()
+    check(rosterBounds.right <= bounds.left || bounds.right <= rosterBounds.left || rosterBounds.bottom <= bounds.top, 'roster and cartouche must not overlap')
+    const controls = get('.game-controls').getBoundingClientRect()
+    check(controls.right <= bounds.left || bounds.right <= controls.left || bounds.bottom <= controls.top, 'cartouche must not cover bottom controls')
+    if (width === 390) {
+      cell(9, 0).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+      const information = get('#hover-preview').getBoundingClientRect()
+      check(!get('#hover-preview').hidden, 'visible mobile building must retain its health information')
+      for (const panel of [get('.mission-panel'), get('.unit-roster'), get('#selected-unit'), get('.game-controls')]) {
+        const area = panel.getBoundingClientRect()
+        check(information.right <= area.left || area.right <= information.left || information.bottom <= area.top || area.bottom <= information.top, 'mobile building information must not cover another HUD panel')
+      }
+      cell(2, 6).dispatchEvent(new win.MouseEvent('click', { bubbles: true, shiftKey: true }))
+      await until(() => !get('#action-feedback').classList.contains('sr-only'), 'visible invalid-action feedback')
+      const message = get('#action-feedback').getBoundingClientRect()
+      check(message.left >= bounds.right || message.bottom <= bounds.top || message.top >= bounds.bottom, 'mobile error feedback must not cover the selected cartouche')
+      check(get('.effect-badge--failure').textContent === 'INVALIDE', 'invalid-action badge must be French')
+      await until(ready, 'invalid-action playback complete')
+    }
+  }
+  frame.style.width = '1260px'; frame.style.height = '820px'
+  await until(() => win.innerWidth === 1260, 'desktop restored')
+  report('Accepted cartouche position and reachable panels on desktop, narrow and short screens')
+
+  const grenade = game.map[2][1].unit, ally = game.map[2][2].unit
+  cell(2, 1).click()
+  check(grenade.moved && !grenade.attacked && all('.tile--range').length > 0, 'staying must open action range without an aim button')
+  const beforeTap = JSON.stringify(game)
+  cell(2, 2).dispatchEvent(new win.PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+  check(cell(2, 2).getAttribute('aria-pressed') === 'true' && JSON.stringify(game) === beforeTap, 'ordinary allied touch must select without firing')
+  roster(2).click()
+  const pointer = (type, x = 10, y = 10) => cell(2, 2).dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 91, button: 0, clientX: x, clientY: y }))
+  const unchanged = JSON.stringify(game)
+  pointer('pointerdown'); pointer('pointerup')
+  await new Promise(resolve => win.setTimeout(resolve, 550))
+  check(JSON.stringify(game) === unchanged, 'short touch must not trigger a delayed allied attack')
+  pointer('pointerdown'); pointer('pointermove', 40, 10)
+  await new Promise(resolve => win.setTimeout(resolve, 550))
+  pointer('pointerup')
+  check(JSON.stringify(game) === unchanged, 'dragging must cancel a pending allied attack')
+  pointer('pointerdown'); pointer('pointercancel')
+  await new Promise(resolve => win.setTimeout(resolve, 550))
+  check(JSON.stringify(game) === unchanged, 'pointer cancellation must cancel a pending allied attack')
+  const health = ally.health
+  pointer('pointerdown')
+  await until(() => grenade.attacked, 'deliberate touch hold attack')
+  pointer('pointerup')
+  cell(2, 2).dispatchEvent(new win.PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+  await until(ready, 'allied attack playback')
+  check(ally.health === health - 2 && grenade.attacked, 'long press must preserve deliberate allied damage exactly once')
+  check(cell(2, 1).getAttribute('aria-pressed') === 'true', 'touch-generated click must not select the victim after a hold')
+  report('Automatic action targeting preserves allied selection and deliberate touch fire with cancellation')
+
+  check(!win.fixtureErrors.length, `fixture errors: ${win.fixtureErrors.join('; ')}`)
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} HUD clarity checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

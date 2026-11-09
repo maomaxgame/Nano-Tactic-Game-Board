@@ -3,6 +3,17 @@ import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
 
+test('French tactical feedback preserves exact health transitions and damage details', () => {
+  const game = match(6)
+  game.map[0][0].unit!.moved = true
+  const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 6 })!
+  assert(preview.text.includes('PV 12 → 9'), 'French forecast must preserve the exact target health transition')
+  assert(preview.text.includes('3 dégâts directs') && preview.text.includes('3 dégâts au total'), 'direct and total damage stay explicit in French')
+  assert(preview.marks[0].text === '−3 PV', 'board damage label must use PV')
+  const announcement = interactionExports.describeStrike(0, { row: 0, column: 0 }, { row: 0, column: 6 }, preview.outcome)
+  assert(announcement.includes('Allié') && announcement.includes('attaque') && !announcement.includes('HP'), 'accessible attack announcement must be French')
+})
+
 // These combat scenarios use authored health to isolate their original damage assertions.
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
@@ -40,7 +51,7 @@ test('fatal fire push previews show KO while water deaths still show SINK for bo
     const outcome = attackForecast(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
     const destination = interactionExports.attackPreviewMarks(outcome, { row: 0, column: 1 }).find(mark => mark.position.column === 2)!
     assert(outcome.defeated && destination.kind === 'death', 'lethal landing must remain marked as a death')
-    assert(destination.text === (cause === 'water' ? 'SINK' : 'KO'), 'death label must use the actual damage cause')
+    assert(destination.text === (cause === 'water' ? 'NOYADE' : 'KO'), 'death label must use the actual damage cause')
   }
 })
 
@@ -90,7 +101,7 @@ test('allied water push exposes SINK before a normal click commits the risk', ()
   const outcome = attackForecast(game, { row: 0, column: 0 }, { row: 0, column: 1 })
   assert(outcome !== null, 'allied target must have a readable danger forecast')
   const marks = interactionExports.attackPreviewMarks(outcome, { row: 0, column: 1 })
-  assert(marks.some(({ position, text }) => position.column === 2 && text === 'SINK'), 'water destination must visibly announce allied drowning')
+  assert(marks.some(({ position, text }) => position.column === 2 && text === 'NOYADE'), 'water destination must visibly announce allied drowning')
   assert(JSON.stringify(game) === before, 'danger preview must not commit the push')
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 1 })
   assert(result.effect?.kind === 'attack' && result.effect.defeated && game.map[0][1].unit === null && game.map[0][2].unit === null, 'normal click must apply the announced allied drowning')
@@ -171,11 +182,11 @@ test('enemy badge names building targets and a pure-push target introduced by an
 test('enemy hover shows outgoing damage, target health and push without changing game state', () => {
   const game = enemyHoverMatch(), before = JSON.stringify(game)
   const text = enemyHover(game)
-  assert(text.includes('Enemy 2,2') && text.includes('targets 2,3'), 'hover must describe enemy attacker and its planned target')
-  assert(text.includes('4 direct damage') && text.includes('HP 12 → 8') && text.includes('Push to 2,4'), 'outgoing forecast must show direct damage, target HP and displacement')
+  assert(text.includes('Ennemi 2,2') && text.includes('vise 2,3'), 'hover must describe enemy attacker and its planned target')
+  assert(text.includes('4 dégâts directs') && text.includes('PV 12 → 8') && text.includes('Poussée vers 2,4'), 'outgoing forecast must show direct damage, target HP and displacement')
   assert(JSON.stringify(game) === before, 'enemy hover must not mutate health, intentions, objectives or turn state')
   game.map[1][2].unit!.health = 5
-  assert(enemyHover(game).includes('HP 5 → 1'), 'preview must refresh from the current board')
+  assert(enemyHover(game).includes('PV 5 → 1'), 'preview must refresh from the current board')
 })
 
 test('enemy hover distinguishes collision damage, building destruction and pure push', () => {
@@ -183,28 +194,28 @@ test('enemy hover distinguishes collision damage, building destruction and pure 
   game.map[1][3].buildingID = 1
   game.map[1][3].buildingHealth = 1
   const blocked = enemyHover(game)
-  assert(blocked.includes('4 direct damage') && blocked.includes('5 damage to target') && blocked.includes('HP 12 → 7'), 'blocked melee includes direct plus collision target damage')
-  assert(blocked.includes('collision: building at 2,4') && blocked.includes('HP 1 → 0') && blocked.includes('Defeat'), 'collateral building loss must be explicit')
+  assert(blocked.includes('4 dégâts directs') && blocked.includes('5 dégâts sur la cible') && blocked.includes('PV 12 → 7'), 'blocked melee includes direct plus collision target damage')
+  assert(blocked.includes('collision : bâtiment en 2,4') && blocked.includes('PV 1 → 0') && blocked.includes('Défaite'), 'collateral building loss must be explicit')
   game.map[1][1].unit!.unitID = 3
   game.map[1][3].buildingID = 0
   game.map[1][3].buildingHealth = null
   const push = enemyHover(game)
-  assert(push.includes('0 direct damage') && push.includes('0 damage to target') && push.includes('HP 12 → 12') && push.includes('Push to 2,4'), 'pure pushes must show unchanged HP without inventing damage')
+  assert(push.includes('0 dégâts directs') && push.includes('0 dégâts sur la cible') && push.includes('PV 12 → 12') && push.includes('Poussée vers 2,4'), 'pure pushes must show unchanged HP without inventing damage')
   game.map[1][3].groundTypeID = 1
-  assert(enemyHover(game).includes('water:') && enemyHover(game).includes('HP 12 → 0'), 'water death must be forecast as indirect damage')
+  assert(enemyHover(game).includes('noyade :') && enemyHover(game).includes('PV 12 → 0'), 'water death must be forecast as indirect damage')
 })
 
 test('enemy hover explains waiting, missing intentions, misses and off-map targets', () => {
   const game = enemyHoverMatch()
   game.enemyIntents[0].offset = null
-  assert(enemyHover(game).includes('no attack this round'), 'waiting enemies need an explanation')
+  assert(enemyHover(game).includes('aucune attaque ce tour'), 'waiting enemies need an explanation')
   game.enemyIntents[0].offset = { row: 0, column: 1 }
   game.map[1][2].unit = null
-  assert(enemyHover(game).includes('Miss') && !enemyHover(game).includes('HP 0 → 0'), 'empty targets must report a miss without fabricated health')
+  assert(enemyHover(game).includes('Raté') && !enemyHover(game).includes('PV 0 → 0'), 'empty targets must report a miss without fabricated health')
   game.enemyIntents[0].offset = { row: -2, column: 0 }
-  assert(enemyHover(game).includes('outside map'), 'off-map targets must be explained')
+  assert(enemyHover(game).includes('hors carte'), 'off-map targets must be explained')
   game.enemyIntents = []
-  assert(enemyHover(game).includes('no planned attack'), 'enemies without intentions must not retain old damage')
+  assert(enemyHover(game).includes('aucune attaque prévue'), 'enemies without intentions must not retain old damage')
 })
 
 test('enemy hover preserves sequential damage and follows a later attacker moved by an earlier attack', () => {
@@ -215,7 +226,7 @@ test('enemy hover preserves sequential damage and follows a later attacker moved
   game.map[0][2].unit = second
   game.enemyIntents.push({ attacker: second, offset: { row: 1, column: 0 }, order: 2, resolved: false })
   const before = JSON.stringify(game)
-  assert(enemyHover(game, { row: 0, column: 2 }).includes('HP 10 → 7'), 'later attack must use health after the earlier 2-damage strike')
+  assert(enemyHover(game, { row: 0, column: 2 }).includes('PV 10 → 7'), 'later attack must use health after the earlier 2-damage strike')
   assert(JSON.stringify(game) === before, 'sequential hover simulations must remain read-only')
   first.unitID = 0
   game.map[0][2].unit = null
@@ -224,10 +235,10 @@ test('enemy hover preserves sequential damage and follows a later attacker moved
   game.map[1][4].buildingID = 1
   game.map[1][4].buildingHealth = 4
   const moved = enemyHover(game, { row: 1, column: 2 })
-  assert(moved.includes('#2 Enemy 2,4 targets 2,5') && moved.includes('HP 4 → 1'), 'hover must match intent identity after an earlier strike moves the attacker')
-  assert(moved.includes('Enemy 2,3 now') && moved.includes('attacks from 2,4 after earlier attacks'), 'moved forecast must identify the hovered current cell and explain the future attack origin')
+  assert(moved.includes('#2 Ennemi 2,4 vise 2,5') && moved.includes('PV 4 → 1'), 'hover must match intent identity after an earlier strike moves the attacker')
+  assert(moved.includes('Ennemi 2,3 actuellement') && moved.includes('attaque depuis 2,4 après les actions précédentes'), 'moved forecast must identify the hovered current cell and explain the future attack origin')
   second.health = 4
-  assert(enemyHover(game, { row: 1, column: 2 }).includes('no attack'), 'an enemy killed before its turn must not show a surviving attack')
+  assert(enemyHover(game, { row: 1, column: 2 }).includes('aucune attaque'), 'an enemy killed before its turn must not show a surviving attack')
 })
 
 test('enemy hover clears outside valid player-turn enemy inspection', () => {
@@ -247,7 +258,7 @@ test('battle result waits for playback and distinguishes victory and both defeat
   assert(typeof battleResult === 'function', 'battleResult must present terminal outcomes only after playback')
   const game = match(2)
   assert(battleResult(game, false) === null && battleResult(game, true) === null, 'active battles must hide the result panel')
-  for (const [winner, reason, label, detail] of [[0, 'defense', 'Victory', 'defended'], [1, 'buildings', 'Defeat', 'buildings destroyed'], [1, 'elimination', 'Defeat', 'friendly units lost']] as const) {
+  for (const [winner, reason, label, detail] of [[0, 'defense', 'Victoire', 'défendus'], [1, 'buildings', 'Défaite', 'bâtiments détruits'], [1, 'elimination', 'Défaite', 'unités alliées perdues']] as const) {
     game.winner = winner
     game.resultReason = reason
     assert(battleResult(game, true) === null, 'terminal combat must finish presentation before the result is shown')
@@ -264,12 +275,12 @@ function boardPreview(game: Game, selected: Position | null, target: Position | 
 }
 
 test('board preview distinguishes damage, damage-and-push and push-only without mutation', () => {
-  for (const [unitID, label, damage] of [[0, 'Damage + push', 4], [1, 'Damage only', 3], [2, 'Grenade blast', 2], [3, 'Push only', 0]] as const) {
+  for (const [unitID, label, damage] of [[0, 'Dégâts + poussée', 4], [1, 'Dégâts seuls', 3], [2, 'Explosion de grenade', 2], [3, 'Poussée seule', 0]] as const) {
     const game = match(1)
     game.map[0][0].unit!.unitID = unitID
     const before = JSON.stringify(game)
     const preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
-    assert(preview.label === label && preview.text.includes(`${damage} ${unitID === 2 ? 'center' : 'direct'} damage`), 'unit capability must determine understandable outcome and damage type')
+    assert(preview.label === label && preview.text.includes(`${damage} dégâts ${unitID === 2 ? 'au centre' : 'directs'}`), 'unit capability must determine understandable outcome and damage type')
     assert(preview.marks[0].position.column === 1, 'target mark must stay on the hovered enemy')
     const destination = preview.marks.find(({ kind }) => kind === 'destination')
     assert((unitID === 0 || unitID === 3) ? destination?.position.column === 2 : !destination && !preview.outcome.push, 'only displacing actions can promise a landing cell')
@@ -285,12 +296,12 @@ test('board preview marks blocked collisions and lethal outcomes without a false
   let preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
   assert(preview.marks[0].kind === 'blocked' && preview.marks[0].position.column === 1, 'blocked enemy stays on its original cell')
   assert(!preview.marks.some(({ kind }) => kind === 'destination'), 'blocked destination must not be presented as a landing cell')
-  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('RUIN')), 'collateral building destruction must be marked')
+  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('RUINE')), 'collateral building destruction must be marked')
   game.map[0][2].buildingID = 0
   game.map[0][2].buildingHealth = null
   game.map[0][2].groundTypeID = 1
   preview = boardPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
-  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('SINK')), 'water destination must show destruction')
+  assert(preview.marks.some(({ kind, position, text }) => kind === 'death' && position.column === 2 && text.includes('NOYADE')), 'water destination must show destruction')
   assert(!preview.marks.some(({ kind }) => kind === 'destination'), 'water death must never promise a surviving unit')
   game.map[0][0].unit!.unitID = 0
   game.map[0][1].unit!.health = 1
@@ -317,7 +328,7 @@ test('Pusher feedback names the push without a fake hit or miss', () => {
   game.map[0][0].unit!.moved = true // Exercise this combat check in phase 2.
   game.map[0][0].unit!.unitID = 3
   const result = choose!(game, { row: 0, column: 0 }, { row: 0, column: 1 })
-  assert(result.message.includes('pushes') && !result.message.includes('Miss') && !result.message.includes('hit:'), 'zero-damage push must be described as an effective push')
+  assert(result.message.includes('pousse') && !result.message.includes('Raté') && !result.message.includes('impact :'), 'zero-damage push must be described as an effective push')
 })
 
 test('forecast text explains damage, remaining HP and defeat without changing selection or actions', () => {
@@ -329,11 +340,11 @@ test('forecast text explains damage, remaining HP and defeat without changing se
   const target = { row: 0, column: 3 }
   const before = JSON.stringify(game)
   const text = preview(game, selected, target)
-  assert(text.includes('3 damage') && text.includes('12 → 9'), 'forecast must report damage and current/resulting health')
+  assert(text.includes('3 dégâts') && text.includes('12 → 9'), 'forecast must report damage and current/resulting health')
   assert(JSON.stringify(game) === before && selected.column === 0, 'preview must not spend actions or alter selection')
   game.map[0][3].unit!.health = 2
   const lethal = preview(game, selected, target)
-  assert(lethal.includes('2 damage') && lethal.includes('2 → 0') && lethal.includes('Defeat'), 'lethal preview must clamp health and identify defeat')
+  assert(lethal.includes('2 dégâts') && lethal.includes('2 → 0') && lethal.includes('Défaite'), 'lethal preview must clamp health and identify defeat')
   assert(typeof choose === 'function', 'chooseCell must handle the forecasted attack')
   const hit = choose(game, selected, target)
   assert(hit.effect?.kind === 'attack' && hit.effect.damage === 2 && hit.effect.defeated, 'committed feedback must match forecasted damage and defeat')
@@ -358,12 +369,12 @@ test('forecast text clears for invalid targets, deselection, used attacks and tu
 })
 
 test('mission feedback identifies defense victory, building loss and squad loss', () => {
-  for (const [winner, reason, text] of [[0, 'defense', 'buildings defended'], [1, 'buildings', 'buildings destroyed'], [1, 'elimination', 'friendly units lost']] as const) {
+  for (const [winner, reason, text] of [[0, 'defense', 'bâtiments défendus'], [1, 'buildings', 'bâtiments détruits'], [1, 'elimination', 'unités alliées perdues']] as const) {
     const game = match(3)
     game.winner = winner
     game.resultReason = reason
     const feedback = interactionExports.liveFeedback(game, '')
-    assert(feedback.includes(text) && feedback.includes('new match'), 'result must explain defense outcome and restart')
+    assert(feedback.includes(text) && feedback.includes('nouvelle partie'), 'result must explain defense outcome and restart')
   }
 })
 
@@ -506,10 +517,10 @@ test('live feedback includes match results and a way to restart', () => {
   assert(typeof liveFeedback === 'function', 'liveFeedback must announce match results')
   const game = match(3)
   assert(liveFeedback(game, 'Action complete.') === 'Action complete.', 'ongoing turns should retain the action message')
-  for (const [winner, result] of [[0, 'Victory'], [1, 'Defeat']] as const) {
+  for (const [winner, result] of [[0, 'Victoire'], [1, 'Défaite']] as const) {
     game.winner = winner
     const message = liveFeedback(game, 'Action complete.')
-    assert(message.includes(result) && message.includes('new match'), `${winner} result and restart must be announced`)
+    assert(message.includes(result) && message.includes('nouvelle partie'), `${winner} result and restart must be announced`)
   }
 })
 
@@ -519,10 +530,10 @@ test('attack preview and committed feedback explain a water push', () => {
   game.map[0][0].unit!.unitID = 0
   game.map[0][2].groundTypeID = 1
   const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
-  assert(text.includes('water') && text.includes('1,3') && text.includes('12 → 0'), 'preview must explain destination, drowning and resulting HP')
+  assert(text.includes('noyade') && text.includes('1,3') && text.includes('12 → 0'), 'preview must explain destination, drowning and resulting HP')
   assert(typeof choose === 'function', 'chooseCell must handle attack')
   const result = choose(game, { row: 0, column: 0 }, { row: 0, column: 1 })
-  assert(result.message.includes('water') && result.message.includes('1,3') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
+  assert(result.message.includes('noyade') && result.message.includes('1,3') && result.effect?.kind === 'attack' && result.effect.defeated, 'committed feedback must include water consequence')
   const effect = result.effect as unknown as { from?: Position, outcome?: import('./game.js').AttackForecast }
   assert(effect.from?.column === 0 && effect.outcome?.effects.map(({ cause }) => cause).join(',') === 'hit,water', 'view must receive the attack origin and committed causal events')
   assert(effect.outcome?.push?.to.column === 2 && game.map[0][2].unit === null, 'visual destination must match actual resolved water push')
@@ -537,7 +548,7 @@ test('collateral previews identify building or same-camp enemy collision damage'
       game.map[0][2].buildingHealth = 2
     } else game.map[0][2].unit = { unitID: 0, teamID: 1, health: 12, moved: false, attacked: false }
     const text = interactionExports.attackPreviewText(game, { row: 0, column: 0 }, { row: 0, column: 1 })
-    assert(text.includes('collision') && text.includes(building ? 'building' : 'Enemy unit') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
+    assert(text.includes('collision') && text.includes(building ? 'bâtiment' : 'unité ennemie') && text.includes(building ? '2 → 1' : '12 → 11'), 'preview must disclose collateral damage and identity')
   }
 })
 
@@ -549,7 +560,7 @@ test('enemy intent and mission text explain exact targets, order and survival ob
     damage: 4, remainingHealth: 2, defeated: false, push: null,
     effects: [{ position: { row: 0, column: 4 }, unit: null, target: 'building', team: null, cause: 'hit', damage: 4, remainingHealth: 2, defeated: false }],
   } })
-  assert(text.includes('#2') && text.includes('1,4') && text.includes('1,5') && text.includes('building') && text.includes('4 damage'), 'intent must identify order, origin, destination and building damage')
+  assert(text.includes('#2') && text.includes('1,4') && text.includes('1,5') && text.includes('bâtiment') && text.includes('4 dégâts'), 'intent must identify order, origin, destination and building damage')
   const mission = helpers.missionText(game)
   assert(mission.includes('Survie — Tour 1 / 10') && interactionExports.missionObjective(game).includes('1 bâtiment'), 'mission must show type, current turn, duration and objective')
 })
@@ -568,7 +579,7 @@ test('survival countdown includes current turn, warns a full turn ahead and ends
   game.playerTurn = 6
   game.mission.spawns = [{ position: { row: 1, column: 2 }, unitID: 0 }, { position: { row: 1, column: 3 }, unitID: 1 }]
   countdown = helpers.missionCountdowns(game)!
-  assert(countdown.imminent && countdown.wave === 'Prochaine vague : au prochain tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 HP'), 'imminent wave must show count and blocking cost')
+  assert(countdown.imminent && countdown.wave === 'Prochaine vague : au prochain tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 PV'), 'imminent wave must show count and blocking cost')
   game.playerTurn = 10
   game.completedRounds = 9
   game.mission.nextWaveTurn = null
@@ -589,7 +600,7 @@ test('elimination HUD shows unlimited objective/current turn with no survival co
   assert(helpers.missionCountdowns?.(game) === null, 'elimination must have no survival counters')
   game.winner = 0
   game.resultReason = 'elimination'
-  assert(interactionExports.matchStatus(game).includes('all enemies eliminated'), 'elimination victory must describe its own objective')
+  assert(interactionExports.matchStatus(game).includes('tous les ennemis éliminés'), 'elimination victory must describe its own objective')
 })
 
 test('keyboard preview reading retains its target until focus leaves the preview', () => {
@@ -608,7 +619,7 @@ test('direct-fire preview and committed presentation identify the real allied bl
   game.map[0][1].unit = { unitID: 0, teamID: 0, health: 5, moved: false, attacked: false }
   const selected = { row: 0, column: 0 }, target = { row: 0, column: 3 }
   const preview = interactionExports.attackPreview(game, selected, target)!
-  assert(preview.marks[0].position.column === 1 && preview.text.includes('HP 5 → 2'), 'preview must mark blocker and its actual health, not the unharmed target')
+  assert(preview.marks[0].position.column === 1 && preview.text.includes('PV 5 → 2'), 'preview must mark blocker and its actual health, not the unharmed target')
   const result = interactionExports.chooseCell(game, selected, target)
   assert(result.effect?.kind === 'attack' && result.effect.position.column === 1, 'presentation must stop at the real impact')
 })
@@ -623,8 +634,8 @@ test('grenade player preview exposes the cross and all allied and building damag
   const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 3 })!
   assert(preview.outcome.blast?.length === 4, 'board edge must clip actual preview area')
   const collateral = preview.marks.find(({ position }) => position.column === 2)
-  assert(collateral !== undefined && collateral.text.includes('ALLY') && collateral.text.includes('⌂'), 'preview must reveal both allied and building damage on a stacked cell')
-  assert(preview.text.includes('4 damage total') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'grenade text must sum center and weaker adjacent hits without a separate direct hit')
+  assert(collateral !== undefined && collateral.text.includes('ALLIÉ') && collateral.text.includes('⌂'), 'preview must reveal both allied and building damage on a stacked cell')
+  assert(preview.text.includes('4 dégâts au total') && preview.text.includes('1 dégât adjacent') && !preview.text.includes('dégâts directs'), 'grenade text must sum center and weaker adjacent hits without a separate direct hit')
   assert(JSON.stringify(game) === before, 'preview must not consume actions or apply damage')
   assert(interactionExports.attackPreview(game, null, { row: 0, column: 3 }) === null, 'no selected launcher means no player blast forecast')
 })
@@ -633,7 +644,7 @@ test('enemy grenade text sums all blast victims without inventing direct damage'
   const game = enemyHoverMatch()
   game.map[1][1].unit!.unitID = 2
   const preview = interactionExports.enemyHoverPreview(game, { row: 1, column: 1 })!
-  assert(preview.text.includes('3 damage total') && preview.text.includes('2 center damage') && preview.text.includes('1 adjacent damage') && !preview.text.includes('direct damage'), 'enemy forecast must count full target damage and weaker nearby launcher damage')
+  assert(preview.text.includes('3 dégâts au total') && preview.text.includes('2 dégâts au centre') && preview.text.includes('1 dégât adjacent') && !preview.text.includes('dégâts directs'), 'enemy forecast must count full target damage and weaker nearby launcher damage')
 })
 
 test('board damage labels include the full health loss when a hit pushes a unit into water', () => {
@@ -642,8 +653,8 @@ test('board damage labels include the full health loss when a hit pushes a unit 
   game.map[0][2].groundTypeID = 1
   const before = JSON.stringify(game)
   const preview = interactionExports.attackPreview(game, { row: 0, column: 0 }, { row: 0, column: 1 })!
-  assert(preview.marks[0].text.includes('−12 HP'), 'unit label must include the hit and remaining health lost to drowning')
-  assert(preview.marks.some(({ position, text }) => position.column === 2 && text === 'SINK'), 'water destination must retain its displacement cue')
+  assert(preview.marks[0].text.includes('−12 PV'), 'unit label must include the hit and remaining health lost to drowning')
+  assert(preview.marks.some(({ position, text }) => position.column === 2 && text === 'NOYADE'), 'water destination must retain its displacement cue')
   assert(JSON.stringify(game) === before, 'complete damage labels must not apply forecast damage')
 })
 
@@ -659,8 +670,8 @@ test('enemy attack marks show all actual blast victims including stacked units a
   const preview = plans[0]
   const labels = marks(preview.outcome!, preview.to!)
   assert(labels.length === 2, 'only occupied damaged cells need labels')
-  assert(labels.find(({ position }) => position.column === 1)?.text === 'ENEMY −1', 'grenade launcher must display its own splash damage')
-  assert(labels.find(({ position }) => position.column === 2)?.text === 'ALLY −2\n⌂ −2', 'stacked player and building must show separate exact damage values')
+  assert(labels.find(({ position }) => position.column === 1)?.text === 'ENNEMI −1', 'grenade launcher must display its own splash damage')
+  assert(labels.find(({ position }) => position.column === 2)?.text === 'ALLIÉ −2\n⌂ −2', 'stacked player and building must show separate exact damage values')
   assert(JSON.stringify(game) === before, 'enemy damage presentation must not mutate the match')
 })
 
@@ -687,7 +698,7 @@ test('later enemy damage stays anchored to the current unit after an earlier for
   const before = JSON.stringify(game)
   const later = importGamePreviews(game)[1]
   const marks = interactionExports.attackPreviewMarks(later.outcome!, later.to!, later.unitPositions)
-  assert(marks.some(({ position, text }) => position.row === 1 && position.column === 2 && text.includes('−3 HP')), 'later shot must label the ally at its current position before the predicted push')
+  assert(marks.some(({ position, text }) => position.row === 1 && position.column === 2 && text.includes('−3 PV')), 'later shot must label the ally at its current position before the predicted push')
   assert(!marks.some(({ position }) => position.row === 1 && position.column === 3), 'currently empty future impact must not receive a damage badge')
   assert(JSON.stringify(game) === before, 'tracking the current victim must not move or damage real units')
 })

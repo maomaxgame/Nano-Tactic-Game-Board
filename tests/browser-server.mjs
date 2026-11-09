@@ -49,6 +49,10 @@ const server = await createServer({
             if (mode !== 'medic-full') { game.map[4][1].unit.health = 2; game.map[4][2].unit.health = 3; game.map[4][4].unit.health = 4 }
             if (mode === 'medic-empty') game.map[4][1].unit.darts = 0
             if (mode === 'medic-enemy') { game.map[3][7].unit.health = 2; game.map[3][8].unit.health = 3 }
+            if (mode === 'medic-showcase') {
+              Object.assign(game.map[4][5].unit, { poisonDamage: 1, poisonTurns: 2 })
+              Object.assign(game.map[4][2].unit, { poisonDamage: 2, poisonTurns: 3 })
+            }
           }
           if (mode === 'elimination') game.map[2][2].unit.health = 7
           if (mode === 'pusher-building') game.enemyIntents[0].offset = { row: 0, column: -1 }
@@ -90,7 +94,7 @@ const server = await createServer({
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
           if (mode.startsWith('medic')) {
             unit(4, 1, 4, 0); unit(4, 2, 0, 0); unit(4, 4, 1, 0)
-            unit(4, 5, 3, 1); unit(9, 11, 4, 1)
+            unit(4, 5, mode === 'medic-showcase' ? 1 : 3, 1); unit(9, 11, 4, 1)
             if (mode === 'medic-empty') unit(3, 1, 3, 1)
             if (mode === 'medic-enemy') { unit(3, 7, 4, 1); unit(3, 8, 0, 1) }
             for (const column of [1, 4, 5]) map[4][column].buildingID = 1

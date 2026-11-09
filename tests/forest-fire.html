@@ -119,7 +119,7 @@ try {
   cell(4, 2).click()
   await until(ready, 'rifle left forest again')
   cell(4, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  check(get('#aim-toggle').getAttribute('aria-pressed') === 'false', 'first Escape cancels the automatic aiming phase')
+  check(get('#attack-preview').hidden && cell(4, 2).getAttribute('aria-pressed') === 'true', 'first Escape cancels the automatic aiming phase')
   cell(4, 2).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   check(!get('.tile--selected') && cell(4, 2).querySelector('.unit-burn'), 'Escape must clear selection while preserving attached burn status')
   report('Keyboard exit, persistent attached unit effect, undo without healing and Escape keep working')
@@ -156,7 +156,7 @@ try {
     check(tick?.badge.includes('−1') && tick.attached, 'final tick must visibly accent its real 1 HP damage before cleaning up attached flames')
   }
   check(all('.cell-fire').length === 5 && game().map[4][5].buildingHealth === 3, 'fire must remain visible without dealing new damage to the house')
-  report('N+1 preserves burning forest; exactly one second HP tick is displayed for both teams before unit-effect cleanup')
+  report('N+1 preserves burning forest; exactly one second PV tick is displayed for both teams before unit-effect cleanup')
 
   get('#unit-roster [data-unit-id="0"]').click()
   cell(3, 3).click()

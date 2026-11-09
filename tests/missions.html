@@ -73,7 +73,7 @@ try {
   check(c.get('#mission-end').textContent.includes('9 tours restants') && c.get('#mission-wave').textContent.includes('dans 2 tours'), 'countdowns advance once per complete turn')
   await end(c)
   const markers = [...c.doc.querySelectorAll('.spawn-marker')]
-  check(markers.length === 3 && c.get('#wave-announcement').textContent.includes('3 ennemis') && c.get('#wave-announcement').textContent.includes('2 HP'), 'warning count, cells and cost agree')
+  check(markers.length === 3 && c.get('#wave-announcement').textContent.includes('3 ennemis') && c.get('#wave-announcement').textContent.includes('2 PV'), 'warning count, cells and cost agree')
   check(c.get('#mission-wave').textContent.includes('au prochain tour') && c.get('#mission-wave').textContent.includes('⚠'), 'imminent state includes text and icon')
   const cells = markers.map((marker) => marker.closest('button'))
   check(cells.every((cell) => cell.getAttribute('aria-label').includes('2 dégâts') && !cell.querySelector('.tile-unit')), 'marked cells must be empty with accessible blocking cost')
@@ -99,18 +99,18 @@ try {
   }
   report('Minimal edge HUD remains readable over fullscreen board, desktop and 360px')
   c.get('#end-turn').click()
-  check(c.cell(0, 0).getAttribute('aria-label').includes('5 of 5 health'), 'blocking cannot show damage before its impact')
+  check(c.cell(0, 0).getAttribute('aria-label').includes('5/5 PV'), 'blocking cannot show damage before its impact')
   await until(() => c.cell(0, 0).querySelector('.effect-badge')?.textContent.includes('BLOCAGE'), 'spawn-block hit animation')
   check(c.cell(0, 0).parentElement.classList.contains('tile--impact') && c.get('#end-turn').disabled, 'blocking damage needs visible impact while input stays locked')
   await until(c.ready, 'blocking damage playback complete')
-  check(c.cell(0, 0).getAttribute('aria-label').includes('3 of 5 health'), 'blocking must cost exactly 2 HP')
+  check(c.cell(0, 0).getAttribute('aria-label').includes('3/5 PV'), 'blocking must cost exactly 2 HP')
   check(!c.cell(0, 0).querySelector('.piece-team-1') && c.cell(0, 1).querySelector('.piece-team-1') && c.cell(0, 2).querySelector('.piece-team-1'), 'one blocked spawn must not cancel other two')
   check(!c.get('.spawn-marker') && c.get('#wave-announcement').hidden && c.get('#mission-wave').textContent.includes('dans 3 tours'), 'arrival removes warning and schedules next countdown')
   check(c.get('#wave-report').textContent.includes('2 dégâts') && c.get('#wave-report').textContent.includes('Renfort arrivé'), 'arrival report explains both outcomes')
   c.get('#restart-match').click()
   await until(c.ready, 'restart introduction after wave')
   check(c.ready() && c.get('#mission-status').textContent.includes('Tour 1 / 10') && !c.get('.spawn-marker') && c.get('#wave-report').hidden, 'restart clears prior mission wave state')
-  report('Partial blocking, one-time 2 HP damage, individual arrivals, next schedule and restart cleanup')
+  report('Partial blocking, one-time 2 PV damage, individual arrivals, next schedule and restart cleanup')
 
   c = await load('mission-bonus')
   Object.assign(c.win.fixtureGame.map[1][1].unit, { unitID: 2, health: 6 })
@@ -142,7 +142,7 @@ try {
       check(c.ready() && !c.outcome() && !c.get('.tile--dying') && c.get('#mission-status').textContent.includes('Tour 1 / 10'), 'restart must cancel stale blocking death/result')
     } else {
       await until(c.outcome, 'lethal blocking defeat')
-      check(c.get('#result-label').textContent === 'Defeat' && !c.cell(0, 0).querySelector('.unit-group') && !c.get('.spawn-marker'), 'lethal block cancels enemy, destroys unit and removes warnings')
+      check(c.get('#result-label').textContent === 'Défaite' && !c.cell(0, 0).querySelector('.unit-group') && !c.get('.spawn-marker'), 'lethal block cancels enemy, destroys unit and removes warnings')
       check(c.doc.querySelectorAll('#map-table .piece-team-1').length === 1, 'other members cannot appear after last friendly dies')
     }
   }
@@ -156,7 +156,7 @@ try {
   check(c.get('.spawn-marker'), 'survival must have an announced wave before final enemy kill')
   c.win.fixtureValidateMovement(1, 1); c.cell(2, 1).click()
   await until(c.outcome, 'survival elimination victory')
-  check(c.get('#result-label').textContent === 'Victory' && c.get('#result-detail').textContent.includes('all enemies eliminated'), 'survival must win immediately on last enemy death')
+  check(c.get('#result-label').textContent === 'Victoire' && c.get('#result-detail').textContent.includes('tous les ennemis éliminés'), 'survival must win immediately on last enemy death')
   check(!c.get('.spawn-marker') && c.get('#wave-announcement').hidden && c.get('.enemy-order').hidden, 'victory must cancel announced wave and clear initiative rail')
   check(c.get('#result-secondary').textContent.includes('Réussi'), 'surviving squad earns no-unit-loss secondary despite earlier damage')
   report('Survival elimination victory cancels pending wave and shows independent secondary success')
@@ -190,7 +190,7 @@ try {
       if (turn === limit) check(c.get('#mission-wave').textContent === 'Aucune autre vague prévue' && c.get('#mission-end').textContent.includes('⚑'), 'last turn must identify ending and no further wave')
       await end(c)
     }
-    check(c.outcome() && c.get('#result-label').textContent === 'Victory', 'survival victory follows final full turn')
+    check(c.outcome() && c.get('#result-label').textContent === 'Victoire', 'survival victory follows final full turn')
     check(c.get('#wave-announcement').hidden && c.get('#mission-countdowns').hidden && !c.get('.spawn-marker'), 'terminal result removes reinforcement warnings')
     check(c.win.fixtureErrors.length === 0, `fixture runtime errors: ${c.win.fixtureErrors}`)
   }
