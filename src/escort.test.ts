@@ -304,6 +304,18 @@ test('destruction objective places a building in the enemy quarter', () => {
   assert.ok(g.mission.targetBuilding!.column >= 9, 'enemy quarter')
 })
 
+test('destruction objective preserves bridges and creates its target on ordinary terrain', () => {
+  const map: Cell[][] = Array.from({ length: 4 }, () => Array.from({ length: 12 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[3][11].unit = { unitID: 0, teamID: 1 }
+  map[0][9] = { groundTypeID: 1, buildingID: 3, unit: null }
+  const g = createGame(map, () => 0, false, 'destroy-building')
+  const target = g.mission.targetBuilding!
+  assert.equal(g.map[target.row][target.column].buildingID, 2, 'target is a fortress, not a bridge')
+  assert.equal(g.map[0][9].buildingID, 3, 'existing bridge remains intact')
+  assert.equal(g.map[0][9].buildingHealth, null, 'bridge never becomes a destructible mission target')
+})
+
 test('equally effective building defenders prefer the nearer position', () => {
   const map: Cell[][] = Array.from({ length: 12 }, () => Array.from({ length: 20 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
   map[4][11].unit = { unitID: 0, teamID: 0 }

@@ -101,8 +101,8 @@
 - [x] Run `pnpm test`, `pnpm lint`, `pnpm build` and record exit statuses plus browser results. Investigate failures from evidence; do not weaken unrelated assertions.
 - [x] Get a fresh whole-branch review against the spec. Fix important issues with focused regression proof, update this plan with material rulings and actual verification evidence.
 - [x] Merge latest local `main` into the plan branch; rerun required checks for integrated state. No merge if any required verification is missing.
-- [ ] Switch to `main`, `git merge --squash maxime_a/2026_11_09/21h59_feature_tactical_objectives`, commit `feat: improve escort and assault objectives`. Keep branch.
-- [ ] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build`, plus fresh relevant Chrome checks. Report commit, results and limitations; do not deploy.
+- [x] Switch to `main`, `git merge --squash maxime_a/2026_11_09/21h59_feature_tactical_objectives`, commit `feat: improve escort and assault objectives`. Keep branch.
+- [x] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build`, plus fresh relevant Chrome checks. Report commit, results and limitations; do not deploy.
 
 ## Execution record
 
@@ -112,3 +112,7 @@
 - Google Chrome: objectives 13/13 in normal and reduced motion; Medic 12/12 in normal and reduced motion; isometric 11/11; tactical flow 7/7; missions 10/10. Mobile HUD/route and red building inspected visually. Motion emulation reset and DevTools closed.
 - Latest local main still equals the recorded base; `git merge main` reported already up to date.
 - Execution ruling: shared engine and Medic edits are committed together to avoid staging incomplete shared-file changes; no scope expansion.
+
+- Final audit correction: when no existing enemy building is available, exclude bridge tiles from objective placement. Regression observed RED (`expected 2, got 3`), then GREEN escort/objective modules; lint/build passed. First local squash: `b3b36a2`; correction follows the same plan branch.
+
+- Final main verification on `b92cea8`: `pnpm test` passed (44 pass, 0 fail, 1 existing optional SFX signal skip); `pnpm lint` and `pnpm build` passed. Fresh Google Chrome checks on main: objectives 13/13 (normal), Medic 12/12 (normal). Reduced-motion and broader fixture results above remain valid; no game source changed afterward. Final metadata amendment records this evidence only.

@@ -219,7 +219,7 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     const buildings = protectedBuildings(game).filter(({ position }) => connected.has(`${position.row},${position.column}`))
     const enemyStart = game.map[0].length - Math.ceil(game.map[0].length / 4)
     const targetBuildings = objective === 'destroy-building' ? buildings.filter(({ position }) => position.column >= enemyStart && !game.map[position.row][position.column].unit) : buildings
-    const position = targetBuildings[0]?.position ?? take(objective === 'destroy-building' ? free().filter(position => position.column >= enemyStart) : free())
+    const position = targetBuildings[0]?.position ?? take(objective === 'destroy-building' ? free().filter(position => position.column >= enemyStart && game.map[position.row][position.column].buildingID !== 3) : free())
     game.map[position.row][position.column].buildingID ||= 2
     game.map[position.row][position.column].buildingHealth = 10
     game.mission.targetBuilding = { ...position }
