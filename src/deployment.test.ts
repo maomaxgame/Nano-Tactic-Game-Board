@@ -129,6 +129,56 @@ test('swap rejects an invalid reverse destination and confirmation rejects an ou
   assert(!engine.startBattle(game) && JSON.stringify(game) === before, 'invalid swap and confirmation are atomic')
 })
 
+test('terrain islands reject placement until a bridge reconnects them', () => {
+  for (const terrain of [1, 4] as const) {
+    const map = field()
+    map[0][1].groundTypeID = terrain
+    map[1][0].groundTypeID = terrain
+    const game = setup(map), before = JSON.stringify(game)
+    assert(!engine.deploymentCells(game).some(({ row, column }) => row === 0 && column === 0), 'isolated ground must not be offered')
+    assert(!deployment.deployUnit(game, null, p(0, 0)) && JSON.stringify(game) === before, 'isolated placement is rejected atomically')
+    game.map[0][1].groundTypeID = 1
+    game.map[0][1].buildingID = 3
+    assert(deployment.deployUnit(game, null, p(0, 0)), 'a real bridge reconnects the island')
+  }
+})
+
+test('a pocket extending beyond deployment is still isolated from the main combat area', () => {
+  const map = field()
+  map[0][1].groundTypeID = 1
+  for (const [row, column] of [[1, 2], [1, 3], [0, 4]]) map[row][column].groundTypeID = 4
+  const game = setup(map)
+  assert(!engine.deploymentCells(game).some(({ row, column }) => row === 0 && column === 2), 'crossing the deployment boundary is not enough to make a pocket valid')
+  assert(deployment.deployUnit(game, null, p(1, 1)), 'connected ground remains available')
+  const before = JSON.stringify(game)
+  assert(!deployment.deployUnit(game, p(1, 1), p(0, 2)) && JSON.stringify(game) === before, 'repositioning cannot enter an isolated pocket')
+})
+
+test('forest and bridge deployment ignores temporary occupation along the terrain route', () => {
+  const map = field()
+  for (const cells of map) cells[2].groundTypeID = 4
+  map[3][2].groundTypeID = 1
+  map[3][2].buildingID = 3
+  map[1][1].groundTypeID = 3
+  map[3][3].unit = { unitID: 0, teamID: 1 }
+  map[4][1].unit = { unitID: 0, teamID: 1 }
+  const game = setup(map)
+  assert(deployment.deployUnit(game, null, p(1, 1)), 'forest remains valid even when an enemy temporarily occupies the sole bridge exit')
+  assert(deployment.deployUnit(game, p(1, 1), p(3, 2)), 'connected bridge supports free repositioning')
+  assert(!deployment.deployUnit(game, null, p(4, 1)), 'enemy-occupied destinations remain forbidden')
+  assert(!deployment.deployUnit(game, null, p(0, 2)), 'mountains remain forbidden')
+})
+
+test('confirmation rejects an isolated deployed ally without changing state', () => {
+  const game = setup()
+  for (const row of [0, 2, 3, 4]) assert(deployment.deployUnit(game, null, p(row, 0)), 'complete army')
+  game.map[0][1].groundTypeID = 1
+  game.map[1][0].groundTypeID = 4
+  const before = JSON.stringify(game)
+  assert(!engine.canStartBattle(game) && !engine.startBattle(game), 'all deployed allies need terrain routes to combat')
+  assert(JSON.stringify(game) === before, 'invalid confirmation must be read-only')
+})
+
 test('new games reset the reserve and do not share unit objects or placement state', () => {
   const map = field(), first = setup(map), original = first.pendingDeployment[0]
   deployment.deployUnit(first, null, p(0, 0))

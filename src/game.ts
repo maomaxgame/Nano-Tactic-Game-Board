@@ -148,8 +148,26 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
 
 export function deploymentCells(game: Game): Position[] {
   if (game.phase !== 'deployment' || game.winner !== null) return []
-  return game.map.flatMap((cells, row) => cells.flatMap((_, column) =>
-    column < Math.ceil(cells.length / 4) && canTraverse(game, { row, column }, 0) ? [{ row, column }] : []))
+  const key = ({ row, column }: Position) => `${row},${column}`
+  // Occupation is temporary; only terrain determines whether a deployment pocket is isolated.
+  const terrain = game.map.flatMap((cells, row) => cells.flatMap((cell, column) =>
+    cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3) ? [{ row, column }] : []))
+  const remaining = new Map(terrain.map(position => [key(position), position]))
+  let connected: Position[] = []
+  for (const start of terrain) {
+    if (!remaining.delete(key(start))) continue
+    const component = [start]
+    for (let index = 0; index < component.length; index++) for (const neighbor of neighbors(component[index])) {
+      const next = remaining.get(key(neighbor))
+      if (!next) continue
+      remaining.delete(key(next))
+      component.push(next)
+    }
+    if (component.length > connected.length && component.some(({ row, column }) => column >= Math.ceil(game.map[row].length / 4))) connected = component
+  }
+  const accessible = new Set(connected.map(key))
+  return terrain.filter(position => position.column < Math.ceil(game.map[position.row].length / 4)
+    && accessible.has(key(position)) && canTraverse(game, position, 0))
 }
 
 export function deployUnit(game: Game, from: Position | null, to: Position): boolean {
@@ -171,7 +189,8 @@ export function deployUnit(game: Game, from: Position | null, to: Position): boo
 export function canStartBattle(game: Game): boolean {
   if (game.phase !== 'deployment' || game.winner !== null || game.pendingDeployment.length) return false
   const players = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ row, column }] : []))
-  return players.length > 0 && players.every(position => position.column < Math.ceil(game.map[position.row].length / 4) && canTraverse(game, position, 0))
+  const cells = deploymentCells(game)
+  return players.length > 0 && players.every(position => cells.some(cell => cell.row === position.row && cell.column === position.column))
 }
 
 export function startBattle(game: Game): boolean {

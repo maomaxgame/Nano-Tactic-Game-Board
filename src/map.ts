@@ -89,7 +89,7 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   ].filter((position) => position.row >= 0 && position.row < rows && position.column >= 0 && position.column < columns)
 
   const riverWidth = 1 + Math.floor(random() * 2)
-  const riverMin = deploymentWidth + 1
+  const riverMin = 2
   const riverMax = columns - riverWidth - 2
   let riverColumn = riverMin + Math.floor(random() * (riverMax - riverMin + 1))
   for (let row = 0; row < rows; row++) {
@@ -103,9 +103,9 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
   for (const row of bridgeRows) for (const cell of map[row]) if (cell.groundTypeID === 1) cell.buildingID = 3
 
   function growPatch(terrain: 3 | 4, size: number) {
-    // Reserve grass in the deployment area for three nearby defense objectives.
-    const eligible = ({ row, column }: typeof positions[number]) => map[row][column].groundTypeID === 2
-      && (terrain === 3 ? column >= deploymentWidth : column > deploymentWidth && column < columns - 1 && !bridgeRows.has(row))
+    // Keep two grass columns so nearby objectives do not cut off a narrow riverbank.
+    const eligible = ({ row, column }: typeof positions[number]) => map[row][column].groundTypeID === 2 && column > 1
+      && (terrain === 3 || column < columns - 1 && !bridgeRows.has(row))
     const seeds = positions.filter((position) => eligible(position) && (terrain === 3 || position.row === 0 || position.row === rows - 1 || position.column === columns - 2))
     while (seeds.length) {
       const frontier = [take(seeds)]

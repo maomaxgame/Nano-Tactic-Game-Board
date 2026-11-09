@@ -1,5 +1,5 @@
 import * as maps from './map.js'
-import { createGame, reachableCells } from './game.js'
+import { createGame, reachableCells, deploymentCells, deployUnit, canStartBattle } from './game.js'
 import type { Cell } from './map.js'
 
 function assert(condition: boolean, message: string): asserts condition {
@@ -86,6 +86,12 @@ function checkScenario(map: Cell[][], rows: number, columns: number) {
   assert(buildings.every(({ row, column }) => [[row - 1, column], [row + 1, column], [row, column - 1], [row, column + 1]].some(([r, c]) => seen.has(key(r, c)))), 'protected objectives need accessible approaches')
   const game = createGame(map)
   assert(game.winner === null && friendly.some((position) => reachableCells(game, position).length > 0), 'every scenario needs a legal opening move')
+  const deployment = createGame(map, () => 0, true)
+  const choices = deploymentCells(deployment)
+  assert(choices.length >= friendly.length, 'varied terrain must leave room for the complete army')
+  assert(choices.every(({ row, column }) => seen.has(key(row, column)) || map[row][column].buildingID === 1 || map[row][column].buildingID === 2), 'every offered deployment cell must connect to the same combat area or its accessible objective')
+  for (const position of choices.slice(0, friendly.length)) assert(deployUnit(deployment, null, position), 'the complete army must fit on distinct valid cells')
+  assert(canStartBattle(deployment), 'generated deployment must be confirmable')
 }
 
 const fixed = JSON.stringify(maps.createExampleMap())
@@ -101,8 +107,10 @@ const pushers = createScenario(10, 12, null, () => .7)
 assert(pushers.flat().filter((cell) => cell.unit?.teamID === 1).every((cell) => cell.unit!.unitID === 3), 'enemy selection must still include repeated Pushers')
 checkScenario(pushers, 10, 12)
 checkScenario(createScenario(10, 12, null, seeded(93729)), 10, 12)
+checkScenario(createScenario(10, 12, null, seeded(9)), 10, 12)
 
 const layouts = new Set<string>(), terrains = new Set<string>(), objectives = new Set<string>(), deployments = new Set<string>(), types = new Set<number>(), counts = new Set<number>()
+const deploymentTerrains = new Set<number>()
 for (let seed = 1; seed <= 40; seed++) {
   const map = createScenario(10, 12, null, seeded(seed))
   checkScenario(map, 10, 12)
@@ -110,11 +118,13 @@ for (let seed = 1; seed <= 40; seed++) {
   terrains.add(JSON.stringify(map.map((row) => row.map((cell) => cell.groundTypeID))))
   objectives.add(JSON.stringify(map.map((row) => row.map((cell) => cell.buildingID))))
   deployments.add(JSON.stringify(map.map((row) => row.map((cell) => cell.unit))))
+  for (const row of map) for (const cell of row.slice(0, Math.ceil(map[0].length / 4))) deploymentTerrains.add(cell.groundTypeID)
   const enemies = map.flat().filter((cell) => cell.unit?.teamID === 1)
   enemies.forEach((cell) => types.add(cell.unit!.unitID))
   counts.add(enemies.length)
 }
 assert(layouts.size === 40 && terrains.size > 1 && objectives.size > 1 && deployments.size > 1, 'randomness must vary terrain, objectives and tactical deployments')
+assert([1, 3, 4].every(terrain => deploymentTerrains.has(terrain)), 'rivers, forests and mountains must all be possible inside player deployment')
 for (const expected of [2, 3, 4, 5]) {
   let first = true
   const random = seeded(expected)

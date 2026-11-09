@@ -66,6 +66,17 @@ try {
     check(bounds.left >= 0 && bounds.right <= width && bounds.top >= 0 && bounds.bottom <= height, `cartouche must stay on screen at ${width}×${height}`)
     check(width > 620 ? bounds.width >= 260 : bounds.width > 154, 'cartouche must be wider than its previous layout')
     const rosterBounds = get('.unit-roster').getBoundingClientRect()
+    const expectedRosterWidth = width <= 620 ? (width - 36) / 2 : 184
+    check(rosterBounds.width === expectedRosterWidth, `roster must retain its original width at ${width}×${height}`)
+    for (const card of all('#unit-roster button')) {
+      const cardBounds = card.getBoundingClientRect()
+      check(cardBounds.width === expectedRosterWidth - (width <= 620 ? 14 : 20) && cardBounds.height === (width <= 620 ? 56 : 58), 'phase icons must preserve original card dimensions')
+      for (const indicator of card.querySelectorAll('[data-movement], [data-action]')) {
+        const slot = indicator.getBoundingClientRect(), icon = indicator.querySelector('svg')?.getBoundingClientRect()
+        check(slot.width === 28 && slot.height === 12 && icon && icon.width === 12 && icon.height === 12, 'responsive phase icons must retain status-slot dimensions')
+        check(icon.left >= cardBounds.left && icon.right <= cardBounds.right && icon.top >= cardBounds.top && icon.bottom <= cardBounds.bottom, 'phase icons must remain inside their cards on narrow and short screens')
+      }
+    }
     check(rosterBounds.right <= bounds.left || bounds.right <= rosterBounds.left || rosterBounds.bottom <= bounds.top, 'roster and cartouche must not overlap')
     const controls = get('.game-controls').getBoundingClientRect()
     check(controls.right <= bounds.left || bounds.right <= controls.left || bounds.bottom <= controls.top, 'cartouche must not cover bottom controls')

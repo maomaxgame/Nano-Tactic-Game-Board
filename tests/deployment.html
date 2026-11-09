@@ -27,6 +27,29 @@ try {
   check(all('#unit-roster button').length === 4 && get('#selected-unit-detail').textContent.includes('Cutter'), 'roster includes reserve and current unit card')
   report('Whole army starts pending with its active unit, count and locked confirmation')
 
+  for (const [row, column] of [[2, 2], [3, 1], [9, 2]]) {
+    const destination = cell(row, column), before = JSON.stringify(win.fixtureGame)
+    check(!destination.parentElement.classList.contains('tile--deployment') && !destination.getAttribute('aria-label').includes('placement disponible'), 'mountain, water and isolated pocket must not be offered visually or accessibly')
+    destination.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+    check(destination.parentElement.dataset.deploymentPreview === 'invalid', 'invalid terrain must reject pointer previews')
+    destination.focus()
+    check(destination.parentElement.dataset.deploymentPreview === 'invalid', 'invalid terrain must reject keyboard previews')
+    destination.click()
+    check(JSON.stringify(win.fixtureGame) === before, 'invalid terrain cannot consume a pending unit')
+  }
+  for (const [row, column] of [[5, 1], [7, 1]]) {
+    const incoming = pending()[0]
+    const destination = cell(row, column)
+    check(destination.parentElement.classList.contains('tile--deployment'), 'forest and bridge must be offered')
+    destination.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+    check(destination.parentElement.dataset.deploymentPreview === 'place', 'forest and bridge must preview valid placement')
+    destination.click()
+    check(win.fixtureGame.map[row][column].unit === incoming && !incoming.moved && !incoming.attacked, 'forest and bridge placement preserve unit identity and actions')
+  }
+  get('#restart-match').click()
+  await until(restartReady, 'reset after terrain checks')
+  report('Forest and bridges allow deployment; mountains, water and isolated pockets reject highlights, previews and placement')
+
   for (let unitID = 0; unitID < 4; unitID++) {
     for (let index = 0; index < unitID; index++) cell(0, index).click()
     const incoming = pending()[0]
@@ -82,6 +105,10 @@ try {
   check(JSON.stringify(win.fixtureGame) === beforeSelection, 'roster selection must remain read-only')
   cell(4, 0).click()
   check(win.fixtureGame.map[4][0].unit === rifle && !win.fixtureGame.map[2][0].unit, 'deployed ally can move to free cell')
+  for (const [row, column] of [[7, 1], [5, 1], [4, 0]]) {
+    cell(row, column).click()
+    check(win.fixtureGame.map[row][column].unit === rifle && !rifle.moved && !rifle.attacked, 'deployed ally can reposition through bridge and forest without combat costs')
+  }
   cell(1, 0).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(cell(1, 0).parentElement.dataset.deploymentPreview === 'swap', 'deployed swap preview is distinct')
   cell(1, 0).click()
@@ -102,6 +129,15 @@ try {
     check(!(feedback.left < bounds.right && bounds.left < feedback.right && feedback.top < bounds.bottom && bounds.top < feedback.bottom), `invalid placement feedback must not cover ${control.id} on mobile`)
   }
   frame.style.width = '100%'; frame.style.height = '800px'
+  for (const [row, column, terrain] of [[0, 0, 1], [1, 1, 4], [2, 0, 1]]) win.fixtureGame.map[row][column].groundTypeID = terrain
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(get('#start-battle').disabled, 'confirmation must reject an ally isolated after placement')
+  const isolated = JSON.stringify(win.fixtureGame)
+  get('#start-battle').click()
+  check(JSON.stringify(win.fixtureGame) === isolated && win.fixtureGame.phase === 'deployment', 'disabled invalid confirmation must not start or mutate battle')
+  for (const [row, column] of [[0, 0], [1, 1], [2, 0]]) win.fixtureGame.map[row][column].groundTypeID = 2
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#start-battle').disabled, 'reconnecting every ally restores confirmation')
   report('Complete deployment supports free moves and swaps with accessible mobile controls')
 
   get('#start-battle').click()

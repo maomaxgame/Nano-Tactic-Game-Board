@@ -115,6 +115,11 @@ const server = await createServer({
             map[9][0].buildingID = 2
             map[2][2].groundTypeID = 4
             map[3][1].groundTypeID = 1
+            map[5][1].groundTypeID = 3
+            map[7][1].groundTypeID = 1
+            map[7][1].buildingID = 3
+            map[9][1].groundTypeID = 1
+            for (const [row, column] of [[8, 2], [8, 3], [9, 4]]) map[row][column].groundTypeID = 4
             map[6][4].groundTypeID = 3
             return map
           }

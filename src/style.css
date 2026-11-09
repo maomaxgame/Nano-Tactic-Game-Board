@@ -403,7 +403,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .unit-mobility { display: block; margin-top: 3px; color: #b5c9d2; font-size: 11px; }
 .unit-description { clear: both; margin: 8px 0 0; color: #d4dfd8; font-size: 12px; line-height: 1.45; }
 .unit-actions { display: flex; gap: 6px; margin-top: 3px; font-size: 10px; line-height: 1.2; }
-.unit-actions > [role='img'] { min-width: 28px; font-weight: 600; }
+.unit-actions > [role='img'] { display: inline-flex; align-items: center; gap: 3px; min-width: 28px; font-weight: 600; }
+.unit-actions svg { flex: none; width: 12px; height: 12px; }
 .unit-actions [data-movement='ready'] { color: #92c99b; }
 .unit-actions [data-action='ready'] { color: #91c5e8; }
 .unit-actions [data-movement='used'], .unit-actions [data-action='used'] { color: #a6b0b5; }

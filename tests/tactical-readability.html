@@ -32,6 +32,21 @@ try {
   const roster = id => get(`#unit-roster [data-unit-id="${id}"]`)
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
   await until(ready, 'planning')
+  const phaseIcons = () => {
+    for (const indicator of all('#unit-roster [data-movement], #unit-roster [data-action]')) {
+      const visible = indicator.cloneNode(true)
+      visible.querySelectorAll('.sr-only').forEach(node => node.remove())
+      check(!/[12]/.test(visible.textContent), 'phase indicators must not display numbers 1 or 2')
+      const used = (indicator.dataset.movement ?? indicator.dataset.action) === 'used'
+      check(visible.textContent.includes('✓') === used, 'only used phases must show their completion check')
+      check(indicator.title === indicator.getAttribute('aria-label') && indicator.title.endsWith(used ? (indicator.hasAttribute('data-movement') ? 'utilisé' : 'utilisée') : 'disponible'), 'phase tooltips and accessible names must retain available/used meaning')
+      const icon = indicator.querySelector('svg'), bounds = icon?.getBoundingClientRect()
+      check(icon?.getAttribute('aria-hidden') === 'true' && bounds.width === 12 && bounds.height === 12, 'each phase needs a visible decorative icon fitted to its existing line')
+      const slot = indicator.getBoundingClientRect()
+      check(slot.width === 28 && slot.height === 12 && bounds.left >= slot.left && bounds.right <= slot.right, 'phase icons must preserve 28×12 status slots')
+    }
+  }
+  phaseIcons()
   const healthLayout = () => {
     const bars = all('#unit-roster [role="meter"]')
     check(bars.length === all('#unit-roster button').length, 'every roster unit needs an accessible health bar')
@@ -73,6 +88,7 @@ try {
   check(roster(2).dataset.phase === 'action' && all('.tile--range').length > 0, 'movement must automatically enable aiming')
   check(roster(2).dataset.phase === 'action' && !all('.tile--move').length && all('.tile--range').length > 0, 'action state must show only firing range')
   check(!roster(2).querySelector('.roster-complete'), 'movement alone must not show a completed check')
+  phaseIcons()
   phaseColors.push(win.getComputedStyle(roster(2)).backgroundColor)
   check(!cell(2, 2).parentElement.classList.contains('tile--target') && cell(2, 6).parentElement.classList.contains('tile--target'), 'Grenadier marks enemies, never allies')
   const beforeSelection = JSON.stringify(game)
@@ -97,6 +113,7 @@ try {
   check(roster(2).dataset.phase === 'action' && all('.tile--range').length > 0 && grenade.moved, 'reselection restores available action phase')
   get('#undo-move').click()
   check(!grenade.moved && roster(2).dataset.phase === 'movement' && !all('.tile--range').length, 'undo returns stationary unit to movement phase')
+  phaseIcons()
   cell(2, 0).click()
   await until(ready, 'normal movement')
   check(game.map[2][0].unit === grenade && roster(2).dataset.phase === 'action' && all('.tile--range').length > 0, 'ordinary movement automatically opens aiming')
@@ -111,6 +128,7 @@ try {
   check(roster(2).dataset.phase === 'done' && roster(2).textContent.includes('Action utilisée') && get('#attack-preview').hidden && !all('.tile--target').length, 'completed phases must show done state and disable aim')
   const completed = roster(2).querySelector('.roster-complete')
   check(completed?.textContent === '✓' && completed.getAttribute('aria-label') === 'Deux phases terminées', 'completed unit needs a readable and accessible validation check')
+  phaseIcons()
   const checkBounds = completed.getBoundingClientRect(), vitalsBounds = roster(2).querySelector('.roster-vitals').getBoundingClientRect()
   check(checkBounds.left >= vitalsBounds.right && checkBounds.right <= roster(2).getBoundingClientRect().right, 'completion check must sit to the right of name and health without overflowing')
   check(roster(0).querySelector('[role="meter"]').textContent === '4/5' && win.getComputedStyle(roster(0).querySelector('[role="meter"]')).backgroundImage.includes('80%'), 'damage must update centered health text and proportional bar fill')
@@ -124,6 +142,7 @@ try {
   await until(() => ready() && game.playerTurn === 2, 'next player turn')
   check(all('#unit-roster button').every(button => button.dataset.phase === 'movement'), 'new turn refreshes roster phases')
   check(!get('#unit-roster .roster-complete'), 'new turn clears completed checks')
+  phaseIcons()
   game.map[1][1].fireUntilRound = game.playerTurn + 2
   roster(2).click()
   cell(1, 1).click()
