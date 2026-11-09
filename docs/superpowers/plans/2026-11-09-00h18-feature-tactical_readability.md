@@ -84,7 +84,7 @@ Files: `src/main.ts`, `src/style.css`, `tests/tactical-readability.html`.
 - [x] Fresh reviewer checks the complete diff against the six requests and review focus. Resolve material findings with regression checks.
 - [x] Merge latest local `main` into the plan branch; rerun required checks after any integration changes.
 - [x] Local squash merge into `main`, retaining the plan branch; use `feat: improve tactical phases and readability`.
-- [ ] Verify `main` with `pnpm test`, `pnpm lint`, `pnpm build`, plus Chrome checks of the resulting sources. Record acceptance evidence and report the squash SHA.
+- [x] Verify `main` with `pnpm test`, `pnpm lint`, `pnpm build`, plus Chrome checks of the resulting sources. Record acceptance evidence and report the squash SHA.
 
 ## Exact validation commands
 
@@ -120,3 +120,15 @@ Open relevant `tests/*.html` in Google Chrome and inspect their reported results
 - Actual grenade damage updates the ally from 5/5 to 4/5 and the rendered fill to 80%. The check appears only after both phases, sits to the right of name/health, and disappears at turn reset.
 - Native Chrome accessibility inspection exposes all four meters with current/max PV values and the completed-state image label. Desktop screenshot inspection confirmed aligned bars, centered 5/5, 7/7, 6/6 and 10/10 values, and a readable gold check beside the completed unit.
 - Chrome rerun after the extension: tactical-flow 7, unit-selection 9, deployment 6 and tactical-readability 5 checks passed. `pnpm test` again passed 40 runner tests with 0 failures and the same optional signal skip; lint/build passed.
+
+## Final verification on main
+
+Implemented sources were verified on main commit `2aa325a3bf3c97e43ef3fdf20101ef91e024752c`, after local feature squash `30304a291abb61ea0bd3fff2f58c09a14cecad24` and the roster extension squash. The plan branch is retained.
+
+- `pnpm test`: exit 0; 40 passed, 0 failed, 1 existing optional decoded-audio signal check skipped.
+- `pnpm lint`: exit 0, no warnings.
+- `pnpm build`: exit 0, TypeScript and production bundle succeeded.
+- Chrome final suite: **12/12 scenarios passed** — tactical-readability 5, tactical-flow 7, movement-planning 10, unit-selection 9, deployment 6, enemy-hover 8, ranged-combat 7, combat-preview 8, forest-fire 13, isometric 11, tactical-support 8, map-combat 13.
+- Separate native trusted-click battle-feedback run: 10 checks passed, including actual bounded MP3 playback, synchronization, restart cancellation and unavailable-audio behavior.
+- Final source and test trees match the retained plan branch. Desktop/mobile visual and accessibility inspection passed. No unresolved findings or source work remain.
+- This final record changes documentation only; the verified application source is unchanged.
