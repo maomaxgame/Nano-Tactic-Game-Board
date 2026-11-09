@@ -49,3 +49,9 @@ Existing browser fixtures were adapted to the established move-before-action con
 - The authored example places Medic at `[8][1]` to keep the original Pusher route free.
 - No new runtime dependency or sound asset. Support feedback reuses the existing sound settings and clips.
 - The optional decoded-audio signal test was not enabled. Other browsers and physical touch hardware were not tested.
+
+## Local integration
+
+The plan and implementation were locally squash-merged into `main` as `653a4c6` (`feat: add medic unit`). Required checks were then rerun on main: `pnpm test` passed 42 tests with zero failures and the same one optional audio skip; `pnpm lint` and `pnpm build` exited 0. Exact summaries are in `medic-main-checks.txt`. The final validation-record commit changes documentation only; the application and test source trees remain identical to the verified implementation commit. The plan branch is retained; no push or publication occurred.
+
+The clean starting checkout allowed an in-place plan branch inside the requested workspace; no additional worktree or external repository was created.

@@ -76,7 +76,7 @@
 - [x] Review diff against every acceptance criterion, including art sources, UI/accessibility, AI and poisoned-unit defeat. Fix findings and rerun affected checks.
 - [x] Record validation in `docs/validation/medic.md` and update this checklist.
 - [x] Commit implementation on the plan branch, merge latest local `main` into it, rerun required checks when integration changes code.
-- [ ] Switch to local `main`, squash merge plan branch, commit `feat: add medic unit`, then run required checks on resulting main. Keep feature branch. Report squash SHA and any actual remaining limits.
+- [x] Switch to local `main`, squash merge plan branch, commit `feat: add medic unit`, then run required checks on resulting main. Keep feature branch. Report squash SHA and any actual remaining limits.
 
 ## Acceptance evidence
 
