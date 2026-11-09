@@ -68,7 +68,7 @@ try {
     check(game.pendingDeployment.length === 5, 'les cinq soldats restent à déployer')
     const text = get('#mission-objective').textContent
     check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
-    check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden, 'compteurs adaptés au mode choisi')
+    check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
     if (game.mission.targetBuilding) {
       const target = cell(game.mission.targetBuilding)
       check(target.closest('td').classList.contains('tile--primary-building') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné agrandi avec jauge 10 PV accessible')
@@ -105,6 +105,56 @@ try {
       target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
       check(!get('#building-preview').hidden && get('#building-preview').textContent.includes('10/10'), `survol du bâtiment cible : maximum réel de 10 PV (masqué=${get('#building-preview').hidden}, texte=${get('#building-preview').textContent})`)
       report('Bâtiment cible : survol et jauge utilisent bien 10 PV')
+      check(get('#mission-end').textContent.includes('tous les 5 tours') && !get('#mission-end').textContent.includes('Fin de partie'), 'assaut sans échéance : cadence visible')
+      check(get('#mission-wave').textContent.includes('dans 4 tours') && get('#wave-announcement').hidden, 'première vague au tour 5 sans avertissement prématuré')
+      for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+      async function advanceAssault() {
+        const turn = game.playerTurn
+        get('#end-turn').click()
+        await until(() => ready() && game.turn === 0 && game.playerTurn === turn + 1, 'tour réel de l’assaut')
+      }
+      while (game.playerTurn < 4) {
+        check(!get('.spawn-marker'), 'aucun marqueur avant le tour 4')
+        await advanceAssault()
+      }
+      check(game.winner === null && game.mission.spawns.length === 1, 'éliminer les ennemis présents ne termine pas l’assaut et ne bloque pas les renforts')
+      check(!get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes('1 ennemi') && get('#wave-announcement').textContent.includes('2 PV'), 'annonce au tour 4 avec effectif et coût du blocage')
+      const spawn = game.mission.spawns[0].position
+      check(doc.querySelectorAll('.spawn-marker').length === 1 && cell(spawn).getAttribute('aria-label').includes('Renfort au prochain tour'), 'marqueur et description accessible concordent avec l’annonce')
+      frame.style.width = '360px'
+      await new Promise(requestAnimationFrame)
+      for (const selector of ['#mission-status', '#mission-end', '#mission-wave', '#wave-announcement']) {
+        const element = get(selector), box = element.getBoundingClientRect()
+        check(!element.hidden && box.width > 0 && box.left >= 0 && box.right <= 360, `${selector} lisible en assaut sur 360 px`)
+      }
+      check(win.getComputedStyle(get('#map-table')).transform !== 'none' && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'assaut mobile : carte isométrique et HUD plat')
+      report('Assaut : annonce T4, cadence sans échéance, marqueur accessible et HUD mobile')
+      frame.style.width = '100%'
+      await new Promise(requestAnimationFrame)
+      cell(spawn).scrollIntoView({ block: 'center', inline: 'center' })
+      const heroPosition = { row: 1, column: 0 }
+      const hero = game.map[heroPosition.row][heroPosition.column].unit
+      check(hero?.unitID === 0, 'Cutter déployé près de la première apparition')
+      cell(heroPosition).click()
+      cell(spawn).click()
+      await until(() => ready() && game.map[spawn.row][spawn.column].unit === hero, 'déplacement réel sur le marqueur')
+      check(get('.spawn-marker') && get('#wave-announcement').textContent.includes('1 ennemi'), 'déplacement sans nouveau tirage de la vague')
+      await advanceAssault()
+      check(game.playerTurn === 5 && hero.health === 3 && game.map[spawn.row][spawn.column].unit === hero, 'arrivée T5 bloquée : 2 PV perdus, aucune unité de remplacement')
+      check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes('dans 5 tours'), 'annonce retirée et prochaine vague au tour 10')
+      check(!get('#wave-report').hidden && get('#wave-report').textContent.includes('annulé') && get('#wave-report').textContent.includes('3 PV restants'), 'historique du blocage et PV restants accessibles')
+      check(game.map[game.mission.targetBuilding.row][game.mission.targetBuilding.column].buildingHealth === 10 && game.winner === null, 'objectif intact, mission toujours active sans ennemis')
+      report('Assaut : blocage réel à T5, dégâts uniques, historique et prochaine vague T10')
+      while (game.playerTurn < 9) await advanceAssault()
+      check(get('.spawn-marker') && !get('#wave-announcement').hidden, 'seconde annonce au tour 9')
+      for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 0) Object.assign(tile.unit, { health: 1, poisonDamage: 1, poisonTurns: 1 })
+      get('#end-turn').click()
+      // End the mission through its existing squad-loss rule while a wave is pending.
+      await until(() => !get('#battle-result').hidden, 'résultat terminal de l’assaut')
+      check(game.winner === 1 && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'défaite avant la seconde arrivée annule la vague')
+      check(get('#mission-countdowns').hidden && get('#wave-announcement').hidden && !get('.spawn-marker'), 'résultat terminal retire compteurs, annonce et marqueurs')
+      check(!game.map.flat().some(tile => tile.unit?.teamID === 1) && !win.fixtureErrors.length, 'aucun renfort après la défaite ni erreur navigateur')
+      report('Assaut : seconde annonce T9 et nettoyage complet après défaite avant T10')
     }
   }
   frame.style.width = '360px'

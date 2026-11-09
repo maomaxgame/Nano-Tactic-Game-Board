@@ -1,5 +1,5 @@
 import { createGame, endTurn, moveUnit, runEnemyTurn, canStartBattle, deployUnit, deploymentCells, attackOutcome, attackForecast, attackRange, reachableCells, enemyAttackPreviews, enemyTurnActions, UNIT_STATS, type Game, type Position } from './game.js'
-import { chooseCell, missionObjective, missionText, matchStatus, enemyHoverPreview } from './interaction.js'
+import { chooseCell, missionObjective, missionText, missionCountdowns, matchStatus, enemyHoverPreview } from './interaction.js'
 import * as engine from './game.js'
 import type { Cell, UnitID, TeamID } from './map.js'
 import { createScenario } from './map.js'
@@ -99,6 +99,214 @@ test('timed defense announces 1–3 ordinary enemies on turn 4, spawns on 5 and 
   tick(game, () => .99999)
   assert(game.playerTurn === 5 && game.mission.nextWaveTurn === 10 && !game.mission.spawns.length, 'fixed five-turn interval')
   assert(game.map.flat().filter(cell => cell.unit?.teamID === 1).length === 4, 'three reinforcements arrive')
+})
+
+test('assault waves announce at 4/9/14/19 and arrive at 5/10/15/20 without a deadline', () => {
+  const game = mission('destroy-building')
+  assert(game.mission.turnLimit === null && game.mission.nextWaveTurn === 5, 'unlimited assault schedules its first wave at turn 5')
+  const waves = [
+    { warning: 4, arrival: 5, roll: .999999, count: 3, unitID: 4, next: 10 },
+    { warning: 9, arrival: 10, roll: 0, count: 1, unitID: 0, next: 15 },
+    { warning: 14, arrival: 15, roll: .5, count: 2, unitID: 2, next: 20 },
+    { warning: 19, arrival: 20, roll: .999999, count: 3, unitID: 4, next: 25 },
+  ]
+  for (const wave of waves) {
+    while (game.playerTurn < wave.warning) {
+      // Clearing every current enemy must not end the assault or stop its future waves.
+      for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
+      assert(!game.mission.spawns.length, 'no warning before the preceding player turn')
+      tick(game, () => wave.roll)
+      assert(game.winner === null, 'clearing enemies cannot win the assault')
+      assert(!game.map.flat().some(cell => cell.unit?.teamID === 1), 'no arrival before the scheduled date')
+    }
+    const announced = structuredClone(game.mission.spawns)
+    assert(announced.length === wave.count && announced.every(spawn => spawn.unitID === wave.unitID), 'each wave rerolls its count and ordinary types')
+    assert(new Set(announced.map(spawn => JSON.stringify(spawn.position))).size === wave.count, 'announced cells are distinct')
+    assert(endTurn(game), 'announced player turn can end')
+    assert(JSON.stringify(game.mission.spawns) === JSON.stringify(announced), 'ending the player turn preserves announced cells and types')
+    runEnemyTurn(game, () => 1 - wave.roll)
+    assert(game.playerTurn === wave.arrival && game.winner === null && game.mission.turnLimit === null, 'wave arrives at entry to the next player turn without a deadline')
+    assert(game.mission.nextWaveTurn === wave.next && !game.mission.spawns.length, 'wave clears markers and schedules the next multiple of 5')
+    for (const { position, unitID } of announced) {
+      const unit = game.map[position.row][position.column].unit
+      assert(unit?.teamID === 1 && unit.unitID === unitID && unit.health === UNIT_STATS[unitID].health, 'announced enemy arrives unchanged with full health')
+      if (unitID === 4) assert(unit.darts === 3, 'reinforced Medic starts with three darts')
+    }
+    assert(game.waveReport.length === wave.count, 'each arrival is reported')
+    const snapshot = JSON.stringify(game)
+    runEnemyTurn(game)
+    assert(JSON.stringify(game) === snapshot, 'repeated processing cannot duplicate a wave')
+  }
+})
+
+test('assault waves independently draw 1–3 enemies from all five ordinary roles with duplicates allowed', () => {
+  for (const [countRoll, count] of [[0, 1], [.5, 2], [.999999, 3]]) for (const unitID of [0, 1, 2, 3, 4] as const) {
+    const game = mission('destroy-building')
+    while (game.playerTurn < 3) tick(game)
+    const rolls = [countRoll, 0, (unitID + .1) / 5, 0, (unitID + .1) / 5, 0, (unitID + .1) / 5]
+    tick(game, () => rolls.shift() ?? 0)
+    const announced = structuredClone(game.mission.spawns)
+    assert(announced.length === count && announced.every(spawn => spawn.unitID === unitID), `count ${count}, role ${unitID}: independent draws allow repeated ordinary types`)
+    tick(game, () => .999999)
+    for (const { position } of announced) assert(game.map[position.row][position.column].unit?.unitID === unitID, 'arrival preserves each announced role')
+  }
+})
+
+test('one assault wave can announce different enemy roles independently', () => {
+  const game = mission('destroy-building')
+  while (game.playerTurn < 3) tick(game)
+  const rolls = [.999999, 0, 0, 0, .999999, 0, .3]
+  tick(game, () => rolls.shift() ?? 0)
+  assert(JSON.stringify(game.mission.spawns.map(spawn => spawn.unitID)) === '[0,4,1]', 'each enemy has its own type draw, independent of position and count')
+  const announced = structuredClone(game.mission.spawns)
+  tick(game, () => .5)
+  for (const { position, unitID } of announced) assert(game.map[position.row][position.column].unit?.unitID === unitID, 'mixed roles arrive at their own announced positions')
+})
+
+test('reduced and empty assault waves keep their cadence and recover when cells become available', () => {
+  for (const capacity of [0, 1]) {
+    const game = mission('destroy-building')
+    for (const row of game.map) for (const cell of row) if (!cell.unit && cell.buildingHealth === null) cell.groundTypeID = 4
+    if (capacity) game.map[3][5].groundTypeID = 2
+    while (game.playerTurn < 4) tick(game, () => .999999)
+    assert(game.mission.spawns.length === capacity, 'announcement is limited to actual available cells')
+    tick(game)
+    assert(game.playerTurn === 5 && !game.mission.spawns.length && game.mission.nextWaveTurn === 10, 'even an empty wave resolves and schedules turn 10')
+    assert(game.waveReport.length === capacity, 'only selected arrivals have reports')
+    for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) {
+      cell.unit = null
+      cell.groundTypeID = 4
+    }
+    game.map[3][5].groundTypeID = 2
+    while (game.playerTurn < 9) tick(game, () => .999999)
+    assert(game.winner === null && game.mission.spawns.length === 1, 'later wave retries available terrain after empty or reduced predecessor')
+    tick(game)
+    assert(game.map[3][5].unit?.teamID === 1 && Number(game.mission.nextWaveTurn) === 15, 'later enemy arrives without postponing the fixed cadence')
+  }
+})
+
+test('assault blocking preserves damage, cancellation, departure and individual wave reports', () => {
+  for (const scenario of ['block', 'lethal', 'depart', 'enemy', 'terrain']) {
+    const game = mission('destroy-building')
+    while (game.playerTurn < 4) tick(game, () => .999999)
+    const [first, ...rest] = structuredClone(game.mission.spawns)
+    assert(first && rest.length === 2, 'three assault reinforcements are announced')
+    const target = game.map[first.position.row][first.position.column]
+    const blocker = game.map[0][0].unit!
+    if (scenario === 'terrain') target.groundTypeID = 4
+    else if (scenario === 'enemy') target.unit = { ...blocker, teamID: 1 }
+    else {
+      game.map[0][0].unit = null
+      target.unit = blocker
+      if (scenario === 'lethal') blocker.health = 2
+      if (scenario === 'depart') {
+        game.map[0][0].unit = blocker
+        target.unit = null
+      }
+    }
+    const health = blocker.health
+    assert(endTurn(game), 'announced turn can end')
+    const events = Array.from(enemyTurnActions(game))
+    assert(events.filter(event => event.kind === 'spawn-block').length === (scenario === 'block' || scenario === 'lethal' ? 1 : 0), 'only a friendly blocker takes one animated hit')
+    assert(blocker.health === health - (scenario === 'block' || scenario === 'lethal' ? 2 : 0), 'blocking costs exactly 2 PV and departing costs none')
+    assert(scenario === 'depart' ? target.unit?.teamID === 1 : scenario === 'lethal' || scenario === 'terrain' ? target.unit === null : target.unit?.teamID === (scenario === 'enemy' ? 1 : 0), 'canceled spawn never replaces an occupant or moves elsewhere')
+    for (const { position } of rest) assert(game.map[position.row][position.column].unit?.teamID === 1, 'unblocked members still arrive')
+    assert(game.winner === null && !game.mission.spawns.length && game.mission.nextWaveTurn === 10, 'partial cancellation preserves the next wave')
+    assert(game.waveReport.length === 3 && game.waveReport.filter(message => message.includes('annulé')).length === (scenario === 'depart' ? 0 : 1), 'every arrival and cancellation is reported')
+    const snapshot = JSON.stringify(game)
+    runEnemyTurn(game)
+    assert(JSON.stringify(game) === snapshot, 'processing the same turn again cannot repeat damage or arrivals')
+  }
+})
+
+test('assault deployment and opening keep the first warning at player turn 4', () => {
+  const game = mission('destroy-building', 0, true)
+  runEnemyTurn(game)
+  assert(game.playerTurn === 1 && game.completedRounds === 0 && !game.mission.spawns.length, 'deployment does not advance waves or rounds')
+  while (game.pendingDeployment.length) {
+    const next = deploymentCells(game).find(position => !game.map[position.row][position.column].unit)!
+    assert(deployUnit(game, null, next), 'each soldier deploys normally')
+  }
+  assert(engine.startBattle(game), 'complete deployment starts the enemy opening')
+  runEnemyTurn(game)
+  assert(game.phase === 'battle' && game.turn === 0 && game.playerTurn === 1 && game.completedRounds === 0, 'opening returns control at player turn 1')
+  assert(game.mission.nextWaveTurn === 5 && !game.mission.spawns.length, 'opening neither announces nor resolves a wave')
+  while (game.playerTurn < 4) tick(game)
+  assert(game.mission.spawns.length === 1, 'first warning appears at player turn 4 even after real deployment')
+  tick(game)
+  assert(Number(game.playerTurn) === 5 && game.waveReport.length === 1, 'first arrival remains at player turn 5')
+})
+
+test('assault victory or defeat before arrival clears pending waves and freezes the result', () => {
+  for (const result of ['victory', 'defeat']) {
+    const game = mission('destroy-building')
+    while (game.playerTurn < 4) tick(game, () => .999999)
+    assert(game.mission.spawns.length === 3, 'terminal test begins with an announced wave')
+    if (result === 'victory') {
+      const target = game.mission.targetBuilding!
+      const hero = game.map[0][0].unit!
+      game.map[0][0].unit = null
+      const adjacent = p(target.row, target.column - 1)
+      game.map[adjacent.row][adjacent.column].unit = hero
+      hero.moved = true
+      game.map[target.row][target.column].buildingHealth = 4
+      assert(attackOutcome(game, adjacent, target), 'real attack destroys the target')
+    } else {
+      game.map[0][0].unit = null
+      game.map[1][0].unit = null
+      assert(endTurn(game), 'real turn transition starts the enemy phase')
+      runEnemyTurn(game)
+    }
+    assert(game.winner === (result === 'victory' ? 0 : 1) && game.resultReason === (result === 'victory' ? 'objective' : 'elimination'), 'existing assault result condition wins or loses normally')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'terminal result clears future waves and markers')
+    const snapshot = JSON.stringify(game)
+    runEnemyTurn(game)
+    assert(!endTurn(game) && JSON.stringify(game) === snapshot, 'no later call can advance the mission or spawn enemies')
+  }
+})
+
+test('last-soldier blocking defeat stops the remaining assault wave during its first damage action', () => {
+  const game = mission('destroy-building')
+  while (game.playerTurn < 4) tick(game, () => .999999)
+  const [first, ...rest] = structuredClone(game.mission.spawns)
+  assert(first && rest.length === 2, 'three members announced before lethal blocking')
+  const blocker = game.map[0][0].unit!
+  game.map[0][0].unit = null
+  game.map[1][0].unit = null
+  game.map[first.position.row][first.position.column].unit = blocker
+  blocker.health = 2
+  assert(endTurn(game), 'blocking turn starts')
+  const sequence = enemyTurnActions(game)
+  const hit = sequence.next()
+  assert(hit.value?.kind === 'spawn-block' && hit.value.defeated && game.winner === 1, 'first blocking hit immediately resolves squad defeat')
+  assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'pending state clears before yielding the lethal animation')
+  assert(sequence.next().done, 'resuming after the animation cannot resolve another wave member')
+  for (const { position } of rest) assert(!game.map[position.row][position.column].unit, 'later members never arrive after defeat')
+  assert(game.waveReport.length === 1, 'only the resolved blocking action is reported')
+})
+
+test('assault HUD shows recurring warnings without a mission deadline and hides them on either result', () => {
+  const game = mission('destroy-building')
+  const initial = missionCountdowns(game)
+  assert(initial !== null, 'unlimited assault exposes reinforcement countdowns')
+  assert(initial.end.includes('tous les 5 tours') && initial.wave.includes('dans 4 tours'), 'unlimited assault exposes its cadence and next wave immediately')
+  assert(!initial.ending && !initial.end.includes('Fin de partie') && !initial.announcement, 'no mission deadline or premature warning')
+  while (game.playerTurn < 4) tick(game)
+  const warning = missionCountdowns(game)
+  assert(warning?.imminent && !warning.ending && warning.wave.includes('au prochain tour'), 'warning is urgent for the wave, never for a mission deadline')
+  assert(warning.announcement.includes('1 ennemi') && warning.announcement.includes('2 PV'), 'announcement exposes the count and existing blocking cost')
+  tick(game)
+  const arrived = missionCountdowns(game)
+  assert(arrived?.wave.includes('dans 5 tours') && !arrived.imminent && !arrived.announcement && !arrived.ending, 'arrival replaces the warning with the next-wave countdown')
+  const empty = mission('destroy-building')
+  for (const row of empty.map) for (const cell of row) if (!cell.unit && cell.buildingHealth === null) cell.groundTypeID = 4
+  while (empty.playerTurn < 4) tick(empty)
+  const unavailable = missionCountdowns(empty)
+  assert(unavailable?.wave.includes('aucune case disponible') && !unavailable.announcement && !unavailable.imminent, 'empty wave does not invent enemies or a warning')
+  for (const winner of [0, 1] as const) {
+    game.winner = winner
+    assert(missionCountdowns(game) === null, 'both terminal results hide all reinforcement warnings and countdowns')
+  }
 })
 
 test('clearing current enemies cancels announced timed reinforcements', () => {

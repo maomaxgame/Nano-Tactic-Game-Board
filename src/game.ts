@@ -182,7 +182,7 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
     }
     pendingDeployment.sort((a, b) => a.unitID - b.unitID)
   }
-  if (game.mission.kind === 'survival') scheduleWave(game, random)
+  if (game.mission.kind === 'survival' || objective === 'destroy-building') scheduleWave(game, random)
   updateResult(game)
   if (game.winner === null) planEnemyAttacks(game)
   return game
@@ -333,7 +333,7 @@ export function startBattle(game: Game): boolean {
 
 function scheduleWave(game: Game, random: () => number) {
   const turn = game.mission.objective ? Math.floor(game.playerTurn / 5) * 5 + 5 : game.playerTurn + [3, 5, 7][Math.floor(random() * 3)]
-  game.mission.nextWaveTurn = game.mission.turnLimit !== null && turn <= game.mission.turnLimit ? turn : null
+  game.mission.nextWaveTurn = game.mission.objective === 'destroy-building' || game.mission.turnLimit !== null && turn <= game.mission.turnLimit ? turn : null
 }
 
 function spawnable(game: Game, position: Position): boolean {
@@ -344,7 +344,7 @@ function spawnable(game: Game, position: Position): boolean {
 
 function* advanceReinforcements(game: Game, random: () => number): Generator<EnemyAction, void> {
   const { mission } = game
-  if (game.winner !== null || mission.kind !== 'survival' && mission.objective !== 'escort' || mission.nextWaveTurn === null) return
+  if (game.winner !== null || mission.kind !== 'survival' && mission.objective !== 'escort' && mission.objective !== 'destroy-building' || mission.nextWaveTurn === null) return
   if (game.playerTurn === mission.nextWaveTurn) {
     game.waveReport = []
     const spawns = mission.spawns.slice()

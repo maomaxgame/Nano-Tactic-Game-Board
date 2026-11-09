@@ -4,7 +4,7 @@ export const OBJECTIVES = [
   { id: 'defend-civilians-timed', title: 'Protéger les civils', mode: '15 tours', description: 'Sauvez au moins un des 1 à 3 civils. Tenez 15 tours ou éliminez les ennemis. Renforts tous les 5 tours.' },
   { id: 'defend-civilians-unlimited', title: 'Protéger les civils', mode: 'Sans limite', description: 'Sauvez au moins un des 1 à 3 civils et éliminez les ennemis. Aucun renfort.' },
   { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Affrontez un mini-boss de 10 PV et ses 4 à 7 gardes. Il traque vos unités fragiles et évite les berges.' },
-  { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge de 10 PV, défendu dans la zone ennemie. Sa destruction suffit à remporter la mission.' },
+  { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge de 10 PV, défendu dans la zone ennemie. Sa destruction suffit à remporter la mission. Renforts de 1 à 3 ennemis tous les 5 tours, sans limite de tours.' },
   { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Parlez au civil pour révéler son trajet fixe vers l’extraction. Il pousse les ennemis bloquants. Renforts dès son premier pas, puis tous les 5 tours. Gardez au moins un soldat vivant.' },
 ] as const
 
