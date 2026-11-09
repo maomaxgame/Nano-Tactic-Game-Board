@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Objectifs — contrôle des animations</title>
+<style>
+  body { margin: 24px; background: #172a28; color: #e4e9df; font: 14px system-ui; }
+  h1 { font-size: 23px; }
+  h2 { font-size: 17px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 24px; }
+  article { padding: 16px; border: 1px solid #6b8980; }
+  .states { display: flex; justify-content: space-around; gap: 8px; }
+  figure { margin: 0; text-align: center; }
+  .ground { position: relative; width: 64px; height: 80px; border-bottom: 1px solid #d6c876; }
+  .sprite { position: absolute; bottom: 0; width: 64px; height: 64px; background-size: 200% 300%; background-position-y: var(--row); image-rendering: pixelated; transform: translateY(var(--anchor)); animation: pose .9s steps(1) infinite; }
+  @keyframes pose { 0%, 100% { background-position-x: 0%; } 50% { background-position-x: 100%; } }
+  a { color: #a5ded8; }
+  img { display: block; width: 100%; margin-top: 12px; image-rendering: pixelated; background: repeating-conic-gradient(#cbd7d0 0 25%, #9eadab 0 50%) 0 / 16px 16px; }
+  pre { white-space: pre-wrap; line-height: 1.6; }
+  @media (prefers-reduced-motion: reduce) { .sprite { animation: none; } }
+</style>
+<h1>Contrôle des animations des objectifs</h1>
+<p>Repos, attaque et blessure : deux poses dessinées par état. Aperçus à 64 px, ligne jaune au sol. Sources complètes sous chaque personnage.</p>
+<p id="status" role="status">Contrôles en cours…</p>
+<main></main>
+<pre id="audit"></pre>
+<script type="module">
+const names = { civil: 'Civil et cible d’escorte', cutter: 'Mini-boss Cutter', rifle: 'Mini-boss Rifle', grenade: 'Mini-boss Grenade' }
+const audit = [], errors = []
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+for (const [name, label] of Object.entries(names)) {
+  try {
+    const image = new Image()
+    image.src = `./${name}/04-animation-source.png`
+    await image.decode()
+    check(image.width * 3 === image.height * 2, `${name}: grille 2 × 3 de cases carrées`)
+    const size = image.width / 2
+    check(Number.isInteger(size), `${name}: largeur de cellule entière`)
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.drawImage(image, 0, 0)
+    const frames = []
+    for (let row = 0; row < 3; row++) for (let column = 0; column < 2; column++) {
+      const { data } = context.getImageData(column * size, row * size, size, size)
+      const bounds = [size, size, -1, -1]
+      let clear = 0, solid = 0
+      for (let index = 0; index < size * size; index++) {
+        const alpha = data[index * 4 + 3]
+        if (alpha === 0) clear++
+        if (alpha > 200) solid++
+        if (alpha <= 16) continue
+        const x = index % size, y = Math.floor(index / size)
+        bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y)
+        bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y)
+      }
+      check(clear > size * size / 3 && solid > size * size / 20, `${name}: silhouettes et transparence dans chaque pose`)
+      check(bounds[0] > 1 && bounds[1] > 1 && bounds[2] < size - 2 && bounds[3] < size - 2, `${name}: aucune découpe en bord de cellule`)
+      frames.push({ data, bounds })
+    }
+    const baselines = [], tops = []
+    for (let row = 0; row < 3; row++) {
+      const [a, b] = frames.slice(row * 2, row * 2 + 2)
+      let differences = 0
+      for (let index = 0; index < a.data.length; index += 4) {
+        if (a.data[index + 3] <= 16 && b.data[index + 3] <= 16) continue
+        if (a.data[index] !== b.data[index] || a.data[index + 1] !== b.data[index + 1] || a.data[index + 2] !== b.data[index + 2] || a.data[index + 3] !== b.data[index + 3]) differences++
+      }
+      check(differences > 100, `${name}: deux poses distinctes par animation`)
+      check(Math.abs(a.bounds[3] - b.bounds[3]) <= size * .025, `${name}: pieds stables entre les deux poses`)
+      baselines.push((a.bounds[3] + b.bounds[3]) / 2)
+      tops.push(Math.min(a.bounds[1], b.bounds[1]))
+    }
+    audit.push(`${name}: PASS — 6 poses, alpha et marges valides ; pieds par état ${baselines.join(', ')} / ${size} ; sommets ${tops.join(', ')}`)
+    const article = document.createElement('article')
+    article.innerHTML = `<h2>${label}</h2><div class="states">${['Repos', 'Attaque', 'Blessure'].map((state, row) => `<figure><div class="ground"><div class="sprite" style="background-image:url('${image.src}');--row:${row * 50}%;--anchor:${(1 - baselines[row] / size) * 100}%"></div></div><figcaption>${state}</figcaption></figure>`).join('')}</div><p><a href="./${name}/01-artwork.png">Artwork</a> · <a href="./${name}/02-reference-model.png">Modèle</a> · <a href="./${name}/03-isometric-base.png">Base isométrique</a></p><img src="${image.src}" alt="Planche des six poses : ${label}">`
+    document.querySelector('main').append(article)
+  } catch (error) {
+    errors.push(String(error))
+  }
+}
+document.querySelector('#status').textContent = errors.length ? `FAIL — ${errors.length} contrôle(s)` : 'PASS — 4 personnages, 24 poses, alpha, marges et pieds vérifiés'
+document.querySelector('#audit').textContent = [...audit, ...errors].join('\n')
+</script>
+</html>

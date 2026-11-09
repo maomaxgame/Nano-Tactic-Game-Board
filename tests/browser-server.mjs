@@ -19,6 +19,12 @@ const server = await createServer({
       if (path.endsWith('/game-main.ts')) {
         this.addWatchFile(`${root}src/main.ts`)
         const source = await readFile(`${root}src/main.ts`, 'utf8') + `
+          if (!${JSON.stringify(mode)}.startsWith('objectives')) {
+            // Existing combat fixtures keep their authored startup; objective fixtures test the real picker.
+            objectiveDialog.close()
+            openObjectivePicker = () => startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Consultez son objectif en haut à gauche.')
+            void presentArrivals().catch(console.error)
+          }
           if (new URLSearchParams(location.search).has('profile')) {
             window.fixtureRenderTimes = []
             const originalRender = renderMap
@@ -38,10 +44,10 @@ const server = await createServer({
         export * from '/src/game.ts'
         import { createGame as realCreate, enemyTurnActions as realActions } from '/src/game.ts'
         const mode = ${JSON.stringify(mode)}
-        export function createGame(map, random, deployment = false) {
+        export function createGame(map, random, deployment = false, objective) {
           let first = true
           // Authored combat checks start in battle; the tactical-flow fixture exercises real deployment.
-          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return 0 }, mode === 'tactical-flow' && deployment)
+          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return mode === 'objectives-rifle' ? .5 : mode === 'objectives-grenade' ? .999999 : 0 }, (mode === 'tactical-flow' || mode.startsWith('objectives')) && deployment, mode.startsWith('objectives') ? objective : undefined)
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
@@ -89,9 +95,18 @@ const server = await createServer({
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && !mode.startsWith('objectives') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
+          if (mode.startsWith('objectives')) {
+            for (const [index, id] of [0, 1, 2, 3, 4].entries()) unit(index * 2 + 1, 0, id, 0)
+            map[1][2].buildingID = 1
+            map[8][9].buildingID = 2
+            unit(9, 11, 3, 1)
+            map[8][11].groundTypeID = 4
+            map[9][10].groundTypeID = 4
+            return map
+          }
           if (mode.startsWith('medic')) {
             unit(4, 1, 4, 0); unit(4, 2, 0, 0); unit(4, 4, 1, 0)
             unit(4, 5, mode === 'medic-showcase' ? 1 : 3, 1); unit(9, 11, 4, 1)

@@ -1,6 +1,6 @@
 export type GroundTypeID = 0 | 1 | 2 | 3 | 4
 export type BuildingID = 0 | 1 | 2 | 3
-export type UnitID = 0 | 1 | 2 | 3 | 4
+export type UnitID = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 export type TeamID = 0 | 1
 
 export type Cell = {
@@ -15,7 +15,7 @@ export const EXAMPLE_MAP_SIZE = { rows: 10, columns: 12 }
 export function describeCell(cell: Cell): string {
   const grounds = ['Terrain vide', 'Eau', 'Sol', 'Forêt', 'Montagne']
   const buildings = ['', 'maison', 'forteresse', 'pont']
-  const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher', 'Medic']
+  const units = ['Cutter', 'Rifle', 'Grenade', 'Pusher', 'Medic', 'Civil', 'Civil-escorte', 'Mini-boss Cutter', 'Mini-boss Rifle', 'Mini-boss Grenade']
   const teams = ['allié', 'ennemi']
   const description = [grounds[cell.groundTypeID]]
 

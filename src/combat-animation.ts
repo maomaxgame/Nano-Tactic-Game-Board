@@ -2,6 +2,7 @@ import type { AttackForecast, EnemyAttackPreview, StrikeEffect, GameCell, Positi
 import type { UnitID } from './map.js'
 import type { SoundCue } from './sfx.js'
 import { projectCell } from './isometric.js'
+import { weaponID } from './game.js'
 
 export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null, rows = 0) {
   return plans.flatMap((plan) => {
@@ -51,6 +52,7 @@ export function previewBadgePositions(boxes: BadgeBounds[], viewport: BadgeBound
 }
 
 export function strikeFeedback(unitID: UnitID, stage: StrikeStage, delivery?: AttackForecast['delivery']): { cue: SoundCue | null, impact: 'projectile' | 'melee' | 'grenade' | 'heal' | 'poison' | null } {
+  unitID = weaponID(unitID) ?? unitID
   if (stage.kind === 'poison') return { cue: 'shot-impact', impact: 'poison' }
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'heal')) return { cue: 'confirm', impact: 'heal' }
   if (stage.kind === 'hit' && stage.effects.some(({ cause }) => cause === 'poison-apply')) return { cue: delivery === 'melee' ? 'strike-impact' : 'shot-impact', impact: 'poison' }

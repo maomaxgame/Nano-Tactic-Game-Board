@@ -1,5 +1,7 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
+import { weaponID, talkToEscort, escortMovementPreview } from './game.js'
+import { OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -9,6 +11,11 @@ type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
 
 export function matchStatus(game: Game): string {
+  if (game.winner === 0 && game.resultReason === 'objective') return `Victoire — ${game.mission.objective === 'escort' ? 'cible extraite' : game.mission.objective === 'mini-boss' ? 'mini-boss détruit' : 'bâtiment cible détruit'}`
+  if (game.winner === 0 && game.resultReason === 'defense' && game.mission.objective?.startsWith('defend-civilians')) return 'Victoire — civils protégés pendant 15 tours'
+  if (game.winner === 1 && game.resultReason === 'civilians') return 'Défaite — tous les civils ont été tués'
+  if (game.winner === 1 && game.resultReason === 'escort') return 'Défaite — cible d’escorte détruite'
+  if (game.winner === 1 && game.resultReason === 'buildings' && game.mission.targetBuilding) return 'Défaite — bâtiment cible détruit'
   if (game.winner === 0) return game.resultReason === 'elimination' ? 'Victoire — tous les ennemis éliminés' : 'Victoire — bâtiments défendus'
   if (game.winner === 1) return game.resultReason === 'buildings' ? 'Défaite — tous les bâtiments détruits' : 'Défaite — toutes les unités alliées perdues'
   return game.turn === 0 ? 'À vous de jouer' : 'Tour ennemi'
@@ -84,7 +91,7 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = preview.outcome.blast ? `${UNIT_STATS[2].damage} dégâts au centre · 1 dégât adjacent` : `${directDamage} dégâts directs`
+  const damageDescription = preview.outcome.blast ? grenadeDescription(unit.unitID) : `${directDamage} dégâts directs`
   const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
   const targetName = preview.target?.unitID != null ? UNIT_STATS[preview.target.unitID].name
     : preview.target?.buildingID === 1 ? 'Maison' : preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
@@ -96,14 +103,39 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
 }
 
 export function missionText(game: Game): string {
+  if (game.mission.objective) {
+    const choice = OBJECTIVES.find(objective => objective.id === game.mission.objective)!
+    return `${choice.title} — ${game.mission.turnLimit === null ? 'Sans limite de tours · ' : ''}Tour ${game.playerTurn}${game.mission.turnLimit === null ? '' : ` / ${game.mission.turnLimit}`}`
+  }
   return game.mission.kind === 'elimination'
     ? `Élimination — Sans limite de tours · Tour ${game.playerTurn}`
     : `Survie — Tour ${game.playerTurn} / ${game.mission.turnLimit}`
 }
 
 export function missionObjective(game: Game): string {
+  const { objective, targetBuilding, civilianCount, extraction } = game.mission
+  const health = targetBuilding ? game.map[targetBuilding.row][targetBuilding.column].buildingHealth ?? 0 : 0
+  const units = game.map.flat().flatMap(cell => cell.unit && cell.unit.health > 0 ? [cell.unit] : [])
+  const defense = game.mission.turnLimit === null ? 'Éliminer tous les ennemis' : 'Tenir 15 tours ou éliminer tous les ennemis'
+  if (objective?.startsWith('defend-building')) return `Protéger le bâtiment cible · ${health}/10 PV · ${defense}`
+  if (objective?.startsWith('defend-civilians')) return `Civils en vie : ${units.filter(unit => unit.unitID === 5).length}/${civilianCount} · ${defense}`
+  if (objective === 'destroy-building') return `Détruire le bâtiment cible · ${health}/10 PV`
+  if (objective === 'mini-boss') {
+    const boss = units.find(unit => unit.unitID >= 7)
+    return `${boss ? UNIT_STATS[boss.unitID].name : 'Mini-boss'} · ${boss?.health ?? 0}/10 PV · ${units.filter(unit => unit.guard).length} gardes`
+  }
+  if (objective === 'escort') {
+    const escort = units.find(unit => unit.unitID === 6)
+    if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/5 PV · Garder au moins un soldat`
+    const next = escortMovementPreview(game)
+    return `Extraction en ${coordinates(extraction!)} · ${escort?.health ?? 0}/5 PV · ${next ? `Prochain pas : ${coordinates(next.to)}` : 'Escorte en attente'} · Garder au moins un soldat`
+  }
   const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
+}
+
+function grenadeDescription(unitID: NonNullable<Game['map'][number][number]['unit']>['unitID']): string {
+  return unitID === 9 ? '3 dégâts au centre · 2 dégâts dans un rayon de 2 cases' : `${UNIT_STATS[unitID].damage} dégâts au centre · 1 dégât adjacent`
 }
 
 export function secondaryObjectiveInfo(game: Game) {
@@ -139,7 +171,7 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
   const victim = game.map[impact.row]?.[impact.column]
   const health = victim?.unit?.health ?? victim?.buildingHealth ?? 0
   const directDamage = forecast.effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = forecast.blast ? `${UNIT_STATS[2].damage} dégâts au centre · 1 dégât adjacent` : `${directDamage} dégâts directs`
+  const damageDescription = forecast.blast ? grenadeDescription(game.map[selected.row][selected.column].unit!.unitID) : `${directDamage} dégâts directs`
   const totalDamage = forecast.effects.reduce((total, effect) => total + effect.damage, 0)
   const push = forecast.push
   const support = forecast.delivery ? `${forecast.delivery === 'melee' ? 'Contact' : 'Fléchette'} ${forecast.effects.some(({ cause }) => cause === 'heal') ? 'soin' : 'poison'}` : null
@@ -216,16 +248,23 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
   const cell = game.map[position.row]?.[position.column]
   const unit = selected && game.map[selected.row]?.[selected.column]?.unit
-  const friendly = unit?.teamID === 0 ? unit : null
+  const friendly = unit?.teamID === 0 && unit.unitID !== 6 ? unit : null
+  if (!attackIntent && cell?.unit?.unitID === 6 && game.mission.objective === 'escort' && !game.mission.escortActive && friendly && selected) {
+    if (talkToEscort(game, selected, position)) return result(selected, 'Dialogue terminé. Escorte activée : son prochain déplacement est annoncé et précède les ennemis.')
+    const reason = friendly.unitID > 4 ? 'Un soldat doit parler à la cible.' : friendly.attacked ? 'Cette unité a déjà agi ce tour.'
+      : !friendly.moved ? 'Validez le déplacement avant de parler à la cible.' : 'Approchez-vous sur une case adjacente pour parler à la cible.'
+    return result(selected, reason, { kind: 'failure', position, reason })
+  }
   const forecast = friendly && selected ? attackForecast(game, selected, position) : null
 
-  const automaticAttack = forecast && (cell?.unit?.teamID === 1 || friendly?.unitID === 3 && cell?.unit?.teamID === 0)
+  const automaticAttack = forecast && (cell?.unit?.teamID === 1 || friendly && weaponID(friendly.unitID) === 3 && cell?.unit?.teamID === 0
+    || game.mission.objective === 'destroy-building' && game.mission.targetBuilding?.row === position.row && game.mission.targetBuilding.column === position.column)
   if (attackIntent || automaticAttack) {
     const reason = !friendly || !selected ? 'Sélectionnez une unité alliée pour attaquer.'
       : friendly.attacked ? 'Cette unité a déjà agi ce tour.'
         : !friendly.moved ? 'Validez le déplacement avant de viser. Cliquez sur votre case pour rester sur place.'
-          : !cell?.unit && friendly.unitID !== 1 && friendly.unitID !== 2 ? 'Aucun ennemi sur cette case.'
-            : cell?.unit?.teamID === 0 && friendly.unitID !== 1 && friendly.unitID !== 2 && friendly.unitID !== 3 && friendly.unitID !== 4 ? 'Impossible d’attaquer une unité alliée.'
+          : !cell?.unit && weaponID(friendly.unitID) !== 1 && weaponID(friendly.unitID) !== 2 && !forecast ? 'Aucun ennemi sur cette case.'
+            : cell?.unit?.teamID === 0 && weaponID(friendly.unitID) !== 1 && weaponID(friendly.unitID) !== 2 && weaponID(friendly.unitID) !== 3 && friendly.unitID !== 4 ? 'Impossible d’attaquer une unité alliée.'
               : !forecast ? 'Cible hors de portée.' : ''
     if (reason) return result(selected, reason, { kind: 'failure', position, reason })
 
@@ -236,6 +275,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
 
   if (cell?.unit?.teamID === 0) {
     const same = selected?.row === position.row && selected.column === position.column
+    if (cell.unit.unitID === 6) return result(same ? null : position, game.mission.escortActive ? 'Escorte automatique : prochain mouvement annoncé avant les ennemis.' : 'Un soldat adjacent doit lui parler pendant sa phase d’action.')
     if (same && !cell.unit.moved) {
       const staying = moveOutcome(game, position, position)
       if (staying) return result(position, 'Déplacement validé sur place. Choisissez votre action.', staying)

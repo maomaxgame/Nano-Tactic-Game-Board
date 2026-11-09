@@ -239,7 +239,7 @@ test('renamed roles retain IDs, stats and accessible descriptions through real g
   for (const id of [0, 1, 2, 3, 4] as const) unit(map, 6, id, id, 0)
   unit(map, 0, 0, 3, 1)
   const game = createBalancedGame(map, () => 0)
-  assert(UNIT_STATS.map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher,Medic', 'UI names must map to the original IDs')
+  assert(UNIT_STATS.slice(0, 5).map(({ name }) => name).join(',') === 'Cutter,Rifle,Grenade,Pusher,Medic', 'UI names must map to the original IDs')
   assert([0, 1, 2, 3, 4].map((column) => game.map[6][column].unit?.health).join(',') === '5,7,6,10,4', 'each role must construct with its shared health')
 })
 

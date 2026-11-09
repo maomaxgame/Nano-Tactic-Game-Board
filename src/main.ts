@@ -8,10 +8,16 @@ import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnection
 import { SoundEffects } from './sfx'
 import { BattleMusic } from './music'
 import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
-import { unitAnimationState, unitFacing, UNIT_ANIMATION_FRAMES, UNIT_SPRITE_BASELINES, UNIT_SPRITE_TOPS } from './unit-animation'
+import { unitAnimationState, unitFacing, unitSpriteGeometry, type UnitAnimationState } from './unit-animation'
 import unitArtworkUrl from './assets/unit-animations.png'
 import medicArtworkUrl from './assets/medic-animations.png'
 import medicSelfHealUrl from './assets/medic-self-heal.png'
+import civilArtworkUrl from './assets/civil-animations.png'
+import bossCutterArtworkUrl from './assets/mini-boss-cutter-animations.png'
+import bossRifleArtworkUrl from './assets/mini-boss-riffle-animations.png'
+import bossGrenadeArtworkUrl from './assets/mini-boss-grenade-animations.png'
+import { OBJECTIVES, type ObjectiveID } from './objectives'
+import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 
@@ -102,9 +108,19 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. Nouvelle partie and Recommencer la partie generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Les unités bleues se déploient à gauche. La survie commence avec 2 à 5 ennemis, l’élimination avec 4 à 7, hors de leur zone de départ.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. Nouvelle partie and Recommencer la partie generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Les cinq soldats se déploient à gauche. Les groupes standards comptent 2 à 7 ennemis ; le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif choisi.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
+  </dialog>
+  <dialog class="objective-dialog" id="objective-dialog" aria-labelledby="objective-title" aria-describedby="objective-description" lang="fr">
+    <p class="dialog-index">CHOIX DE MISSION</p>
+    <h2 id="objective-title">Votre prochain objectif</h2>
+    <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
+    <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span><p>${objective.description}</p></button></li>`).join('')}</ol>
+    </section>
+    <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
+    <button class="button button--primary" id="choose-objective" type="button">Commencer la mission</button>
   </dialog>
 `
 
@@ -160,6 +176,10 @@ const form = document.querySelector<HTMLFormElement>('#size-form')!
 const rowsInput = document.querySelector<HTMLInputElement>('#rows')!
 const columnsInput = document.querySelector<HTMLInputElement>('#columns')!
 const errorMessage = document.querySelector<HTMLElement>('#size-error')!
+const objectiveDialog = document.querySelector<HTMLDialogElement>('#objective-dialog')!
+const objectiveCards = Array.from(document.querySelectorAll<HTMLButtonElement>('.objective-card'))
+let selectedObjective: ObjectiveID | undefined
+let objectiveIndex = 0
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
@@ -196,7 +216,7 @@ document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const unitArtworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl].map((url) => {
+const unitArtworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl].map((url) => {
   const artwork = new Image()
   artwork.src = url
   return artwork.decode().catch(() => {})
@@ -265,7 +285,7 @@ function directionSymbol(from: Position, to: Position): string {
 }
 
 function renderFriendlyUnits(map: GameCell[][]) {
-  const focused = unitRoster.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.unitId : null
+  const focused = unitRoster.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null
   const units = [...game.pendingDeployment.map(unit => ({ unit, position: null as Position | null })),
     ...map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ unit: cell.unit, position: { row, column } }] : []))]
     .sort((a, b) => a.unit.unitID - b.unit.unitID)
@@ -274,12 +294,12 @@ function renderFriendlyUnits(map: GameCell[][]) {
   const friendly = current?.teamID === 0 ? current : null
   const movementIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 2h8v9l3 3 4 1v7H3v-8l3-3Z" fill="#080b0d" stroke="#c6d0cf" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 5h4m-4 3h4m-4 3h4M3 19h18" fill="none" stroke="#c6d0cf" stroke-width="1.4"/></svg>'
   const actionIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="#ff7b75" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="#ff7b75"/></svg>'
-  const status = (unit: NonNullable<GameCell['unit']>) => game.phase === 'deployment'
+  const status = (unit: NonNullable<GameCell['unit']>) => unit.unitID === 6 ? '<span class="unit-actions">Escorte automatique</span>' : game.phase === 'deployment' && unit.unitID === 5 ? '<span class="unit-actions">Civil à protéger</span>' : game.phase === 'deployment'
     ? `<span class="unit-actions">${game.pendingDeployment.includes(unit) ? unit === current ? 'À placer maintenant' : 'En attente de placement' : 'Déployée'}</span>`
     : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}" role="img" aria-label="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}" title="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}">${movementIcon}${unit.moved ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span></span><span data-action="${unit.attacked ? 'used' : 'ready'}" role="img" aria-label="${unit.attacked ? 'Action utilisée' : 'Action disponible'}" title="${unit.attacked ? 'Action utilisée' : 'Action disponible'}">${actionIcon}${unit.attacked ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span></span>`
   unitRoster.innerHTML = units.map(({ unit, position }) => {
     const stats = UNIT_STATS[unit.unitID]
-    const selectable = canSelect && (!game.pendingDeployment.length || unit === current)
+    const selectable = canSelect && unit.unitID !== 6 && (game.phase !== 'deployment' || unit.unitID <= 4) && (!game.pendingDeployment.length || unit === current)
     const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
     return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
       <span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
@@ -289,14 +309,15 @@ function renderFriendlyUnits(map: GameCell[][]) {
       </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
   }).join('')
-  if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused}"]`)?.focus({ preventScroll: true })
+  if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused.unitId}"][data-army-row="${focused.armyRow}"][data-army-column="${focused.armyColumn}"]`)?.focus({ preventScroll: true })
   document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'
   selectedPanel.hidden = !friendly || game.winner !== null
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
-    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.'][friendly.unitID]}</p>${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][friendly.unitID]}</p>${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
   document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
-    : friendly?.attacked ? ''
+    : friendly?.unitID === 6 ? 'Cible alliée automatique. Prochain mouvement indiqué sur la carte.'
+      : friendly?.attacked ? ''
       : friendly && !friendly.moved ? 'Choisissez une destination. Votre case : rester.'
         : friendly?.unitID === 4 ? 'Allié : soigner. Ennemi : empoisonner. Contact : sans fléchette. Échap : annuler.'
           : friendly?.unitID === 1 || friendly?.unitID === 2 ? 'Choisissez une cible. Allié : appui long, Maj-clic ou A. Échap : annuler.'
@@ -323,15 +344,17 @@ unitRoster.addEventListener('click', (event) => {
   feedback = selected ? 'Unité sélectionnée.' : 'Unité désélectionnée.'
   renderMap(position)
 })
-function unitSprite(unit: NonNullable<GameCell['unit']>, state: keyof typeof UNIT_ANIMATION_FRAMES, row: number, column: number): string {
-  const unitRow = unit.unitID === 4 ? 8 + unit.teamID : unit.teamID * 4 + unit.unitID
-  const frames = UNIT_ANIMATION_FRAMES[state]
-  const frameStep = state === 'self-heal' ? 100 : 20
-  return `<span class="tile-piece tile-unit piece-unit-${unit.unitID} piece-team-${unit.teamID}" data-animation="${state}" style="--unit-row: ${unit.unitID === 4 ? unit.teamID * 100 : unitRow / 7 * 100}%; --unit-anchor: ${(169 - UNIT_SPRITE_BASELINES[unitRow]) / 181 * 100}%; --pose-a: ${frames[0] * frameStep}%; --pose-b: ${frames[frames.length - 1] * frameStep}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span>`
+function unitSprite(unit: NonNullable<GameCell['unit']>, state: UnitAnimationState, row: number, column: number): string {
+  const sprite = unitSpriteGeometry(unit.unitID, unit.teamID, state)
+  return `<span class="tile-piece tile-unit piece-unit-${unit.unitID} piece-team-${unit.teamID}" data-animation="${state}" style="--unit-row: ${sprite.row}%; --unit-anchor: ${sprite.anchor}%; --unit-scale: ${sprite.scale}; --pose-a: ${sprite.poseA}%; --pose-b: ${sprite.poseB}%; --idle-phase: ${-((row * .17 + column * .11) % 1.2)}s"></span>`
 }
 
-function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>): string {
+function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null): string {
   const key = positionKey({ row, column })
+  const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
+  const buildingMaximum = primaryBuilding ? 10 : BUILDING_HEALTH
+  const extraction = game.mission.extraction && positionKey(game.mission.extraction) === key
+  const escortDestination = escortStep && positionKey(escortStep) === key
   const spawn = game.winner === null && game.mission.spawns.some(({ position }) => positionKey(position) === key)
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
@@ -368,6 +391,9 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     isStacked && cell.unit?.teamID === 0 ? 'tile--player-building' : '',
     isSelected ? 'tile--selected' : '',
     deployment.has(key) ? 'tile--deployment' : '',
+    primaryBuilding ? 'tile--primary-building' : '',
+    primaryBuilding && game.mission.objective === 'destroy-building' ? 'tile--assault-building' : '',
+    extraction ? 'tile--extraction' : '',
     moves.has(key) ? 'tile--move' : '',
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
     targets.has(key) ? (inspectingEnemy ? 'tile--threatened' : 'tile--target') : '',
@@ -399,33 +425,33 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
     selfHealing: Boolean(source && strike && positionKey(strike.from) === positionKey(strike.position) && strike.outcome.effects.some(({ cause }) => cause === 'heal')),
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison'].includes(strikeStage.kind) ? effects : [] })
-  const unitRow = cell.unit ? cell.unit.unitID === 4 ? 8 + cell.unit.teamID : cell.unit.teamID * 4 + cell.unit.unitID : 0
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
     ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
-  const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / BUILDING_HEALTH * 100}%" aria-hidden="true"><span></span></span>` : ''
+  const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / buildingMaximum * 100}%" aria-hidden="true"><span></span></span>` : ''
   const badgeKind = effects.some(({ cause }) => cause === 'poison-apply') ? 'poison' : effects.some(({ cause }) => cause === 'heal') ? 'heal' : strikeStage?.kind
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : badgeKind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${UNIT_STATS[cell.unit.unitID].health} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
   const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
   const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `bâtiment protégé, ${cell.buildingHealth}/${BUILDING_HEALTH} PV`) : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment cible à détruire' : 'bâtiment cible à protéger' : 'bâtiment protégé'}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', extraction ? 'zone d’extraction' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
     ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
   const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell(cell)}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
-  const unitHead = (UNIT_SPRITE_TOPS[unitRow] + 169 - UNIT_SPRITE_BASELINES[unitRow]) / 181
-  const buildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
+  const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
+  const originalBuildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
+  const buildingHead = primaryBuilding ? .9 + (originalBuildingHead - .9) * 1.2 : originalBuildingHead
   const attackDirection = ` style="--depth: ${(row + column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
   const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
   const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
 }
 
 function positionDamagePreviews() {
@@ -574,11 +600,12 @@ function renderAttackPreview() {
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
-  const buildingText = buildingHealth === null ? '' : `Bâtiment en ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · PV ${buildingHealth}/${BUILDING_HEALTH}`
+  const buildingMaximum = previewedTarget && game.mission.targetBuilding && positionKey(previewedTarget) === positionKey(game.mission.targetBuilding) ? 10 : BUILDING_HEALTH
+  const buildingText = buildingHealth === null ? '' : `Bâtiment en ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · PV ${buildingHealth}/${buildingMaximum}`
   for (const [panel, summary, text] of [
     [attackPreview, preview ? `Vous ${compactAttackText(preview.outcome)}` : '', preview?.text ?? ''],
     [enemyAttackPreview, enemy?.summary ?? '', enemy?.text ?? ''],
-    [buildingPreview, buildingHealth === null ? '' : `⌂ ${buildingHealth}/${BUILDING_HEALTH} PV`, buildingText],
+    [buildingPreview, buildingHealth === null ? '' : `⌂ ${buildingHealth}/${buildingMaximum} PV`, buildingText],
   ] as const) {
     panel.querySelector<HTMLElement>('.preview-value')!.textContent = summary
     panel.querySelector<HTMLElement>('.sr-only')!.textContent = text
@@ -711,9 +738,11 @@ function renderMap(focus?: Position) {
   const targets = new Set((showAttack ? preview.targets : []).filter(({ row, column }) => {
     const target = displayedMap[row][column].unit
     return target !== null && (inspectingEnemy || selectedUnit?.unitID !== 2 || target.teamID === 1)
+      || game.mission.objective === 'destroy-building' && game.mission.targetBuilding?.row === row && game.mission.targetBuilding.column === column
   }).map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
-  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment)))
+  const escortStep = !playback.busy && game.turn === 0 ? escortMovementPreview(game)?.to ?? null : null
+  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep)))
 
   if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
     table.innerHTML = `<caption class="sr-only">Carte tactique, ${rowCount} lignes et ${columnCount} colonnes</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
@@ -992,7 +1021,7 @@ function startMatch(map: Cell[][], message: string) {
   finishPan()
   dragged = false
   setupMap = map
-  game = createGame(setupMap, Math.random, true)
+  game = createGame(setupMap, Math.random, true, selectedObjective)
   selected = null
   aiming = false
   hoveredCell = null
@@ -1016,6 +1045,45 @@ function clearError() {
   rowsInput.removeAttribute('aria-invalid')
   columnsInput.removeAttribute('aria-invalid')
 }
+
+function selectObjective(index: number, focus = true) {
+  objectiveIndex = (index + OBJECTIVES.length) % OBJECTIVES.length
+  for (const [cardIndex, card] of objectiveCards.entries()) {
+    card.setAttribute('aria-pressed', String(cardIndex === objectiveIndex))
+    card.tabIndex = cardIndex === objectiveIndex ? 0 : -1
+  }
+  const card = objectiveCards[objectiveIndex]
+  if (focus) card.focus({ preventScroll: true })
+  card.scrollIntoView({ block: 'nearest', inline: 'center' })
+  document.querySelector<HTMLElement>('#objective-position')!.textContent = `Objectif ${objectiveIndex + 1} / ${OBJECTIVES.length}`
+}
+
+function openObjectivePicker() {
+  clearTimers()
+  finishPan()
+  settings.open = false
+  if (!objectiveDialog.open) objectiveDialog.showModal()
+  selectObjective(objectiveIndex)
+}
+
+objectiveDialog.addEventListener('cancel', event => event.preventDefault())
+objectiveCards.forEach((card, index) => {
+  card.addEventListener('click', () => selectObjective(index))
+  card.addEventListener('keydown', event => {
+    const next = event.key === 'ArrowRight' ? objectiveIndex + 1 : event.key === 'ArrowLeft' ? objectiveIndex - 1
+      : event.key === 'Home' ? 0 : event.key === 'End' ? OBJECTIVES.length - 1 : null
+    if (next === null) return
+    event.preventDefault()
+    selectObjective(next)
+  })
+})
+document.querySelector<HTMLButtonElement>('#objective-prev')!.addEventListener('click', () => selectObjective(objectiveIndex - 1))
+document.querySelector<HTMLButtonElement>('#objective-next')!.addEventListener('click', () => selectObjective(objectiveIndex + 1))
+document.querySelector<HTMLButtonElement>('#choose-objective')!.addEventListener('click', () => {
+  selectedObjective = OBJECTIVES[objectiveIndex].id
+  objectiveDialog.close()
+  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Placez vos soldats puis confirmez le déploiement.')
+})
 
 document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click', () => {
   rowsInput.value = String(setupMap.length)
@@ -1229,7 +1297,7 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
       selected = pending ? null : position
       feedback = game.pendingDeployment.length ? 'Unité placée. Placez maintenant l’unité suivante.' : 'Déploiement modifiable jusqu’à votre confirmation.'
       sounds.play('confirm')
-    } else if (!pending && unit?.teamID === 0 && (!selected || positionKey(selected) === positionKey(position))) {
+    } else if (!pending && unit?.teamID === 0 && unit.unitID <= 4 && (!selected || positionKey(selected) === positionKey(position))) {
       selected = selected ? null : position
       feedback = selected ? 'Unité sélectionnée. Choisissez une case libre ou alliée de la zone de départ.' : 'Unité désélectionnée.'
     } else {
@@ -1242,7 +1310,8 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   const before = actionSnapshot()
   const targetUnit = game.map[position.row]?.[position.column]?.unit
   const supporting = selected !== null && game.map[selected.row]?.[selected.column]?.unit?.unitID === 4
-  const result = chooseCell(game, selected, position, attackIntent || aiming && (targetUnit?.teamID !== 0 || supporting), deselectEnemy)
+  const dialogueTarget = targetUnit?.unitID === 6 && game.mission.objective === 'escort' && !game.mission.escortActive
+  const result = chooseCell(game, selected, position, attackIntent || !dialogueTarget && aiming && (targetUnit?.teamID !== 0 || supporting), deselectEnemy)
   const selectionChanged = selected?.row !== result.selected?.row || selected?.column !== result.selected?.column
   selected = result.selected
   feedback = result.message
@@ -1379,7 +1448,7 @@ async function beginEnemyTurn(opening = false) {
       damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' || action.kind === 'poison' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,
     }
     feedback = action.kind === 'move'
-      ? `Ennemi déplacé de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
+      ? `${before.map[action.from.row][action.from.column].unit?.teamID === 0 ? 'Escorte déplacée' : 'Ennemi déplacé'} de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
       : action.kind === 'poison' ? `Poison : ${action.damage} PV perdus au début du tour ennemi en ${action.to.row + 1},${action.to.column + 1}.`
         : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1393,7 +1462,7 @@ async function beginEnemyTurn(opening = false) {
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
-  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Consultez son objectif en haut à gauche.')
+  openObjectivePicker()
 }
 newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)
@@ -1484,4 +1553,4 @@ window.addEventListener('resize', () => {
 })
 renderMap()
 centerMap()
-void presentArrivals().catch(console.error)
+openObjectivePicker()

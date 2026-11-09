@@ -36,3 +36,19 @@ for (const team of [0, 1]) {
   assert(facing(team, origin, origin) === (team === 0 ? 1 : -1), 'zero-length directions must use faction defaults')
 }
 console.log('✓ all factions face projected movement and targets with stable defaults')
+
+const geometry = (animation as { unitSpriteGeometry?: (unitID: number, teamID: number, state: string) => { row: number, anchor: number, head: number, poseA: number, poseB: number, scale: number } }).unitSpriteGeometry
+assert(typeof geometry === 'function', 'renderer must share calibrated sprite geometry for all unit types')
+for (const [id, baselines] of [[5, [471.5, 472, 472]], [6, [471.5, 472, 472]], [7, [449, 464.5, 450]], [8, [483, 466, 469]], [9, [468, 468, 468]]] as const) {
+  for (const [index, pose] of ['idle', 'attack', 'hurt'].entries()) {
+    const sprite = geometry(id, id >= 7 ? 1 : 0, pose)
+    assert(sprite.row === index * 50 && sprite.poseA === 0 && sprite.poseB === 100, 'new sprite states select their two drawn cells in the correct atlas row')
+    assert(Math.abs(baselines[index] / 512 + sprite.anchor / 100 - 169 / 181) < .000001, 'all states retain the same ground pivot after anchoring')
+    assert(Number.isFinite(sprite.head) && sprite.head < 169 / 181, 'healthbar anchor is finite and above feet')
+    assert(sprite.scale === (id >= 7 ? 1.22 : 1), 'bosses are visually larger, civilians keep ordinary scale')
+  }
+  assert(geometry(id, 0, 'still').poseB === 0, 'movement and reduced-motion still state cannot play idle poses')
+}
+assert(geometry(1, 0, 'attack').poseA === 40 && geometry(1, 0, 'attack').poseB === 60, 'existing six-column soldier frames are preserved')
+assert(geometry(4, 1, 'self-heal').row === 100 && geometry(4, 1, 'self-heal').poseB === 100, 'Medic self-heal keeps separate two-column sheet')
+console.log('✓ special sprite rows and state-specific foot anchors remain stable without changing existing artwork geometry')

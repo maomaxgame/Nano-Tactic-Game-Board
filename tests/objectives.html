@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contrôles des objectifs</title>
+<style>
+  body { margin: 16px; color: #e4e9df; background: #172a28; font: 14px system-ui; }
+  iframe { width: 100%; height: 800px; border: 1px solid #82998e; }
+  li { margin-block: 8px; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : objectifs de mission" src="/tests/fixture.html?fixture=objectives"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+async function until(predicate, message, timeout = 20000) {
+  const deadline = performance.now() + timeout
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const li = document.createElement('li')
+  li.textContent = `PASS: ${message}`
+  results.append(li)
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady, 'fixture prête')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = selector => doc.querySelector(selector)
+  const ready = () => get('#map-table').dataset.stage === 'planning' && get('#map-table').getAttribute('aria-busy') === 'false'
+  const picker = () => get('#objective-dialog')
+  const card = id => get(`[data-objective="${id}"]`)
+  const cell = position => get(`[data-row="${position.row}"][data-column="${position.column}"]`)
+  async function deploy() {
+    const game = win.fixtureGame
+    while (game.pendingDeployment.length) {
+      const row = game.pendingDeployment[0].unitID * 2 + 1
+      const available = get(`.tile--deployment [data-row="${row}"][data-column="0"]`)
+      check(available, 'case de déploiement disponible')
+      available.click()
+    }
+    check(!get('#start-battle').disabled, 'confirmation possible avec cibles préplacées')
+    get('#start-battle').click()
+    await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture réelle')
+  }
+  check(picker()?.open, 'sélection d’objectif affichée au démarrage')
+  check(doc.querySelectorAll('.objective-card').length === 7, 'cinq objectifs et deux variantes de défense accessibles')
+  card('defend-building-timed').focus()
+  card('defend-building-timed').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  check(card('defend-building-unlimited').getAttribute('aria-pressed') === 'true' && doc.activeElement === card('defend-building-unlimited'), 'flèche clavier choisit et focalise la carte suivante')
+  report('Carrousel initial : sept cartes, sélection clavier et focus accessibles')
+  const choices = ['defend-building-timed', 'defend-building-unlimited', 'defend-civilians-timed', 'defend-civilians-unlimited', 'mini-boss', 'destroy-building', 'escort']
+  for (const id of choices) {
+    if (!picker().open) {
+      get('.settings > summary').click()
+      get('#restart-match').click()
+    }
+    check(picker().open, 'redémarrer permet de choisir une nouvelle mission')
+    card(id).click()
+    get('#choose-objective').click()
+    await until(ready, `arrivées ${id}`)
+    const game = win.fixtureGame
+    check(!picker().open && game.mission.objective === id && game.phase === 'deployment', `sélection réellement transmise au moteur : ${id}`)
+    check(game.pendingDeployment.length === 5, 'les cinq soldats restent à déployer')
+    const text = get('#mission-objective').textContent
+    check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
+    check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden, 'compteurs adaptés au mode choisi')
+    if (game.mission.targetBuilding) {
+      const target = cell(game.mission.targetBuilding)
+      check(target.closest('td').classList.contains('tile--primary-building') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné agrandi avec jauge 10 PV accessible')
+    }
+    if (id.startsWith('defend-civilians')) {
+      check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
+    }
+    if (id === 'mini-boss') {
+      const boss = get('.tile-unit.piece-unit-7')
+      check(boss && getComputedStyle(boss).getPropertyValue('--unit-scale').trim() === '1.22', 'mini-boss distinct et plus grand')
+      check(game.map.flat().filter(tile => tile.unit?.guard).length === 4, 'groupe protecteur présent')
+    }
+    if (id === 'escort') {
+      check(get('.tile--extraction') && get('.tile-unit.piece-unit-6'), 'cible et extraction visibles')
+    }
+    check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
+    report(`Mission ${id} : état, HUD, sprites et déploiement`)
+    if (id === 'destroy-building') {
+      await deploy()
+      const target = cell(game.mission.targetBuilding)
+      target.scrollIntoView({ block: 'center', inline: 'center' })
+      target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+      check(!get('#building-preview').hidden && get('#building-preview').textContent.includes('10/10'), `survol du bâtiment cible : maximum réel de 10 PV (masqué=${get('#building-preview').hidden}, texte=${get('#building-preview').textContent})`)
+      report('Bâtiment cible : survol et jauge utilisent bien 10 PV')
+    }
+  }
+  let game = win.fixtureGame
+  await deploy()
+  const escortPosition = () => game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 6 ? [{ row: r, column: c }] : []))[0]
+  const escort = escortPosition()
+  const soldiers = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.teamID === 0 && tile.unit.unitID <= 4 ? [{ row: r, column: c }] : []))
+  const speaker = soldiers.find(position => Math.abs(position.row - escort.row) + Math.abs(position.column - escort.column) === 1)
+  check(speaker, 'un soldat adjacent peut parler à la cible')
+  win.fixtureValidateMovement(speaker.row, speaker.column)
+  cell(escort).click()
+  check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
+  check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')
+  check(!get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`) || get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`).disabled, 'cible automatique hors contrôle direct')
+  const civilSprite = get('.tile-unit.piece-unit-6')
+  check(win.getComputedStyle(civilSprite, '::before').backgroundImage.includes('civil-animations'), 'sprite civil réel chargé dans la carte')
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  check(win.getComputedStyle(civilSprite, '::before').animationName === (reduced ? 'none' : 'sprite-poses'), 'animation civile respecte le réglage de mouvement réduit')
+  report('Escorte : déploiement, ouverture, dialogue à une action et intention alliée visible')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  check(get('#mission-objective').getBoundingClientRect().width <= 350 && !win.fixtureErrors.length, 'HUD lisible sur 360 px, sans erreur')
+  check(win.getComputedStyle(get('#map-table')).transform !== 'none' && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'carte isométrique et HUD plat aussi en mobile')
+  report('Vue mobile : HUD conservé et carte toujours isométrique')
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  check(picker().open && picker().getBoundingClientRect().width <= 360, 'carrousel adapté à 360 px')
+  check(get('#choose-objective').getBoundingClientRect().right <= 360 && card('escort').getBoundingClientRect().width < 360, 'carte et confirmation accessibles en mobile')
+  report('Carrousel mobile : carte sélectionnée, navigation et confirmation accessibles')
+  status.textContent = `PASS — ${results.children.length} contrôles des objectifs (${reduced ? 'mouvement réduit' : 'mouvement normal'})`
+  document.body.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL — ${error.message}`
+  document.body.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

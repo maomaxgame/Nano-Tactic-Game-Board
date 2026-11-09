@@ -13,8 +13,8 @@ await new Promise((resolve) => document.querySelector('#run').addEventListener('
 document.querySelector('#run').remove()
 status.textContent = `Running browser regression suite (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)…`
 const scenarios = new URLSearchParams(location.search).has('hud')
-  ? ['hud-clarity', 'tactical-readability', 'tactical-flow', 'forest-fire', 'missions', 'deployment', 'unit-selection']
-  : ['poison-display', 'hud-clarity', 'tactical-readability', 'medic', 'deployment', 'tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
+  ? ['objectives', 'hud-clarity', 'tactical-readability', 'tactical-flow', 'forest-fire', 'missions', 'deployment', 'unit-selection']
+  : ['objectives', 'poison-display', 'hud-clarity', 'tactical-readability', 'medic', 'deployment', 'tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
 let failures = 0
 for (const name of scenarios) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches

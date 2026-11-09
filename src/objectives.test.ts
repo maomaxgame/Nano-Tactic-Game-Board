@@ -1,0 +1,448 @@
+import { createGame, endTurn, moveUnit, runEnemyTurn, canStartBattle, deployUnit, deploymentCells, attackOutcome, attackForecast, attackRange, reachableCells, enemyAttackPreviews, enemyTurnActions, UNIT_STATS, type Game, type Position } from './game.js'
+import { chooseCell, missionObjective, missionText, matchStatus, enemyHoverPreview } from './interaction.js'
+import * as engine from './game.js'
+import type { Cell, UnitID, TeamID } from './map.js'
+import { createScenario } from './map.js'
+import { OBJECTIVES } from './objectives.js'
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+let failures = 0
+function test(name: string, run: () => void) {
+  try { run(); console.log(`✓ ${name}`) } catch (error) { failures++; console.error(`✗ ${name}: ${String(error)}`) }
+}
+const p = (row: number, column: number) => ({ row, column })
+function field(): Cell[][] {
+  const map: Cell[][] = Array.from({ length: 8 }, () => Array.from({ length: 12 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
+  map[0][0].unit = { unitID: 0, teamID: 0 }
+  map[1][0].unit = { unitID: 1, teamID: 0 }
+  map[0][2].buildingID = 1
+  map[7][11].unit = { unitID: 3, teamID: 1 }
+  map[6][11].groundTypeID = 4
+  map[7][10].groundTypeID = 4
+  return map
+}
+function mission(id: string, roll = 0, deployment = false): Game {
+  return Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
+}
+function tick(game: Game, random = () => 0) {
+  assert(endTurn(game), 'player turn must end')
+  runEnemyTurn(game, random)
+}
+function settle(game: Game) {
+  const unit = game.map[0][0].unit!
+  unit.moved = false
+  assert(moveUnit(game, p(0, 0), p(0, 0)), 'staying updates mission result')
+}
+
+test('timed building defense designates one 10-PV building and exactly 15 rounds', () => {
+  const game = mission('defend-building-timed')
+  const target = Reflect.get(game.mission, 'targetBuilding') as Position
+  assert(game.mission.turnLimit === 15 && game.mission.nextWaveTurn === 5, 'fixed duration and first wave')
+  assert(target?.row === 0 && target.column === 2 && game.map[0][2].buildingHealth === 10, 'designated building has 10 PV')
+  game.playerTurn = 15
+  game.completedRounds = 14
+  tick(game)
+  assert(game.winner === 0 && game.resultReason === 'defense', 'survive full round 15')
+  assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && !endTurn(game), 'terminal result cancels waves and freezes turns')
+})
+
+test('designated defense building loss fails while other buildings survive', () => {
+  const game = mission('defend-building-unlimited')
+  game.map[1][2].buildingID = 1
+  game.map[1][2].buildingHealth = 4
+  game.map[0][2].buildingHealth = 0
+  settle(game)
+  assert(game.winner === 1, 'designated target loss must fail')
+})
+
+test('unlimited defense has no deadline or reinforcement and wins on enemy elimination', () => {
+  for (const id of ['defend-building-unlimited', 'defend-civilians-unlimited']) {
+    const game = mission(id)
+    assert(game.mission.turnLimit === null && game.mission.nextWaveTurn === null, 'unlimited mode has no waves')
+    for (let round = 0; round < 16; round++) tick(game)
+    assert(game.winner === null && game.map.flat().filter(cell => cell.unit?.teamID === 1).length === 1, 'still playable without new enemies')
+    game.map[7][11].unit = null
+    settle(game)
+    assert(Number(game.winner) === 0, 'elimination wins with target protected')
+  }
+})
+
+test('civilian defense generates 1–3 controllable 5-PV civilians with partial losses allowed', () => {
+  for (const [roll, expected] of [[0, 1], [.5, 2], [.99999, 3]]) {
+    const game = mission('defend-civilians-timed', roll)
+    const civilians = game.map.flat().filter(cell => Number(cell.unit?.unitID) === 5)
+    assert(civilians.length === expected && civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'inclusive random civilian count, health and team')
+    for (const cell of civilians.slice(1)) cell.unit = null
+    settle(game)
+    assert(game.winner === null, 'one surviving civil keeps mission active')
+    civilians[0].unit = null
+    settle(game)
+    assert(Number(game.winner) === 1, 'losing every civil fails')
+  }
+})
+
+test('timed defense announces 1–3 ordinary enemies on turn 4, spawns on 5 and schedules 10', () => {
+  const game = mission('defend-building-timed')
+  while (game.playerTurn < 4) tick(game, () => .99999)
+  assert(game.mission.spawns.length === 3 && game.mission.spawns.every(spawn => spawn.unitID <= 4), 'announced wave uses ordinary enemy pool')
+  tick(game, () => .99999)
+  assert(game.playerTurn === 5 && game.mission.nextWaveTurn === 10 && !game.mission.spawns.length, 'fixed five-turn interval')
+  assert(game.map.flat().filter(cell => cell.unit?.teamID === 1).length === 4, 'three reinforcements arrive')
+})
+
+test('clearing current enemies cancels announced timed reinforcements', () => {
+  const game = mission('defend-building-timed')
+  while (game.playerTurn < 4) tick(game)
+  game.map[7][11].unit = null
+  settle(game)
+  assert(game.winner === 0 && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'win does not wait for future waves')
+})
+
+test('objective setup keeps civilians on the board while deploying only soldiers', () => {
+  const game = mission('defend-civilians-unlimited', .99999, true)
+  assert(game.pendingDeployment.length === 2 && game.map.flat().filter(cell => Number(cell.unit?.unitID) === 5).length === 3, 'civilian targets are preplaced, not in deployment queue')
+  while (game.pendingDeployment.length) {
+    const next = deploymentCells(game).find(position => !game.map[position.row][position.column].unit)!
+    assert(deployUnit(game, null, next), 'soldier can deploy around preplaced objectives')
+  }
+  assert(canStartBattle(game), 'preplaced civilians do not block battle start')
+})
+
+test('boss mission generates one 10-PV variant with 4–7 ordinary guards near it', () => {
+  for (const [roll, count, bossID] of [[0, 4, 7], [.5, 6, 8], [.99999, 7, 9]]) {
+    const game = mission('mini-boss', roll)
+    const units = game.map.flat().flatMap(cell => cell.unit ? [cell.unit] : [])
+    const bosses = units.filter(unit => Number(unit.unitID) >= 7)
+    assert(bosses.length === 1 && Number(bosses[0].unitID) === bossID && bosses[0].health === 10, 'one randomly selected boss variant')
+    assert(units.filter(unit => unit.teamID === 1 && unit.unitID <= 4).length === count, 'inclusive random guard count')
+    assert(game.winner === null, 'boss mission starts active')
+  }
+})
+
+test('destroy-building and escort missions keep their own goals after enemy elimination', () => {
+  for (const id of ['destroy-building', 'escort']) {
+    const game = mission(id)
+    game.map[7][11].unit = null
+    settle(game)
+    assert(game.winner === null, 'enemy elimination cannot bypass target mission')
+    if (id === 'destroy-building') {
+      const target = Reflect.get(game.mission, 'targetBuilding') as Position
+      assert(game.map[target.row][target.column].buildingHealth === 10, 'destruction target has 10 PV')
+    } else {
+      const escort = game.map.flat().find(cell => Number(cell.unit?.unitID) === 6)?.unit
+      assert(escort?.teamID === 0 && escort.health === 5 && Boolean(Reflect.get(game.mission, 'extraction')), 'allied escort and extraction are placed')
+    }
+  }
+})
+
+function place(game: Game, position: Position, unitID: UnitID, teamID: TeamID, health: number = UNIT_STATS[unitID].health) {
+  const unit = { unitID, teamID, health, moved: false, attacked: false }
+  game.map[position.row][position.column].unit = unit
+  return unit
+}
+
+test('civil moves one cell in phase one then pushes an ally without direct damage in phase two', () => {
+  const game = mission('defend-civilians-unlimited')
+  for (const row of game.map) for (const cell of row) if (cell.unit?.unitID === 5) cell.unit = null
+  const civil = place(game, p(3, 3), 5, 0)
+  const ally = place(game, p(3, 4), 0, 0)
+  assert(reachableCells(game, p(3, 3)).every(next => Math.abs(next.row - 3) + Math.abs(next.column - 3) === 1), 'one cell movement')
+  assert(attackOutcome(game, p(3, 3), p(3, 4)) === null, 'no action before movement validation')
+  assert(moveUnit(game, p(3, 3), p(3, 3)), 'stay validates phase one')
+  const result = chooseCell(game, p(3, 3), p(3, 4))
+  assert(result.effect?.kind === 'attack' && civil.attacked && game.map[3][5].unit === ally && ally.health === 5, 'ordinary ally click executes civilian push')
+})
+
+test('boss Rifle keeps cardinal range and hits first obstacle for four damage', () => {
+  const game = createGame(field(), () => 0)
+  place(game, p(3, 3), 8, 1)
+  const victim = place(game, p(3, 6), 1, 0)
+  game.turn = 1
+  assert(!attackRange(game, p(3, 3)).some(next => next.row === 2 && next.column === 4), 'no diagonal rifle shots')
+  const preview = attackForecast(game, p(3, 3), p(3, 11))
+  assert(preview?.impact?.column === 6 && preview.damage === 4 && victim.health === 7, 'first unit intercepts without preview mutation')
+  const actual = attackOutcome(game, p(3, 3), p(3, 11))
+  assert(actual?.damage === 4 && Number(victim.health) === 3, 'live damage matches preview')
+})
+
+test('boss grenade damages center by three and all other Manhattan radius-two cells by two', () => {
+  const game = createGame(field(), () => 0)
+  place(game, p(3, 2), 9, 1)
+  place(game, p(3, 7), 0, 0)
+  place(game, p(1, 7), 1, 0)
+  place(game, p(2, 8), 2, 0)
+  const outside = place(game, p(0, 7), 1, 0)
+  game.turn = 1
+  const before = JSON.stringify(game)
+  const preview = attackForecast(game, p(3, 2), p(3, 7))
+  assert(preview?.blast?.length === 13 && preview.damage === 3, 'radius two contains 13 tiles')
+  assert(preview.effects.filter(effect => effect.damage === 2).length === 2, 'outer ring and inner neighbors share two damage')
+  assert(JSON.stringify(game) === before, 'forecast is pure')
+  const actual = attackOutcome(game, p(3, 2), p(3, 7))
+  assert(JSON.stringify(actual) === JSON.stringify(preview) && outside.health === 7, 'actual blast exactly matches forecast and excludes radius three')
+})
+
+test('boss melee uses five damage and killing the boss wins with guards still alive', () => {
+  const game = mission('mini-boss')
+  const bossPosition = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.unitID === 7 ? [p(row, column)] : []))[0]
+  const boss = game.map[bossPosition.row][bossPosition.column].unit!
+  game.map[bossPosition.row][bossPosition.column].unit = null
+  place(game, p(4, 4), 7, 1)
+  const victim = place(game, p(4, 5), 1, 0)
+  game.turn = 1
+  const strike = attackOutcome(game, p(4, 4), p(4, 5))
+  assert(strike?.effects[0].damage === 5 && victim.health === 2, 'five direct melee damage')
+  game.map[4][4].unit = null
+  boss.health = 0
+  game.turn = 0
+  settle(game)
+  assert(game.winner === 0 && game.map.flat().some(cell => cell.unit?.guard), 'boss elimination completes objective without clearing guards')
+})
+
+test('destruction target accepts melee and is excluded from friendly building-loss bonus', () => {
+  const game = mission('destroy-building')
+  game.secondaryObjective.id = 'no-building-loss'
+  game.map[0][2].buildingHealth = 4
+  const hero = game.map[0][0].unit!
+  game.map[0][0].unit = null
+  game.map[0][1].unit = hero
+  hero.moved = true
+  const strike = attackOutcome(game, p(0, 1), p(0, 2))
+  assert(strike?.damage === 4 && game.winner === 0 && !game.secondaryObjective.failed, 'destroying adverse target is victory, not friendly loss')
+})
+
+test('boss prioritizes lowest-health player when planning its rifle shot', () => {
+  const map = field()
+  map[0][4].unit = { unitID: 4, teamID: 0 }
+  map[4][8].unit = { unitID: 1, teamID: 0 }
+  map[4][4].unit = { unitID: 8, teamID: 1 }
+  const game = createGame(map, () => 0)
+  const boss = enemyAttackPreviews(game).find(plan => plan.from.row === 4 && plan.from.column === 4)
+  assert(boss?.to?.row === 0 && boss.to.column === 4, 'fragile Medic takes priority over healthier Rifle')
+})
+
+test('boss targets the nearest player when fragile targets have equal health', () => {
+  const map = field().map(cells => cells.map(cell => ({ ...cell, buildingID: 0, unit: null }))) as Cell[][]
+  map[0][4].unit = { unitID: 4, teamID: 0 }
+  map[4][5].unit = { unitID: 4, teamID: 0 }
+  map[4][4].unit = { unitID: 8, teamID: 1 }
+  const game = createGame(map, () => 0)
+  const boss = enemyAttackPreviews(game).find(plan => plan.from.row === 4 && plan.from.column === 4)
+  assert(boss?.to?.row === 4 && boss.to.column === 5, 'equal-health priority uses distance before grid order')
+})
+
+test('boss advances to a safe frontier when a river prevents a complete attack route', () => {
+  const map = field().map(cells => cells.map(cell => ({ ...cell, buildingID: 0, unit: null }))) as Cell[][]
+  for (const cells of map) cells[4].groundTypeID = 1
+  map[3][4].buildingID = 3
+  map[3][7].unit = { unitID: 7, teamID: 1 }
+  map[3][1].unit = { unitID: 0, teamID: 0 }
+  const game = createGame(map, () => 0)
+  const boss = game.map[3][7].unit!
+  tick(game)
+  const position = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit === boss ? [p(row, column)] : []))[0]
+  assert(position.column < 7 && position.column >= 5, 'approach player as far as safe terrain permits')
+  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const tile = game.map[position.row + dr]?.[position.column + dc]
+    assert(!tile || tile.groundTypeID !== 1 || tile.buildingID === 3, 'frontier never borders unbridged water')
+  }
+  const before = { ...position }
+  tick(game)
+  assert(game.map[before.row][before.column].unit === boss, 'wait at the safe frontier without stepping beside river water')
+})
+
+test('boss movement paths never step beside unbridged water', () => {
+  const game = createGame(field(), () => 0)
+  place(game, p(3, 8), 7, 1)
+  game.map[3][6].groundTypeID = 1
+  game.turn = 1
+  const moves = reachableCells(game, p(3, 8))
+  assert(moves.length > 0 && !moves.some(next => Math.abs(next.row - 3) + Math.abs(next.column - 6) <= 1), 'boss avoids shore and drowning tiles')
+})
+
+test('boss moves before guards and ordinary guards stay within three tiles while following', () => {
+  const game = mission('mini-boss')
+  const initialBoss = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.unitID === 7 ? [p(row, column)] : []))[0]
+  for (const intent of game.enemyIntents) intent.offset = null
+  assert(endTurn(game), 'begin enemy turn')
+  const moves = Array.from(enemyTurnActions(game, () => 0)).filter(action => action.kind === 'move')
+  assert(moves[0]?.from.row === initialBoss.row && moves[0].from.column === initialBoss.column, 'formation moves boss first')
+  const boss = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.unitID === 7 ? [p(row, column)] : []))[0]
+  assert(boss.column < initialBoss.column, 'boss advances toward player')
+  assert(game.map.every((cells, row) => cells.every((cell, column) => !cell.unit?.guard || Math.abs(row - boss.row) + Math.abs(column - boss.column) <= 3)), 'guards follow and keep proximity')
+})
+
+test('AI movement simulations never apply radius-two collateral damage to live units', () => {
+  const map = field()
+  map[4][2].unit = { unitID: 9, teamID: 1 }
+  map[4][7].unit = { unitID: 1, teamID: 0 }
+  map[2][7].unit = { unitID: 1, teamID: 0 }
+  const game = createGame(map, () => 0)
+  for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 20
+  game.map[4][7].unit!.health = 4
+  for (const intent of game.enemyIntents) intent.offset = null
+  const before = game.map.flat().filter(cell => cell.unit?.teamID === 0).map(cell => cell.unit!.health).join(',')
+  assert(endTurn(game), 'begin enemy move')
+  const first = enemyTurnActions(game, () => 0).next()
+  const after = game.map.flat().filter(cell => cell.unit?.teamID === 0).map(cell => cell.unit!.health).join(',')
+  assert(first.value?.kind === 'move' && before === after, 'planning movement cannot mutate real collateral victims')
+})
+
+test('enemies do not deliberately shoot their own designated destruction building', () => {
+  const map = field()
+  map[0][3].unit = { unitID: 1, teamID: 1 }
+  const game = createGame(map, () => 0, false, 'destroy-building')
+  const rifle = enemyAttackPreviews(game).find(plan => plan.from.row === 0 && plan.from.column === 3)
+  assert(!rifle?.outcome?.effects.some(effect => effect.target === 'building' && effect.position.row === 0 && effect.position.column === 2), 'enemy AI protects its own objective building')
+})
+
+function talk(game: Game, from = p(0, 0), to = p(0, 1)): boolean {
+  const action = Reflect.get(engine, 'talkToEscort') as ((game: Game, from: Position, to: Position) => boolean) | undefined
+  assert(typeof action === 'function', 'escort dialogue action must exist')
+  return action(game, from, to)
+}
+function escortPreview(game: Game): { from: Position, to: Position, path: Position[] } | null {
+  const preview = Reflect.get(engine, 'escortMovementPreview') as ((game: Game) => { from: Position, to: Position, path: Position[] } | null) | undefined
+  assert(typeof preview === 'function', 'escort movement intent must exist')
+  return preview(game)
+}
+
+test('adjacent escort dialogue uses phase-two action exactly once and prevents movement undo', () => {
+  const game = mission('escort')
+  assert(!talk(game), 'phase-one movement must be validated first')
+  assert(moveUnit(game, p(0, 0), p(0, 0)), 'stay validates first phase')
+  assert(!talk(game, p(0, 0), p(1, 1)), 'dialogue requires adjacent actual escort')
+  assert(talk(game) && game.mission.escortActive === true && game.map[0][0].unit!.attacked, 'one action activates escort')
+  assert(!talk(game) && !engine.canUndoMovement(game), 'dialogue cannot repeat or be undone')
+})
+
+test('ordinary escort click activates dialogue while the NPC remains uncontrollable', () => {
+  const game = mission('escort')
+  assert(reachableCells(game, p(0, 1)).length === 0 && attackRange(game, p(0, 1)).length === 0, 'NPC has no manual move or attack')
+  assert(!moveUnit(game, p(0, 1), p(0, 1)) && !moveUnit(game, p(0, 1), p(1, 1)), 'NPC cannot be moved or validated manually')
+  assert(moveUnit(game, p(0, 0), p(0, 0)), 'soldier movement validated')
+  chooseCell(game, p(0, 0), p(0, 1))
+  assert(game.mission.escortActive === true && game.map[0][0].unit!.attacked, 'normal adjacent click talks instead of selecting or attacking target')
+  for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) Object.assign(cell.unit, { moved: true, attacked: true })
+  assert(!engine.hasAvailableActions(game), 'automatic escort cannot keep player action phase open')
+})
+
+test('escort announces one legal cell, waits on blocked routes and recalculates when freed', () => {
+  const game = mission('escort')
+  assert(escortPreview(game) === null, 'no movement before dialogue')
+  game.map[0][0].unit!.moved = true
+  assert(talk(game), 'activate escort')
+  const next = escortPreview(game)
+  assert(next?.to.row === 1 && next.to.column === 1 && next.path.length === 1, 'one cell, avoids live building and soldiers')
+  game.map[1][1].groundTypeID = 4
+  assert(escortPreview(game) === null, 'no route means wait')
+  game.map[1][1].groundTypeID = 2
+  game.mission.extraction = p(1, 0)
+  assert(escortPreview(game) === null, 'occupied extraction means wait')
+  game.map[2][0].unit = game.map[1][0].unit
+  game.map[1][0].unit = null
+  assert(escortPreview(game)?.to.column === 1, 'route recalculated after obstacle is removed')
+})
+
+test('escort movement occurs before enemy attacks and previews use the future intercept', () => {
+  const map = field()
+  map[1][5].unit = { unitID: 1, teamID: 1 }
+  const game = createGame(map, () => 0, false, 'escort')
+  game.map[0][0].unit!.moved = true
+  assert(talk(game), 'activate escort')
+  const before = JSON.stringify(game)
+  const rifle = enemyAttackPreviews(game).find(plan => plan.from.row === 1 && plan.from.column === 5)
+  assert(rifle?.outcome?.effects.some(effect => effect.unit?.unitID === 6 && effect.position.row === 1 && effect.position.column === 1), 'forecast resolves after allied auto movement')
+  assert(JSON.stringify(game) === before, 'preview does not move or damage real escort')
+  const announced = escortPreview(game)!
+  assert(endTurn(game), 'end player turn')
+  const actions = enemyTurnActions(game, () => 0)
+  const first = actions.next().value
+  assert(first?.kind === 'move' && first.from.row === announced.from.row && first.from.column === announced.from.column
+    && first.to.row === announced.to.row && first.to.column === announced.to.column, 'first actual action matches announced move')
+  const second = actions.next().value
+  assert(second?.kind === 'attack' && game.map[1][1].unit?.unitID === 6 && game.map[1][1].unit?.health === 2, 'enemy attack follows and hits the moved ally')
+})
+
+test('live extraction wins before enemy actions and freezes terminal escort state', () => {
+  const game = mission('escort')
+  game.map[0][0].unit!.moved = true
+  assert(talk(game), 'activate escort')
+  game.mission.extraction = p(1, 1)
+  assert(endTurn(game), 'begin automatic movement')
+  const actions = Array.from(enemyTurnActions(game, () => 0))
+  assert(actions.length === 1 && actions[0].kind === 'move' && game.winner === 0, 'extraction completes mission before any enemy action')
+  assert(escortPreview(game) === null && !endTurn(game), 'no extra movement after extraction')
+})
+
+test('losing every soldier or the escort fails before and after dialogue', () => {
+  for (const active of [false, true]) for (const target of ['soldiers', 'escort']) {
+    const game = mission('escort')
+    game.mission.escortActive = active
+    if (target === 'soldiers') {
+      game.map[0][0].unit = null
+      game.map[1][0].unit = null
+      place(game, p(3, 3), 0, 0, 1)
+      place(game, p(3, 4), 0, 1)
+      game.turn = 1
+      assert(attackOutcome(game, p(3, 4), p(3, 3)) !== null, 'last soldier is killed by real attack')
+    } else {
+      game.map[0][1].unit!.health = 1
+      place(game, p(1, 1), 0, 1)
+      game.turn = 1
+      assert(attackOutcome(game, p(1, 1), p(0, 1)) !== null, 'escort is killed by real attack')
+    }
+    assert(game.winner === 1 && escortPreview(game) === null, 'both losses fail irrespective of dialogue state')
+  }
+})
+
+test('objective HUD reports designated building health, living civilians and escort state', () => {
+  const defense = mission('defend-building-timed')
+  defense.map[0][2].buildingHealth = 3
+  assert(missionText(defense).includes('15') && missionObjective(defense).includes('3/10 PV'), 'designated defense health and fixed duration')
+  const civilians = mission('defend-civilians-unlimited', .99999)
+  civilians.map.flat().find(cell => cell.unit?.unitID === 5)!.unit = null
+  assert(missionObjective(civilians).includes('2/3'), 'surviving civilian count')
+  const escort = mission('escort')
+  assert(missionObjective(escort).toLowerCase().includes('parler'), 'dialogue instruction before activation')
+  escort.map[0][0].unit!.moved = true
+  assert(talk(escort) && missionObjective(escort).includes('Extraction'), 'extraction progress after activation')
+  const destruction = mission('destroy-building')
+  destruction.map[0][2].buildingHealth = 0
+  settle(destruction)
+  assert(matchStatus(destruction).includes('bâtiment cible détruit'), 'result explains destruction objective instead of generic defense')
+})
+
+test('boss grenade hover describes actual outer damage and radius', () => {
+  const map = field()
+  map[4][4].unit = { unitID: 9, teamID: 1 }
+  map[4][7].unit = { unitID: 1, teamID: 0 }
+  const game = createGame(map, () => 0)
+  const text = enemyHoverPreview(game, p(4, 4))?.text ?? ''
+  assert(text.includes('3 dégâts au centre') && text.includes('2 dégâts') && text.includes('rayon de 2'), 'boss blast forecast reports its own stats')
+})
+
+test('every objective initializes on real generated terrain without mutating its map or losing the squad', () => {
+  for (let seed = 1; seed <= 12; seed++) for (const objective of OBJECTIVES) {
+    let value = seed
+    const random = () => { value = (value * 1664525 + 1013904223) >>> 0; return value / 4294967296 }
+    const map = createScenario(seed % 2 ? 10 : 14, seed % 2 ? 12 : 16, null, random)
+    const before = JSON.stringify(map)
+    const game = createGame(map, random, true, objective.id)
+    assert(game.winner === null && game.pendingDeployment.length === 5, `valid mission and full deployment squad: ${objective.id}, seed ${seed}`)
+    assert(JSON.stringify(map) === before, 'mission setup preserves original generated map')
+    if (objective.id === 'mini-boss') {
+      const boss = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit && cell.unit.unitID >= 7 ? [p(row, column)] : []))[0]
+      const guards = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.guard ? [p(row, column)] : []))
+      assert(guards.length >= 4 && guards.length <= 7 && guards.every(guard => Math.abs(guard.row - boss.row) + Math.abs(guard.column - boss.column) <= 3), 'whole guard group starts in proximity')
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const tile = game.map[boss.row + dr]?.[boss.column + dc]
+        assert(!tile || tile.groundTypeID !== 1 || tile.buildingID === 3, 'boss never starts on an unsafe shore')
+      }
+    }
+  }
+})
+
+if (failures) throw new Error(`${failures} objective checks failed`)

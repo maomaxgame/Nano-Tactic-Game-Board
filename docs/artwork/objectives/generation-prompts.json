@@ -1,0 +1,133 @@
+[
+  {
+    "name": "civil",
+    "stage": "01-artwork",
+    "prompt": "Use case: stylized-concept. Asset type: original concept artwork for a new CIVILIAN in the existing Nano Tactic pixel-art tactical game. Reference is STYLE ONLY: match crisp dark outlines, compact human proportions, restrained teal/grey palette and chunky pixel shading. Draw ONE complete unarmed human civilian, full body including boots, neutral ready stance, facing diagonally right, cream hood with visible face, teal civilian jacket, warm ochre scarf, small plain shoulder bag, no helmet, no armor, no weapons. Readable gentle civilian silhouette distinct from soldiers, suitable for pushing with two hands. Original human character, never a mech. 2D artwork, transparent RGBA background with generous even padding, feet around 86% vertical baseline. No text, labels, grid, scenery, ground, floor shadow, UI or extra characters.",
+    "references": [
+      "../../isometric/unit-isometric-base.png"
+    ]
+  },
+  {
+    "name": "civil",
+    "stage": "02-reference-model",
+    "references": [
+      "01-artwork.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: clean neutral 2D REFERENCE MODEL for the civil game character. Input 1 is the actual concept artwork and defines its exact identity, clothing, face, palette, proportions and equipment. Input 2 is neighboring existing human soldiers and defines the crisp pixel-cluster outlines and game scale. Derive ONE complete human character in a neutral ready stance from input 1, preserving every identity detail and equipment. Face diagonally right, elevated three-quarter view; stable planted feet; relaxed but prepared arms; same body shape, same clothing and colors. No new design, no mech, no extra people. Full figure fits inside generous even padding; feet at vertical 86%, body centered x50%. Transparent RGBA background, no tile, floor shadow, ground, scene, text, labels, frame, grid, UI or special effects. This sheet will serve as fixed identity reference for later isometric sprite and coherent animation."
+  },
+  {
+    "name": "cutter",
+    "stage": "01-artwork",
+    "prompt": "Use case: stylized-concept. Asset type: original 2D concept artwork for the CUTTER MINI-BOSS in Nano Tactic. Reference is STYLE ONLY: match original compact HUMAN soldiers, crisp dark outlines, chunky pixel clusters, muted coral red enemy uniforms and grey armor, three-quarter elevated camera and lighting. Create ONE full-body veteran enemy human mini-boss with broad heavy cleaver in both hands, thick angular forearm armor and a ragged dark waist cloth, aggressive blade ready pose. More imposing than standard soldier, distinctive broad silhouette, human scale not mech or monster. Dark coral helmet, readable warm face, boots, all equipment fully inside canvas, facing diagonally right. Transparent RGBA background and generous padding, foot baseline around 86%. No text, labels, grids, scenery, floor, shadow, UI, projectiles or extra characters."
+  },
+  {
+    "name": "cutter",
+    "stage": "02-reference-model",
+    "references": [
+      "01-artwork.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: clean neutral 2D REFERENCE MODEL for the cutter game character. Input 1 is the actual concept artwork and defines its exact identity, clothing, face, palette, proportions and equipment. Input 2 is neighboring existing human soldiers and defines the crisp pixel-cluster outlines and game scale. Derive ONE complete human character in a neutral ready stance from input 1, preserving every identity detail and equipment. Face diagonally right, elevated three-quarter view; stable planted feet; relaxed but prepared arms; same body shape, same clothing and colors. No new design, no mech, no extra people. Full figure fits inside generous even padding; feet at vertical 86%, body centered x50%. Transparent RGBA background, no tile, floor shadow, ground, scene, text, labels, frame, grid, UI or special effects. This sheet will serve as fixed identity reference for later isometric sprite and coherent animation."
+  },
+  {
+    "name": "rifle",
+    "stage": "01-artwork",
+    "prompt": "Use case: stylized-concept. Asset type: original 2D concept artwork for the RIFLE MINI-BOSS in Nano Tactic. Reference is STYLE ONLY: match original compact HUMAN soldiers, crisp dark outlines, chunky pixel clusters, muted coral red enemy uniforms and grey armor, three-quarter elevated camera and lighting. Create ONE full-body veteran enemy human mini-boss with oversized long heavy rifle with wooden stock, distinctive high grey shoulder armor and short charcoal cape, two-handed rifle ready pose. More imposing than standard soldier, distinctive broad silhouette, human scale not mech or monster. Dark coral helmet, readable warm face, boots, all equipment fully inside canvas, facing diagonally right. Transparent RGBA background and generous padding, foot baseline around 86%. No text, labels, grids, scenery, floor, shadow, UI, projectiles or extra characters."
+  },
+  {
+    "name": "rifle",
+    "stage": "02-reference-model",
+    "references": [
+      "01-artwork.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: clean neutral 2D REFERENCE MODEL for the rifle game character. Input 1 is the actual concept artwork and defines its exact identity, clothing, face, palette, proportions and equipment. Input 2 is neighboring existing human soldiers and defines the crisp pixel-cluster outlines and game scale. Derive ONE complete human character in a neutral ready stance from input 1, preserving every identity detail and equipment. Face diagonally right, elevated three-quarter view; stable planted feet; relaxed but prepared arms; same body shape, same clothing and colors. No new design, no mech, no extra people. Full figure fits inside generous even padding; feet at vertical 86%, body centered x50%. Transparent RGBA background, no tile, floor shadow, ground, scene, text, labels, frame, grid, UI or special effects. This sheet will serve as fixed identity reference for later isometric sprite and coherent animation."
+  },
+  {
+    "name": "grenade",
+    "stage": "01-artwork",
+    "prompt": "Use case: stylized-concept. Asset type: original 2D concept artwork for the GRENADE MINI-BOSS in Nano Tactic. Reference is STYLE ONLY: match original compact HUMAN soldiers, crisp dark outlines, chunky pixel clusters, muted coral red enemy uniforms and grey armor, three-quarter elevated camera and lighting. Create ONE full-body veteran enemy human mini-boss with large compact grenade launcher with cylindrical chamber, bulky backpack with visible round grenade canisters, chunky shoulder pads, braced launcher ready pose. More imposing than standard soldier, distinctive broad silhouette, human scale not mech or monster. Dark coral helmet, readable warm face, boots, all equipment fully inside canvas, facing diagonally right. Transparent RGBA background and generous padding, foot baseline around 86%. No text, labels, grids, scenery, floor, shadow, UI, projectiles or extra characters."
+  },
+  {
+    "name": "grenade",
+    "stage": "02-reference-model",
+    "references": [
+      "01-artwork.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: clean neutral 2D REFERENCE MODEL for the grenade game character. Input 1 is the actual concept artwork and defines its exact identity, clothing, face, palette, proportions and equipment. Input 2 is neighboring existing human soldiers and defines the crisp pixel-cluster outlines and game scale. Derive ONE complete human character in a neutral ready stance from input 1, preserving every identity detail and equipment. Face diagonally right, elevated three-quarter view; stable planted feet; relaxed but prepared arms; same body shape, same clothing and colors. No new design, no mech, no extra people. Full figure fits inside generous even padding; feet at vertical 86%, body centered x50%. Transparent RGBA background, no tile, floor shadow, ground, scene, text, labels, frame, grid, UI or special effects. This sheet will serve as fixed identity reference for later isometric sprite and coherent animation."
+  },
+  {
+    "name": "civil",
+    "stage": "03-isometric-base",
+    "references": [
+      "02-reference-model.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: ISOMETRIC 2D BASE SPRITE for Nano Tactic civil. Image 1 is the actual reference model and fixes exact character identity, palette, proportions, clothing and equipment. Image 2 is existing game soldiers and fixes the elevated isometric camera, pixel density and lighting. Derive ONE production-ready full body sprite from image 1, facing diagonally right, camera elevated 35 degrees matching image 2, compact stable stance. Preserve every feature and equipment of image 1 with crisp dark pixel outlines and chunky restrained pixel clusters. Unarmed civilian in cream hood, teal jacket, ochre scarf, grey bag, hands ready for a push. Equal transparent margins, whole figure and equipment within canvas, feet planted at vertical 86%, center x50%; no cropping. Transparent RGBA background without floor, tile, shadow, scenery, extra people, labels, text, UI or effects. This exact sprite must remain identity reference for all future idle, attack and hurt frames."
+  },
+  {
+    "name": "cutter",
+    "stage": "03-isometric-base",
+    "references": [
+      "02-reference-model.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: ISOMETRIC 2D BASE SPRITE for Nano Tactic cutter. Image 1 is the actual reference model and fixes exact character identity, palette, proportions, clothing and equipment. Image 2 is existing game soldiers and fixes the elevated isometric camera, pixel density and lighting. Derive ONE production-ready full body sprite from image 1, facing diagonally right, camera elevated 35 degrees matching image 2, compact stable stance. Preserve every feature and equipment of image 1 with crisp dark pixel outlines and chunky restrained pixel clusters. Imposing human enemy mini-boss in coral uniform and grey armor, distinctive weapon and silhouette preserved; never mech. Equal transparent margins, whole figure and equipment within canvas, feet planted at vertical 86%, center x50%; no cropping. Transparent RGBA background without floor, tile, shadow, scenery, extra people, labels, text, UI or effects. This exact sprite must remain identity reference for all future idle, attack and hurt frames."
+  },
+  {
+    "name": "rifle",
+    "stage": "03-isometric-base",
+    "references": [
+      "02-reference-model.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: ISOMETRIC 2D BASE SPRITE for Nano Tactic rifle. Image 1 is the actual reference model and fixes exact character identity, palette, proportions, clothing and equipment. Image 2 is existing game soldiers and fixes the elevated isometric camera, pixel density and lighting. Derive ONE production-ready full body sprite from image 1, facing diagonally right, camera elevated 35 degrees matching image 2, compact stable stance. Preserve every feature and equipment of image 1 with crisp dark pixel outlines and chunky restrained pixel clusters. Imposing human enemy mini-boss in coral uniform and grey armor, distinctive weapon and silhouette preserved; never mech. Equal transparent margins, whole figure and equipment within canvas, feet planted at vertical 86%, center x50%; no cropping. Transparent RGBA background without floor, tile, shadow, scenery, extra people, labels, text, UI or effects. This exact sprite must remain identity reference for all future idle, attack and hurt frames."
+  },
+  {
+    "name": "grenade",
+    "stage": "03-isometric-base",
+    "references": [
+      "02-reference-model.png",
+      "../../isometric/unit-isometric-base.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: ISOMETRIC 2D BASE SPRITE for Nano Tactic grenade. Image 1 is the actual reference model and fixes exact character identity, palette, proportions, clothing and equipment. Image 2 is existing game soldiers and fixes the elevated isometric camera, pixel density and lighting. Derive ONE production-ready full body sprite from image 1, facing diagonally right, camera elevated 35 degrees matching image 2, compact stable stance. Preserve every feature and equipment of image 1 with crisp dark pixel outlines and chunky restrained pixel clusters. Imposing human enemy mini-boss in coral uniform and grey armor, distinctive weapon and silhouette preserved; never mech. Equal transparent margins, whole figure and equipment within canvas, feet planted at vertical 86%, center x50%; no cropping. Transparent RGBA background without floor, tile, shadow, scenery, extra people, labels, text, UI or effects. This exact sprite must remain identity reference for all future idle, attack and hurt frames."
+  },
+  {
+    "name": "civil",
+    "stage": "04-animation-source",
+    "references": [
+      "03-isometric-base.png",
+      "02-reference-model.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: production transparent animation SPRITE SHEET for Nano Tactic civil. Image 1 is actual isometric base; image 2 is its actual reference model. Preserve exactly this HUMAN character, identity, equipment, palette, isometric 35-degree elevated viewpoint, crisp pixel-cluster shading and outlines. OUTPUT EXACTLY TWO COLUMNS by THREE ROWS of SIX equal SQUARE cells, portrait aspect ratio 2:3, no gaps or grid. One complete full-body sprite centered inside each cell. TOP ROW: idle A neutral ready pose, idle B gentle articulated shoulder/forearm breathing, head and feet stable. MIDDLE ROW: attack A: torso leans back slightly, both elbows bent with open palms near chest; attack B: both arms extend forward in a clear two-handed push, torso leans forward, feet planted. BOTTOM ROW: hurt A head and shoulders recoil away with elbows pulling inward; hurt B shoulders partially recover, same feet and equipment. Two genuinely separately DRAWN poses per row, not transforms, not repeated identical sprites, not color flashes. Keep scale identical, each figure within middle 70% of its cell, center x50%, fixed feet baseline y86% within EVERY cell; generous transparent padding to prevent any anatomy or weapon crossing cell boundaries. Full feet, head, bags and equipment visible. Same planted feet positions and ground pivot in all six cells. True transparent RGBA alpha everywhere outside silhouettes. NO floor, ground, shadow, pedestal, text, labels, UI, panels, frame, cell borders, scenery, effects, projectiles or additional characters. Do not redesign character between frames."
+  },
+  {
+    "name": "cutter",
+    "stage": "04-animation-source",
+    "references": [
+      "03-isometric-base.png",
+      "02-reference-model.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: production transparent animation SPRITE SHEET for Nano Tactic cutter. Image 1 is actual isometric base; image 2 is its actual reference model. Preserve exactly this HUMAN character, identity, equipment, palette, isometric 35-degree elevated viewpoint, crisp pixel-cluster shading and outlines. OUTPUT EXACTLY TWO COLUMNS by THREE ROWS of SIX equal SQUARE cells, portrait aspect ratio 2:3, no gaps or grid. One complete full-body sprite centered inside each cell. TOP ROW: idle A neutral ready pose, idle B gentle articulated shoulder/forearm breathing, head and feet stable. MIDDLE ROW: attack A: elbows draw the same heavy cleaver back above the shoulder, compact wind-up fully inside frame; attack B: elbows and torso drive the same cleaver forward and downward in a short decisive melee slash, feet planted. BOTTOM ROW: hurt A head and shoulders recoil away with elbows pulling inward; hurt B shoulders partially recover, same feet and equipment. Two genuinely separately DRAWN poses per row, not transforms, not repeated identical sprites, not color flashes. Keep scale identical, each figure within middle 70% of its cell, center x50%, fixed feet baseline y86% within EVERY cell; generous transparent padding to prevent any anatomy or weapon crossing cell boundaries. Full feet, head, bags and equipment visible. Same planted feet positions and ground pivot in all six cells. True transparent RGBA alpha everywhere outside silhouettes. NO floor, ground, shadow, pedestal, text, labels, UI, panels, frame, cell borders, scenery, effects, projectiles or additional characters. Do not redesign character between frames."
+  },
+  {
+    "name": "rifle",
+    "stage": "04-animation-source",
+    "references": [
+      "03-isometric-base.png",
+      "02-reference-model.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: production transparent animation SPRITE SHEET for Nano Tactic rifle. Image 1 is actual isometric base; image 2 is its actual reference model. Preserve exactly this HUMAN character, identity, equipment, palette, isometric 35-degree elevated viewpoint, crisp pixel-cluster shading and outlines. OUTPUT EXACTLY TWO COLUMNS by THREE ROWS of SIX equal SQUARE cells, portrait aspect ratio 2:3, no gaps or grid. One complete full-body sprite centered inside each cell. TOP ROW: idle A neutral ready pose, idle B gentle articulated shoulder/forearm breathing, head and feet stable. MIDDLE ROW: attack A: shoulder brings same long rifle up and front elbow aims; attack B: shoulder and bent elbows absorb a clear recoil while preserving rifle identity, no muzzle flash, feet planted. BOTTOM ROW: hurt A head and shoulders recoil away with elbows pulling inward; hurt B shoulders partially recover, same feet and equipment. Two genuinely separately DRAWN poses per row, not transforms, not repeated identical sprites, not color flashes. Keep scale identical, each figure within middle 70% of its cell, center x50%, fixed feet baseline y86% within EVERY cell; generous transparent padding to prevent any anatomy or weapon crossing cell boundaries. Full feet, head, bags and equipment visible. Same planted feet positions and ground pivot in all six cells. True transparent RGBA alpha everywhere outside silhouettes. NO floor, ground, shadow, pedestal, text, labels, UI, panels, frame, cell borders, scenery, effects, projectiles or additional characters. Do not redesign character between frames."
+  },
+  {
+    "name": "grenade",
+    "stage": "04-animation-source",
+    "references": [
+      "03-isometric-base.png",
+      "02-reference-model.png"
+    ],
+    "prompt": "Use case: identity-preserve. Asset type: production transparent animation SPRITE SHEET for Nano Tactic grenade. Image 1 is actual isometric base; image 2 is its actual reference model. Preserve exactly this HUMAN character, identity, equipment, palette, isometric 35-degree elevated viewpoint, crisp pixel-cluster shading and outlines. OUTPUT EXACTLY TWO COLUMNS by THREE ROWS of SIX equal SQUARE cells, portrait aspect ratio 2:3, no gaps or grid. One complete full-body sprite centered inside each cell. TOP ROW: idle A neutral ready pose, idle B gentle articulated shoulder/forearm breathing, head and feet stable. MIDDLE ROW: attack A: both arms raise the same cylindrical grenade launcher slightly; attack B: front arm extends while rear elbow absorbs launcher recoil, no projectile or flash, feet planted. BOTTOM ROW: hurt A head and shoulders recoil away with elbows pulling inward; hurt B shoulders partially recover, same feet and equipment. Two genuinely separately DRAWN poses per row, not transforms, not repeated identical sprites, not color flashes. Keep scale identical, each figure within middle 70% of its cell, center x50%, fixed feet baseline y86% within EVERY cell; generous transparent padding to prevent any anatomy or weapon crossing cell boundaries. Full feet, head, bags and equipment visible. Same planted feet positions and ground pivot in all six cells. True transparent RGBA alpha everywhere outside silhouettes. NO floor, ground, shadow, pedestal, text, labels, UI, panels, frame, cell borders, scenery, effects, projectiles or additional characters. Do not redesign character between frames."
+  }
+]
