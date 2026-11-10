@@ -3,7 +3,7 @@ export const OBJECTIVES = [
   { id: 'defend-building-unlimited', title: 'Défendre le bâtiment', mode: 'Sans limite', description: 'Protégez le bâtiment et éliminez tous les ennemis. Aucun renfort. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'defend-civilians-timed', title: 'Protéger les civils', mode: 'Durée limitée', description: 'Sauvez au moins un civil jusqu’au dernier tour ou éliminez tous les ennemis. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'defend-civilians-unlimited', title: 'Protéger les civils', mode: 'Sans limite', description: 'Sauvez au moins un civil et éliminez tous les ennemis. Aucun renfort. Cliquez sur la vignette pour changer la difficulté.' },
-  { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Affrontez un mini-boss de 10 PV et ses 4 à 7 gardes. Il traque vos unités fragiles et évite les berges.' },
+  { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Détruisez le mini-boss pour gagner, même si ses gardes survivent. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge de 10 PV, défendu dans la zone ennemie. Sa destruction suffit à remporter la mission. Renforts de 1 à 3 ennemis tous les 5 tours, sans limite de tours.' },
   { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Son trajet fixe vers l’extraction est visible dès le départ. Parlez au civil pour démarrer l’escorte. Il pousse les ennemis bloquants. Renforts un tour après son premier pas, puis tous les 5 tours. Gardez au moins un soldat vivant.' },
 ] as const
@@ -35,3 +35,9 @@ export const UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES = [
 ] as const
 
 export type Difficulty = typeof BUILDING_DEFENSE_DIFFICULTIES[number]['id']
+
+export const MINI_BOSS_DIFFICULTIES = [
+  { id: 1, label: 'Facile', health: 10, guards: [3, 6] },
+  { id: 2, label: 'Moyen', health: 15, guards: [4, 7] },
+  { id: 3, label: 'Difficile', health: 20, guards: [5, 7] },
+] as const

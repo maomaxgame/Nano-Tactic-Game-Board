@@ -1,6 +1,6 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -20,7 +20,7 @@ import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -137,7 +137,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les deux défenses du bâtiment adaptent les ennemis à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis et le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les défenses du bâtiment, des civils et la mission mini-boss adaptent leurs effectifs à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -146,7 +146,7 @@ app.innerHTML = `
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
-      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-') ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-') || objective.id === 'mini-boss' ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
     <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
@@ -356,12 +356,13 @@ function renderFriendlyUnits(map: GameCell[][]) {
     : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}" role="img" aria-label="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}" title="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}">${movementIcon}${unit.moved ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span></span><span data-action="${unit.attacked ? 'used' : 'ready'}" role="img" aria-label="${unit.attacked ? 'Action utilisée' : 'Action disponible'}" title="${unit.attacked ? 'Action utilisée' : 'Action disponible'}">${actionIcon}${unit.attacked ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span></span>`
   unitRoster.innerHTML = units.map(({ unit, position }) => {
     const stats = UNIT_STATS[unit.unitID]
+    const maximum = unitMaxHealth(unit)
     const selectable = canSelect && unit.unitID !== 6 && (game.phase !== 'deployment' || unit.unitID <= 4) && (!game.pendingDeployment.length || unit === current)
     const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
     return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
       <span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
       <span class="roster-info"><span class="roster-summary">
-        <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health}/${stats.health}</span></span>
+        <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health}/${maximum}</span></span>
         ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
       </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
@@ -489,13 +490,13 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / buildingMaximum * 100}%" aria-hidden="true"><span></span></span>` : ''
   const badgeKind = effects.some(({ cause }) => cause === 'poison-apply') ? 'poison' : effects.some(({ cause }) => cause === 'heal') ? 'heal' : strikeStage?.kind
   const badge = effectLabel ? `<span class="effect-badge effect-badge--${visual?.kind === 'failure' ? 'failure' : badgeKind ?? 'move'}" aria-hidden="true">${effectLabel}</span>` : ''
-  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${UNIT_STATS[cell.unit.unitID].health} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
+  const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${unitMaxHealth(cell.unit)} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
   const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
   const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
   const buildingRole = primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment ennemi cible à détruire' : 'bâtiment cible à protéger'
@@ -1132,7 +1133,7 @@ function selectObjective(index: number, focus = true, activate = false) {
   if (changingObjective) pickerDifficulty = 1
   objectiveIndex = nextIndex
   const objective = OBJECTIVES[objectiveIndex].id
-  if (activate && !changingObjective && objective.startsWith('defend-')) {
+  if (activate && !changingObjective && (objective.startsWith('defend-') || objective === 'mini-boss')) {
     pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
   }
   for (const [cardIndex, card] of objectiveCards.entries()) {
@@ -1141,12 +1142,16 @@ function selectObjective(index: number, focus = true, activate = false) {
     const levels = card.dataset.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
       : card.dataset.objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES
         : card.dataset.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES
-          : card.dataset.objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES : null
+          : card.dataset.objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES
+            : card.dataset.objective === 'mini-boss' ? MINI_BOSS_DIFFICULTIES : null
     if (levels) {
       const level = levels[cardIndex === objectiveIndex ? pickerDifficulty - 1 : 0]
       card.dataset.difficulty = String(level.id)
       card.querySelector<HTMLElement>('.objective-card-difficulty')!.textContent = `Difficulté ${level.id} · ${level.label}`
-      if ('civilians' in level) {
+      if ('guards' in level) {
+        const waves = level.id === 1 ? 'Aucun renfort' : level.id === 2 ? '3 renforts au tour 5 uniquement' : '3 renforts tous les 5 tours, dès le tour 5'
+        card.querySelector('p')!.textContent = `Affrontez un mini-boss de ${level.health} PV et ${level.guards.join('–')} gardes. Détruisez le mini-boss pour gagner. Il traque vos unités fragiles et évite les berges. Sans limite de tours. ${waves}. Cliquez pour changer la difficulté.`
+      } else if ('civilians' in level) {
         const goal = 'rounds' in level ? `pendant ${level.rounds} tours ou éliminez tous les ennemis` : 'et éliminez tous les ennemis'
         const waves = 'waveTurns' in level ? ` ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}` : '. Sans limite de tours. Aucun renfort'
         card.querySelector('p')!.textContent = `Protégez ${level.civilians} civil${level.civilians > 1 ? 's' : ''} allié${level.civilians > 1 ? 's' : ''} de 5 PV ${goal}. Un survivant suffit. ${level.enemies.join('–')} ennemis au départ${waves}. Cliquez pour changer la difficulté.`

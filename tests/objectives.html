@@ -101,7 +101,7 @@ try {
       check(boss && normal, 'mini-boss et unité normale visibles')
       const height = sprite => 169 / 181 - parseFloat(win.getComputedStyle(sprite).getPropertyValue('--unit-head'))
       check(Math.abs(height(boss) / height(normal) - 1.25) < .000001, 'mini-boss 25 % plus grand que la plus grande unité normale')
-      check(game.map.flat().filter(tile => tile.unit?.guard).length === 4, 'groupe protecteur présent')
+      check(game.map.flat().filter(tile => tile.unit?.guard).length === 3, 'groupe protecteur Facile présent')
     }
     if (id === 'escort') {
       check(get('.tile--extraction') && get('.tile-unit.piece-unit-6'), 'cible et extraction visibles')

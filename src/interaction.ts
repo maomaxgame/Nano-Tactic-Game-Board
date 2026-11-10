@@ -1,7 +1,7 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
-import { weaponID, talkToEscort, escortMovementPreview } from './game.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives.js'
+import { weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -127,7 +127,8 @@ export function missionObjective(game: Game): string {
   if (objective === 'destroy-building') return `Détruire le bâtiment cible · ${health}/10 PV`
   if (objective === 'mini-boss') {
     const boss = units.find(unit => unit.unitID >= 7)
-    return `${boss ? UNIT_STATS[boss.unitID].name : 'Mini-boss'} · ${boss?.health ?? 0}/10 PV · ${units.filter(unit => unit.guard).length} gardes`
+    const maximum = boss ? unitMaxHealth(boss) : MINI_BOSS_DIFFICULTIES[(game.mission.difficulty ?? 1) - 1].health
+    return `${boss ? UNIT_STATS[boss.unitID].name : 'Mini-boss'} · ${boss?.health ?? 0}/${maximum} PV · ${units.filter(unit => unit.guard).length} gardes`
   }
   if (objective === 'escort') {
     const escort = units.find(unit => unit.unitID === 6)
@@ -153,7 +154,8 @@ export function secondaryObjectiveInfo(game: Game) {
 export function missionCountdowns(game: Game) {
   const { mission } = game
   const escort = mission.objective === 'escort' && mission.escortActive
-  const unlimited = escort || mission.objective === 'destroy-building'
+  const boss = mission.objective === 'mini-boss'
+  const unlimited = escort || boss || mission.objective === 'destroy-building'
   if (game.winner !== null || mission.turnLimit === null && mission.nextWaveTurn === null && !escort) return null
   const remaining = Math.max(0, (mission.turnLimit ?? 0) - game.completedRounds)
   const untilWave = mission.nextWaveTurn === null ? null : mission.nextWaveTurn - game.playerTurn
@@ -161,7 +163,8 @@ export function missionCountdowns(game: Game) {
   const imminent = untilWave === 1 && count > 0
   const calendar = mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveTurns : null
   return {
-    end: unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les 5 tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
+    end: boss ? `Mini-boss · ${mission.difficulty === 2 ? 'vague unique au tour 5' : 'renforts tous les 5 tours'}`
+      : unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les 5 tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
     wave: untilWave === null ? escort ? 'Premiers renforts : un tour après le premier déplacement' : '' : untilWave === 0 ? 'Vague en cours'
       : `Prochaine vague : dans ${untilWave} tour${untilWave === 1 ? '' : 's'}${untilWave === 1 && !count ? ' · aucune case disponible' : ''}`,
     calendar: calendar ? `Renforts : tours ${calendar.join(' / ')}` : '',

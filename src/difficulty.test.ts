@@ -1,4 +1,4 @@
-import { attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
+import { attackableCells, attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
 import { matchStatus, missionCountdowns, missionObjective, missionText } from './interaction.js'
 import { createScenario, type Cell } from './map.js'
 
@@ -514,6 +514,157 @@ test('generated maps fit unlimited civilian difficulties without replacing exist
     const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'defend-civilians-unlimited')
     assert(enemies(game).length === army && game.map.flat().filter(cell => cell.unit?.unitID === 5).length === count, `${difficulty}/${seed}: full army and civilian target fit`)
     assert(game.map.flat().filter(cell => cell.unit?.teamID === 0 && cell.unit.unitID <= 4).length === 5, 'all original allied classes preserved')
+  }
+})
+
+// Advance the real round and reinforcement lifecycle without tactical combat.
+function bossTick(game: Game, roll = 0) {
+  assert(endTurn(game), 'mini-boss player turn ends')
+  game.enemyIntents = []
+  runEnemyTurn(game, () => roll)
+}
+const miniBoss = (game: Game) => enemies(game).find(cell => cell.unit!.unitID >= 7)!.unit!
+
+test('mini-boss levels roll both guard bounds for every variant with instance-specific maximum PV', () => {
+  for (const [difficulty, hp, low, high] of [[1, 10, 3, 6], [2, 15, 4, 7], [3, 20, 5, 7]] as const) {
+    for (const variant of [7, 8, 9]) for (const [roll, count] of [[0, low], [.99999, high]]) {
+      let draw = 0
+      const draws = [0, roll, 0, (variant - 7) / 3 + .01]
+      const game = createGame(field(), () => draws[draw++] ?? roll, false, 'mini-boss', difficulty)
+      const boss = miniBoss(game)
+      assert(enemies(game).filter(cell => cell.unit!.unitID >= 7).length === 1 && boss.unitID === variant, 'exactly one requested random variant')
+      assert(game.mission.difficulty === difficulty && boss.health === hp && Reflect.get(boss, 'maxHealth') === hp, `${difficulty}/${variant}: full instance maximum ${hp}`)
+      const guards = enemies(game).filter(cell => cell.unit!.guard)
+      assert(guards.length === count && guards.every(cell => cell.unit!.unitID <= 4 && cell.unit!.health === UNIT_STATS[cell.unit!.unitID].health), 'inclusive initial guard bounds exclude boss')
+      assert(game.mission.turnLimit === null && game.winner === null, 'unlimited active mission')
+      assert(missionText(game).includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]), 'HUD has selected difficulty')
+      assert(missionObjective(game).includes(`${hp}/${hp} PV`) && missionObjective(game).includes(`${count} gardes`), 'HUD has actual maximum and guards')
+      boss.health--
+      assert(missionObjective(game).includes(`${hp - 1}/${hp} PV`), 'damaged boss keeps maximum')
+    }
+  }
+  const easy = create(undefined, 0, field(), 'mini-boss')
+  assert(easy.mission.difficulty === 1 && miniBoss(easy).health === 10 && enemies(easy).filter(cell => cell.unit!.guard).length === 3, 'omitted level defaults to Easy')
+  assert(UNIT_STATS.slice(7).every(stats => stats.health === 10), 'shared boss statistics remain unchanged')
+})
+
+test('mini-boss wave schedules use exact player turns, fixed sizes and ordinary roles without deadlines', () => {
+  for (const difficulty of [1, 2, 3]) for (const role of [0, 1, 2, 3, 4]) {
+    const game = create(difficulty, 0, field(), 'mini-boss')
+    const initial = enemies(game).length
+    let arrived = 0
+    for (let turn = 1; turn <= 16; turn++) {
+      const next = difficulty === 1 || difficulty === 2 && turn >= 5 ? null : difficulty === 2 ? 5 : Math.floor(turn / 5) * 5 + 5
+      assert(game.playerTurn === turn && game.mission.nextWaveTurn === next, `${difficulty}/${turn}: exact next arrival`)
+      const announced = next !== null && next === turn + 1
+      assert(game.mission.spawns.length === (announced ? 3 : 0), `${difficulty}/${turn}: precisely three warnings only one turn before`)
+      assert(game.mission.spawns.every(spawn => spawn.unitID === role), 'all ordinary roles use existing random selection')
+      const countdown = missionCountdowns(game)
+      assert(game.mission.turnLimit === null && !countdown?.ending && !countdown?.end.includes('Fin de partie'), 'unlimited mission never has a deadline')
+      if (next === null) assert(countdown === null, 'no countdown after single wave or throughout Easy')
+      else assert(countdown?.end.includes(difficulty === 2 ? 'tour 5' : 'tous les 5 tours'), 'calendar distinguishes single and recurring waves')
+      if (turn === 16) break
+      bossTick(game, (role + .01) / 5)
+      if (difficulty > 1 && (turn + 1 === 5 || difficulty === 3 && (turn + 1) % 5 === 0)) arrived += 3
+      assert(enemies(game).length === initial + arrived, `${difficulty}/${turn + 1}: exactly scheduled arrivals and no extra wave`)
+    }
+  }
+})
+
+test('mini-boss blocked arrivals retain damage and cancellation, including defeat during a wave', () => {
+  for (const lethal of [false, true]) {
+    const game = create(3, 0, field(), 'mini-boss')
+    while (game.playerTurn < 4) bossTick(game)
+    assert(game.mission.spawns.length === 3, 'three arrivals announced before blocking')
+    const position = game.mission.spawns[0].position
+    const ally = game.map[0][0].unit!
+    game.map[0][0].unit = null
+    if (lethal) game.map[1][0].unit = null
+    ally.health = lethal ? 2 : 5
+    game.map[position.row][position.column].unit = ally
+    const count = enemies(game).length
+    bossTick(game)
+    if (lethal) {
+      assert(game.winner === 1 && game.resultReason === 'elimination' && enemies(game).length === count, 'last ally lost stops remaining arrivals')
+      assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'defeat clears pending wave and warnings')
+    } else {
+      assert(ally.health === 3 && enemies(game).length === count + 2 && game.waveReport.some(message => message.includes('Renfort annulé')), 'blocked spawn costs two PV, no replacement')
+      assert(game.mission.nextWaveTurn === 10, 'recurring calendar continues after cancellation')
+    }
+  }
+})
+
+test('mini-boss result rules retain surviving enemies, secondary building failures and defeat precedence', () => {
+  for (const difficulty of [1, 2, 3]) for (const outcome of ['boss', 'allies', 'both', 'buildings']) {
+    const game = create(difficulty, 0, field(), 'mini-boss')
+    game.secondaryObjective.id = 'no-building-loss'
+    if (difficulty > 1) while (game.playerTurn < 4) bossTick(game)
+    if (outcome === 'boss' || outcome === 'both') for (const cell of enemies(game)) if (cell.unit!.unitID >= 7) cell.unit = null
+    if (outcome === 'allies' || outcome === 'both') for (const cell of game.map.flat()) if (cell.unit?.teamID === 0) cell.unit = null
+    if (outcome === 'buildings') {
+      game.map[0][1].unit = { unitID: 1, teamID: 0, health: 7, moved: true, attacked: false }
+      assert(attackOutcome(game, { row: 0, column: 1 }, { row: 0, column: 2 }), 'first building strike')
+      game.map[0][1].unit!.attacked = false
+      assert(attackOutcome(game, { row: 0, column: 1 }, { row: 0, column: 2 }), 'building destroyed')
+      assert(game.winner === null && game.secondaryObjective.failed, 'building loss fails secondary without ending principal')
+      continue
+    }
+    game.turn = 1
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+    assert(game.winner === (outcome === 'boss' ? 0 : 1), 'boss victory only while allies survive; simultaneous defeat has priority')
+    assert(enemies(game).some(cell => cell.unit!.guard), 'surviving guards do not block result')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null && !endTurn(game), 'terminal result cancels future waves and freezes turns')
+    if (outcome === 'boss') assert(missionObjective(game).includes(`0/${[10, 15, 20][difficulty - 1]} PV`), 'HUD retains maximum after boss death')
+  }
+  const deployment = createGame(field(), () => 0, true, 'mini-boss', 3)
+  assert(deployment.winner === null && deployment.pendingDeployment.length === 2 && miniBoss(deployment).health === 20, 'pending allied deployment prevents premature defeat')
+})
+
+test('mini-boss victory after a wave ignores surviving reinforcements', () => {
+  for (const difficulty of [2, 3]) {
+    const game = create(difficulty, 0, field(), 'mini-boss')
+    while (game.playerTurn < 5) bossTick(game)
+    assert(enemies(game).filter(cell => cell.unit!.unitID <= 4 && !cell.unit!.guard).length === 3, 'three reinforcements actually arrived')
+    for (const cell of enemies(game)) if (cell.unit!.unitID >= 7) cell.unit = null
+    game.turn = 1
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+    assert(game.winner === 0 && enemies(game).length > 3, 'guards and arrived reinforcements do not prevent boss victory')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'victory cancels any later waves')
+  }
+})
+
+test('Medic heals an injured enemy mini-boss to its actual maximum and never above it', () => {
+  for (const [difficulty, maximum] of [[2, 15], [3, 20]]) {
+    const game = create(difficulty, 0, field(), 'mini-boss')
+    const boss = miniBoss(game)
+    for (const cell of enemies(game)) cell.unit = null
+    game.map[3][3].unit = boss
+    game.map[3][2].unit = { unitID: 4, teamID: 1, health: 4, moved: true, attacked: false, darts: 3 }
+    game.turn = 1
+    boss.health = maximum - 1
+    assert(attackableCells(game, { row: 3, column: 2 }).some(position => position.row === 3 && position.column === 3), 'injured boss above 10 PV remains healable')
+    const healed = attackOutcome(game, { row: 3, column: 2 }, { row: 3, column: 3 })
+    assert(healed?.effects[0].healing === 1 && boss.health === maximum, 'healing clamps to instance maximum')
+    assert(!attackableCells(game, { row: 3, column: 2 }).some(position => position.row === 3 && position.column === 3), 'full-health boss is not a heal target')
+  }
+})
+
+test('maximum mini-boss armies fit generated maps while keeping guards near their safe boss', () => {
+  for (const difficulty of [1, 2, 3]) for (let seed = 1; seed <= 8; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'mini-boss')
+    const cells = game.map.flatMap((row, r) => row.flatMap((cell, column) => cell.unit?.teamID === 1 ? [{ cell, row: r, column }] : []))
+    const boss = cells.find(({ cell }) => cell.unit!.unitID >= 7)!
+    const guards = cells.filter(({ cell }) => cell.unit!.guard)
+    assert(guards.length === [6, 7, 7][difficulty - 1], `${difficulty}/${seed}: entire high-bound guard group placed`)
+    assert(guards.every(position => Math.abs(position.row - boss.row) + Math.abs(position.column - boss.column) <= 3), 'guards retain their initial radius')
+    for (const [row, column] of [[boss.row - 1, boss.column], [boss.row + 1, boss.column], [boss.row, boss.column - 1], [boss.row, boss.column + 1]]) {
+      const neighbor = game.map[row]?.[column]
+      assert(!neighbor || neighbor.groundTypeID !== 1 || neighbor.buildingID === 3, 'boss retains safe placement away from open water')
+    }
   }
 })
 

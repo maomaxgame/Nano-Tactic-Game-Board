@@ -391,6 +391,100 @@ try {
   check(unlimitedCivilianBounds.left >= 0 && unlimitedCivilianBounds.right <= 360 && unlimitedCivilianBounds.width <= 360 && unlimitedCivilian.textContent.includes('Difficile'), 'vignette civile sans limite Difficile entièrement visible à 360 px')
   check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
   report('Civils sans limite : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
+  frame.style.width = '100%'
+  unlimitedCivilian.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  const bossCard = get('[data-objective="mini-boss"]')
+  check(doc.activeElement === bossCard && bossCard.getAttribute('aria-pressed') === 'true' && bossCard.dataset.difficulty === '1', 'mini-boss sélectionné au clavier en Facile')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {
+    bossCard.click()
+    check(bossCard.dataset.difficulty === String(level) && bossCard.textContent.includes(label), 'cycle mini-boss 1→2→3→1')
+    check(win.getComputedStyle(bossCard).borderTopColor === color && doc.activeElement === bossCard, 'mini-boss : couleur et focus conservés')
+  }
+  report('Mini-boss : sélection clavier, cycle des trois difficultés, couleurs et focus')
+  for (const [level, label, hp, guards, range, waves] of [[1, 'Facile', 10, 6, '3–6', 'Aucun renfort'], [2, 'Moyen', 15, 7, '4–7', 'tour 5 uniquement'], [3, 'Difficile', 20, 7, '5–7', 'tous les 5 tours']]) {
+    for (let next = 1; next < level; next++) bossCard.click()
+    const description = bossCard.querySelector('p').textContent
+    check(description.includes(`${hp} PV`) && description.includes(`${range} gardes`) && description.includes(waves) && description.includes('Sans limite de tours'), 'description mini-boss : PV, gardes, renforts et durée exacts')
+    check(description.includes('Détruisez le mini-boss pour gagner'), 'victoire ciblée explicite')
+    game = await launch()
+    const bossPosition = game.map.flatMap((row, r) => row.flatMap((tile, column) => tile.unit?.unitID >= 7 ? [{ row: r, column }] : []))[0]
+    const boss = game.map[bossPosition.row][bossPosition.column].unit
+    check(game.mission.objective === 'mini-boss' && game.mission.difficulty === level && game.mission.turnLimit === null, 'niveau mini-boss transmis au moteur sans délai')
+    check(boss.unitID === 9 && boss.health === hp && boss.maxHealth === hp && game.map.flat().filter(tile => tile.unit?.guard).length === guards, 'variante Grenade, PV et gardes réels')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-status').textContent.includes('Sans limite de tours') && get('#mission-objective').textContent.includes(`${hp}/${hp} PV`), 'HUD mini-boss : niveau et maximum réels')
+    check(cell(bossPosition).getAttribute('aria-label').includes(`${hp}/${hp} PV`) && cell(bossPosition).querySelector('.tile-health').style.getPropertyValue('--health') === '100%', 'boss initial : PV accessibles et jauge à 100 %')
+    check(level === 1 ? game.mission.nextWaveTurn === null && get('#mission-countdowns').hidden : game.mission.nextWaveTurn === 5 && !get('#mission-countdowns').hidden, 'compteur de vague visible seulement aux niveaux concernés')
+    boss.health -= 5
+    get('#unit-roster [data-unit-id="0"]').click()
+    check(get('#mission-objective').textContent.includes(`${hp - 5}/${hp} PV`) && cell(bossPosition).getAttribute('aria-label').includes(`${hp - 5}/${hp} PV`), 'boss blessé : HUD et accessibilité gardent le maximum')
+    check(Math.abs(parseFloat(cell(bossPosition).querySelector('.tile-health').style.getPropertyValue('--health')) - (hp - 5) / hp * 100) < .00001, 'boss blessé : jauge proportionnelle au maximum réel')
+    report(`Mini-boss ${label} : description, transmission, gardes, PV, jauge et accessibilité après dégâts`)
+    if (level < 3) {
+      openPicker()
+      check(bossCard.dataset.difficulty === '1', 'nouvelle préparation mini-boss repart en Facile')
+    }
+  }
+  game.winner = 0
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#battle-result').hidden, 'résultat mini-boss visible')
+  get('#new-match').click()
+  bossCard.click()
+  check(bossCard.dataset.difficulty === '2', 'brouillon mini-boss Moyen')
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage mini-boss après annulation')
+  game = win.fixtureGame
+  check(game.mission.objective === 'mini-boss' && game.mission.difficulty === 3 && game.map.flat().find(tile => tile.unit?.unitID >= 7).unit.health === 20, 'annuler Moyen conserve Difficile et redémarrer rétablit les PV')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  check(!get('.size-warning').textContent.includes('4 à 7 gardes'), 'taille : aucune ancienne plage fixe trompeuse')
+  get('#rows').value = '12'
+  get('#columns').value = '14'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement mini-boss')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.map.length === 12 && game.map[0].length === 14 && game.mission.nextWaveTurn === 5, 'redimensionnement conserve niveau et calendrier mini-boss')
+  check(game.map.flat().filter(tile => tile.unit?.guard).length === 7 && game.map.flat().find(tile => tile.unit?.unitID >= 7).unit.health === 20 && game.pendingDeployment.length === 4, 'redimensionnement conserve boss, sept gardes et équipe')
+  report('Mini-boss : annulation, redémarrage et redimensionnement conservent la difficulté active')
+  while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture mini-boss')
+  const { endTurn, runEnemyTurn } = await import('/src/game.ts')
+  while (game.playerTurn < 4) {
+    check(endTurn(game), 'mini-boss : fin de tour réelle')
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+  }
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes('3 ennemis') && doc.querySelectorAll('.spawn-marker').length === 3, 'mini-boss : trois renforts annoncés et marqués au tour 4')
+  const liveBoss = game.map.flat().find(tile => tile.unit?.unitID >= 7)
+  game.map[1][1].unit = liveBoss.unit
+  liveBoss.unit = null
+  game.map[1][1].unit.health = 1
+  cell({ row: 1, column: 0 }).click()
+  cell({ row: 1, column: 1 }).click()
+  await until(() => !get('#battle-result').hidden, 'victoire après attaque réelle sur le mini-boss')
+  check(game.winner === 0 && game.mission.nextWaveTurn === null && !game.mission.spawns.length && get('#wave-announcement').hidden && get('#mission-countdowns').hidden && !get('.spawn-marker'), 'victoire mini-boss : gardes survivants, renforts et annonces annulés')
+  check(get('#mission-objective').textContent.includes('0/20 PV'), 'maximum du boss conservé après sa disparition')
+  report('Mini-boss : annonces réelles, marqueurs, victoire ciblée et annulation terminale des renforts')
+  get('#new-match').click()
+  bossCard.click()
+  bossCard.click()
+  frame.style.width = '360px'
+  bossCard.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const bossBounds = bossCard.getBoundingClientRect()
+  check(bossBounds.left >= 0 && bossBounds.right <= 360 && bossBounds.width <= 360 && bossCard.textContent.includes('Difficile'), 'vignette mini-boss Difficile entièrement visible à 360 px')
+  game = await launch()
+  const bossHud = get('.mission-panel').getBoundingClientRect()
+  check(bossHud.left >= 0 && bossHud.right <= 360 && get('#mission-status').textContent.includes('Difficile'), 'HUD mini-boss lisible à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'mini-boss : carte isométrique et HUD plat')
+  check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Mini-boss : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

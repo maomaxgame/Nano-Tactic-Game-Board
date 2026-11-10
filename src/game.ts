@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
   { name: 'Cutter', health: 5, movement: 5, damage: 4, range: 1, pushes: true },
@@ -30,7 +30,10 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { health: number, moved: boolean, attacked: boolean, guard?: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export type GameUnit = NonNullable<Cell['unit']> & { health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export function unitMaxHealth(unit: GameUnit): number {
+  return unit.maxHealth ?? UNIT_STATS[unit.unitID].health
+}
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number }
 export type StrikeEffect = {
   position: Position
@@ -184,7 +187,7 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
     }
     pendingDeployment.sort((a, b) => a.unitID - b.unitID)
   }
-  if (game.mission.kind === 'survival' || objective === 'destroy-building') scheduleWave(game, random)
+  if (game.mission.kind === 'survival' || objective === 'destroy-building' || objective === 'mini-boss') scheduleWave(game, random)
   updateResult(game)
   if (game.winner === null) planEnemyAttacks(game)
   return game
@@ -196,8 +199,9 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     : objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1] : null
   const civilianDefense = objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1]
     : objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1] : null
+  const bossDifficulty = objective === 'mini-boss' ? MINI_BOSS_DIFFICULTIES[difficulty - 1] : null
   game.mission = { kind: timed ? 'survival' : 'elimination', objective, turnLimit: timed ? 15 : null, nextWaveTurn: null, spawns: [] }
-  if (defense || civilianDefense) game.mission.difficulty = difficulty
+  if (defense || civilianDefense || bossDifficulty) game.mission.difficulty = difficulty
   if (civilianDefense && 'rounds' in civilianDefense) game.mission.turnLimit = civilianDefense.rounds
   if (defense) {
     if ('rounds' in defense) game.mission.turnLimit = defense.rounds[0] + Math.floor(random() * (defense.rounds[1] - defense.rounds[0] + 1))
@@ -272,7 +276,8 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     game.mission.escortActive = false
   } else if (objective === 'mini-boss') {
     for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
-    const count = 4 + Math.floor(random() * 4)
+    const { health, guards: [minimum, maximum] } = bossDifficulty!
+    const count = minimum + Math.floor(random() * (maximum - minimum + 1))
     const candidates = free()
     const freeKeys = new Set(candidates.map(position => `${position.row},${position.column}`))
     const safe = candidates.filter(position => safeForBoss(game, position)
@@ -281,6 +286,9 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     const boss = take(safe.filter(position => position.column >= Math.floor(game.map[0].length / 2)).length
       ? safe.filter(position => position.column >= Math.floor(game.map[0].length / 2)) : safe)
     put(boss, (7 + Math.floor(random() * 3)) as UnitID, 1)
+    const bossUnit = game.map[boss.row][boss.column].unit!
+    bossUnit.health = health
+    bossUnit.maxHealth = health
     const guards = free().filter(position => distance(boss, position) <= 3)
     for (let index = 0; index < count; index++) put(take(guards), Math.floor(random() * 5) as UnitID, 1, true)
   }
@@ -351,6 +359,11 @@ export function startBattle(game: Game): boolean {
 }
 
 function scheduleWave(game: Game, random: () => number) {
+  if (game.mission.objective === 'mini-boss') {
+    game.mission.nextWaveTurn = game.mission.difficulty === 3 ? Math.floor(game.playerTurn / 5) * 5 + 5
+      : game.mission.difficulty === 2 && game.playerTurn < 5 ? 5 : null
+    return
+  }
   const levels = game.mission.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
     : game.mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
   if (levels) {
@@ -370,7 +383,7 @@ function spawnable(game: Game, position: Position): boolean {
 
 function* advanceReinforcements(game: Game, random: () => number): Generator<EnemyAction, void> {
   const { mission } = game
-  if (game.winner !== null || mission.kind !== 'survival' && mission.objective !== 'escort' && mission.objective !== 'destroy-building' || mission.nextWaveTurn === null) return
+  if (game.winner !== null || mission.kind !== 'survival' && mission.objective !== 'escort' && mission.objective !== 'destroy-building' && mission.objective !== 'mini-boss' || mission.nextWaveTurn === null) return
   if (game.playerTurn === mission.nextWaveTurn) {
     game.waveReport = []
     const spawns = mission.spawns.slice()
@@ -415,7 +428,7 @@ function generateWave(game: Game, random: () => number) {
   const { mission } = game
   const levels = mission.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
     : mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
-  const [minimum, maximum] = levels?.[(mission.difficulty ?? 1) - 1].waveSize ?? [1, 3]
+  const [minimum, maximum] = mission.objective === 'mini-boss' ? [3, 3] : levels?.[(mission.difficulty ?? 1) - 1].waveSize ?? [1, 3]
   const count = minimum + Math.floor(random() * (maximum - minimum + 1))
   const candidates = game.map.flatMap((row, r) => row.flatMap((_, c) => spawnable(game, { row: r, column: c }) ? [{ row: r, column: c }] : []))
   mission.spawns = []
@@ -569,7 +582,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
   const unit = game.map[from.row]?.[from.column]?.unit
   return attackRange(game, from).filter(({ row, column }) => {
     const target = game.map[row][column].unit
-    if (unit!.unitID === 4) return target !== null && (target.teamID !== unit!.teamID || target.health < UNIT_STATS[target.unitID].health)
+    if (unit!.unitID === 4) return target !== null && (target.teamID !== unit!.teamID || target.health < unitMaxHealth(target))
     const weapon = weaponID(unit!.unitID)
     const buildingTarget = game.mission.objective === 'destroy-building' && game.mission.targetBuilding?.row === row
       && game.mission.targetBuilding.column === column && liveBuilding(game.map[row][column])
@@ -638,7 +651,7 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     if (delivery === 'dart') attacker.darts!--
     const snapshot = { ...defender }
     if (defender.teamID === attacker.teamID) {
-      const healing = Math.min(2, UNIT_STATS[defender.unitID].health - defender.health)
+      const healing = Math.min(2, unitMaxHealth(defender) - defender.health)
       defender.health += healing
       effects.push({ position: { ...to }, unit: snapshot, target: 'unit', team: defender.teamID, cause: 'heal', damage: 0, healing, remainingHealth: defender.health, defeated: false })
     } else {

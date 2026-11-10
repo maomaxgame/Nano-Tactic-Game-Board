@@ -364,8 +364,8 @@ test('objective setup keeps civilians on the board while deploying only soldiers
   assert(canStartBattle(game), 'preplaced civilians do not block battle start')
 })
 
-test('boss mission generates one 10-PV variant with 4–7 ordinary guards near it', () => {
-  for (const [roll, count, bossID] of [[0, 4, 7], [.5, 6, 8], [.99999, 7, 9]]) {
+test('boss mission generates one 10-PV Easy variant with 3–6 ordinary guards near it', () => {
+  for (const [roll, count, bossID] of [[0, 3, 7], [.5, 5, 8], [.99999, 6, 9]]) {
     const game = mission('mini-boss', roll)
     const units = game.map.flat().flatMap(cell => cell.unit ? [cell.unit] : [])
     const bosses = units.filter(unit => Number(unit.unitID) >= 7)
@@ -720,7 +720,7 @@ test('every objective initializes on real generated terrain without mutating its
     if (objective.id === 'mini-boss') {
       const boss = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit && cell.unit.unitID >= 7 ? [p(row, column)] : []))[0]
       const guards = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.guard ? [p(row, column)] : []))
-      assert(guards.length >= 4 && guards.length <= 7 && guards.every(guard => Math.abs(guard.row - boss.row) + Math.abs(guard.column - boss.column) <= 3), 'whole guard group starts in proximity')
+      assert(guards.length >= 3 && guards.length <= 6 && guards.every(guard => Math.abs(guard.row - boss.row) + Math.abs(guard.column - boss.column) <= 3), 'whole guard group starts in proximity')
       for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
         const tile = game.map[boss.row + dr]?.[boss.column + dc]
         assert(!tile || tile.groundTypeID !== 1 || tile.buildingID === 3, 'boss never starts on an unsafe shore')
