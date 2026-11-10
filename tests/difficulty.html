@@ -219,6 +219,94 @@ try {
   const unlimitedBounds = unlimited.getBoundingClientRect()
   check(unlimitedBounds.width <= 360 && unlimited.textContent.includes('Difficile') && !win.fixtureErrors.length, 'vignette sans limite lisible à 360 px, sans erreur navigateur')
   report('Sans limite : vignette et HUD mobiles, vue isométrique et aucune erreur navigateur')
+  frame.style.width = '100%'
+  unlimited.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  const civilianCard = get('[data-objective="defend-civilians-timed"]')
+  check(doc.activeElement === civilianCard && civilianCard.getAttribute('aria-pressed') === 'true' && civilianCard.dataset.difficulty === '1', 'défense civile sélectionnée au clavier en Facile par défaut')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {
+    civilianCard.click()
+    check(civilianCard.dataset.difficulty === String(level) && civilianCard.textContent.includes(label), 'clic civil utilise le même cycle de difficulté')
+    check(win.getComputedStyle(civilianCard).borderTopColor === color && doc.activeElement === civilianCard, 'couleur et focus de la difficulté civile conservés')
+  }
+  report('Civils : sélection clavier, Facile par défaut et cycle complet accessible')
+  for (const [level, label, count, limit, army, armyRange, waveRange, calendar] of [
+    [1, 'Facile', 3, 15, 4, '3–4', '1–3', '4 / 8 / 12'],
+    [2, 'Moyen', 2, 20, 5, '4–5', '2–4', '4 / 8 / 12 / 16'],
+    [3, 'Difficile', 1, 25, 7, '5–7', '3–5', '4 / 8 / 12 / 16 / 20 / 24'],
+  ]) {
+    for (let next = 1; next < level; next++) civilianCard.click()
+    const description = civilianCard.querySelector('p').textContent
+    check(description.includes(`${count} civil`) && description.includes('5 PV') && description.includes(`${limit} tours`), 'description civile : effectif, PV et durée exacts')
+    check(description.includes(`${armyRange} ennemis`) && description.includes(`vagues de ${waveRange}`) && description.includes(calendar), 'description civile : armée et calendrier exacts')
+    check(!description.includes('tous les 5 tours') && civilianCard.querySelector('.objective-card-mode').textContent === 'Durée limitée', 'aucune ancienne cadence ou durée fixe trompeuse')
+    game = await launch()
+    check(game.mission.objective === 'defend-civilians-timed' && game.mission.difficulty === level && game.mission.turnLimit === limit, 'difficulté civile réellement transmise au moteur')
+    const civilians = game.map.flat().filter(tile => tile.unit?.unitID === 5)
+    check(game.mission.civilianCount === count && civilians.length === count && civilians.every(tile => tile.unit.teamID === 0 && tile.unit.health === 5), 'nombre fixe de civils alliés à 5 PV')
+    check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === army && game.pendingDeployment.length === 4, 'armée initiale et équipe choisie préservées')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-status').textContent.includes(`/ ${limit}`) && get('#mission-objective').textContent.includes(`${count}/${count}`), 'HUD civil : difficulté, durée et progression réelles')
+    check(get('#mission-end').textContent.includes(`${limit} tours`) && get('#mission-wave').textContent.includes('dans 3 tours') && get('#wave-announcement').hidden, 'décompte vers la vague au tour 4, sans annonce prématurée')
+    check(get('#mission-calendar')?.textContent === `Renforts : tours ${calendar}` && !get('#mission-calendar').hidden, 'HUD affiche le calendrier complet de la difficulté civile active')
+    report(`Civils ${label} : vignette, transmission, effectifs, HUD et calendrier`)
+    if (level < 3) {
+      openPicker()
+      check(civilianCard.dataset.difficulty === '1', 'nouvelle préparation civile repart en Facile')
+    }
+  }
+  game.winner = 0
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#battle-result').hidden, 'résultat civil visible avant nouveau choix')
+  get('#new-match').click()
+  civilianCard.click()
+  check(civilianCard.dataset.difficulty === '2', 'brouillon civil Moyen')
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage civil après annulation')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === 25 && game.mission.civilianCount === 1, 'annulation du brouillon Moyen conserve la mission civile Difficile')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '12'
+  get('#columns').value = '14'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement civil')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === 25 && game.map.length === 12 && game.map[0].length === 14, 'redimensionnement conserve niveau et durée civils')
+  check(game.mission.civilianCount === 1 && game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 7, 'redimensionnement conserve civils et armée de la difficulté')
+  report('Civils : annulation, redémarrage et redimensionnement conservent la difficulté active')
+  while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture civile')
+  for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 0 && tile.unit.unitID <= 4) tile.unit = null
+  get('.settings > summary').click()
+  get('#resume-game').click()
+  const origin = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 5 ? [{ row: r, column: c }] : []))[0]
+  const survivor = game.map[origin.row][origin.column].unit
+  const destination = { row: origin.row, column: origin.column - 1 }
+  check(!game.map[destination.row][destination.column].unit && game.map[destination.row][destination.column].groundTypeID === 2, 'destination civile libre')
+  cell(origin).click()
+  cell(destination).click()
+  await until(() => ready() && game.map[destination.row][destination.column].unit === survivor, 'déplacement civil sans soldats')
+  check(game.winner === null && !get('#end-turn').disabled && get('#mission-objective').textContent.includes('1/1'), 'civil seul contrôlable, mission et commandes actives')
+  report('Civils : déplacement réel du dernier civil sans soldats, mission toujours jouable')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const civilianHud = get('.mission-panel').getBoundingClientRect()
+  check(civilianHud.left >= 0 && civilianHud.right <= 360 && get('#mission-status').textContent.includes('Difficile'), 'HUD civil lisible à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'mission civile : carte isométrique et HUD plat')
+  openPicker()
+  civilianCard.click()
+  civilianCard.click()
+  civilianCard.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const civilianBounds = civilianCard.getBoundingClientRect()
+  check(civilianBounds.left >= 0 && civilianBounds.right <= 360 && civilianBounds.width <= 360 && civilianCard.textContent.includes('Difficile'), 'vignette civile Difficile entièrement visible à 360 px')
+  check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Civils : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
   { name: 'Cutter', health: 5, movement: 5, damage: 4, range: 1, pushes: true },
@@ -194,9 +194,11 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
   const timed = objective.endsWith('-timed')
   const defense = objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1]
     : objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1] : null
+  const civilianDefense = objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1] : null
   game.mission = { kind: timed ? 'survival' : 'elimination', objective, turnLimit: timed ? 15 : null, nextWaveTurn: null, spawns: [] }
+  if (defense || civilianDefense) game.mission.difficulty = difficulty
+  if (civilianDefense) game.mission.turnLimit = civilianDefense.rounds
   if (defense) {
-    game.mission.difficulty = difficulty
     if ('rounds' in defense) game.mission.turnLimit = defense.rounds[0] + Math.floor(random() * (defense.rounds[1] - defense.rounds[0] + 1))
     game.mission.targetBuildingMaxHealth = defense.health[0] + Math.floor(random() * (defense.health[1] - defense.health[0] + 1))
   }
@@ -232,14 +234,8 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     game.map[position.row][position.column].buildingID ||= 2
     game.map[position.row][position.column].buildingHealth = game.mission.targetBuildingMaxHealth ?? 10
     game.mission.targetBuilding = { ...position }
-    if (defense) {
-      for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
-      const candidates = free().filter(position => position.column >= Math.ceil(game.map[0].length / 4))
-      const count = defense.enemies[0] + Math.floor(random() * (defense.enemies[1] - defense.enemies[0] + 1))
-      for (let index = 0; index < count && candidates.length; index++) put(take(candidates), Math.floor(random() * 5) as UnitID, 1)
-    }
   } else if (objective.startsWith('defend-civilians')) {
-    const count = 1 + Math.floor(random() * 3)
+    const count = civilianDefense?.civilians ?? 1 + Math.floor(random() * 3)
     game.mission.civilianCount = count
     const cells = free().sort((a, b) => a.column - b.column)
     const near = cells.filter(position => position.column < Math.ceil(game.map[0].length / 2))
@@ -286,6 +282,13 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     put(boss, (7 + Math.floor(random() * 3)) as UnitID, 1)
     const guards = free().filter(position => distance(boss, position) <= 3)
     for (let index = 0; index < count; index++) put(take(guards), Math.floor(random() * 5) as UnitID, 1, true)
+  }
+  const army = defense ?? civilianDefense
+  if (army) {
+    for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+    const candidates = free().filter(position => position.column >= Math.ceil(game.map[0].length / 4))
+    const count = army.enemies[0] + Math.floor(random() * (army.enemies[1] - army.enemies[0] + 1))
+    for (let index = 0; index < count && candidates.length; index++) put(take(candidates), Math.floor(random() * 5) as UnitID, 1)
   }
 }
 
@@ -347,8 +350,10 @@ export function startBattle(game: Game): boolean {
 }
 
 function scheduleWave(game: Game, random: () => number) {
-  if (game.mission.objective === 'defend-building-timed') {
-    game.mission.nextWaveTurn = BUILDING_DEFENSE_DIFFICULTIES[(game.mission.difficulty ?? 1) - 1].waveTurns
+  const levels = game.mission.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
+    : game.mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
+  if (levels) {
+    game.mission.nextWaveTurn = levels[(game.mission.difficulty ?? 1) - 1].waveTurns
       .find(turn => turn > game.playerTurn && turn <= game.mission.turnLimit!) ?? null
     return
   }
@@ -407,8 +412,9 @@ function* advanceReinforcements(game: Game, random: () => number): Generator<Ene
 
 function generateWave(game: Game, random: () => number) {
   const { mission } = game
-  const [minimum, maximum] = mission.objective === 'defend-building-timed'
-    ? BUILDING_DEFENSE_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveSize : [1, 3]
+  const levels = mission.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
+    : mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
+  const [minimum, maximum] = levels?.[(mission.difficulty ?? 1) - 1].waveSize ?? [1, 3]
   const count = minimum + Math.floor(random() * (maximum - minimum + 1))
   const candidates = game.map.flatMap((row, r) => row.flatMap((_, c) => spawnable(game, { row: r, column: c }) ? [{ row: r, column: c }] : []))
   mission.spawns = []

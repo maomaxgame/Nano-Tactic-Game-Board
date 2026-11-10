@@ -25,7 +25,7 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
-  if (id.startsWith('defend-building')) {
+  if (id.startsWith('defend-building') || id === 'defend-civilians-timed') {
     // Isolate result and timing checks from the newly randomized starting army.
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
@@ -84,9 +84,9 @@ test('unlimited defense has no deadline or reinforcement and wins on enemy elimi
   }
 })
 
-test('civilian defense generates 1–3 controllable 5-PV civilians with partial losses allowed', () => {
+test('unlimited civilian defense generates 1–3 controllable 5-PV civilians with partial losses allowed', () => {
   for (const [roll, expected] of [[0, 1], [.5, 2], [.99999, 3]]) {
-    const game = mission('defend-civilians-timed', roll)
+    const game = mission('defend-civilians-unlimited', roll)
     const civilians = game.map.flat().filter(cell => Number(cell.unit?.unitID) === 5)
     assert(civilians.length === expected && civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'inclusive random civilian count, health and team')
     for (const cell of civilians.slice(1)) cell.unit = null
@@ -319,16 +319,16 @@ test('all timed defenses and assault expose first and recurring wave dates and t
   for (const id of ['defend-building-timed', 'defend-civilians-timed', 'destroy-building']) {
     const game = mission(id, id === 'defend-building-timed' ? .99999 : 0)
     const sentinel = game.map[7][11].unit
-    const building = id === 'defend-building-timed'
-    for (const turn of building ? [2, 3, 4, 7, 8] : [3, 4, 5, 9, 10]) {
+    const timedDefense = id.endsWith('-timed')
+    for (const turn of timedDefense ? [2, 3, 4, 7, 8] : [3, 4, 5, 9, 10]) {
       while (game.playerTurn < turn) {
         for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1 && cell.unit !== sentinel) cell.unit = null
         tick(game)
       }
       const countdown = missionCountdowns(game)
       assert(countdown !== null, `${id}: scheduled wave must be visible`)
-      const warning = building ? turn === 3 || turn === 7 : turn === 4 || turn === 9
-      const expected = turn === (building ? 2 : 3) ? 'dans 2 tours' : warning ? 'dans 1 tour' : building ? 'dans 4 tours' : 'dans 5 tours'
+      const warning = timedDefense ? turn === 3 || turn === 7 : turn === 4 || turn === 9
+      const expected = turn === (timedDefense ? 2 : 3) ? 'dans 2 tours' : warning ? 'dans 1 tour' : timedDefense ? 'dans 4 tours' : 'dans 5 tours'
       assert(countdown.wave.includes(expected), `${id}: turn ${turn} must expose ${expected}`)
       assert(Boolean(countdown.imminent) === warning, `${id}: only the full preceding turn is urgent`)
       assert(Boolean(game.mission.spawns.length) === warning, `${id}: marker state follows the same schedule`)

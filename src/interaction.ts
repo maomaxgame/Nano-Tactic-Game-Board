@@ -1,7 +1,7 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
 import { weaponID, talkToEscort, escortMovementPreview } from './game.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -12,7 +12,7 @@ export type Interaction = { selected: Position | null, message: string, effect: 
 
 export function matchStatus(game: Game): string {
   if (game.winner === 0 && game.resultReason === 'objective') return `Victoire — ${game.mission.objective === 'escort' ? 'cible extraite' : game.mission.objective === 'mini-boss' ? 'mini-boss détruit' : 'bâtiment cible détruit'}`
-  if (game.winner === 0 && game.resultReason === 'defense' && game.mission.objective?.startsWith('defend-civilians')) return 'Victoire — civils protégés pendant 15 tours'
+  if (game.winner === 0 && game.resultReason === 'defense' && game.mission.objective?.startsWith('defend-civilians')) return `Victoire — civils protégés pendant ${game.mission.turnLimit} tours`
   if (game.winner === 1 && game.resultReason === 'civilians') return 'Défaite — tous les civils ont été tués'
   if (game.winner === 1 && game.resultReason === 'escort') return 'Défaite — cible d’escorte détruite'
   if (game.winner === 1 && game.resultReason === 'buildings' && game.mission.targetBuilding) return 'Défaite — bâtiment cible détruit'
@@ -159,10 +159,12 @@ export function missionCountdowns(game: Game) {
   const untilWave = mission.nextWaveTurn === null ? null : mission.nextWaveTurn - game.playerTurn
   const count = mission.spawns.length
   const imminent = untilWave === 1 && count > 0
+  const calendar = mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveTurns : null
   return {
     end: unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les 5 tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
     wave: untilWave === null ? escort ? 'Premiers renforts : un tour après le premier déplacement' : '' : untilWave === 0 ? 'Vague en cours'
       : `Prochaine vague : dans ${untilWave} tour${untilWave === 1 ? '' : 's'}${untilWave === 1 && !count ? ' · aucune case disponible' : ''}`,
+    calendar: calendar ? `Renforts : tours ${calendar.join(' / ')}` : '',
     announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} PV.` : '',
     imminent,
     ending: !unlimited && remaining <= 3,

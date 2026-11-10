@@ -1,5 +1,5 @@
 import { createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
-import { missionCountdowns, missionObjective, missionText } from './interaction.js'
+import { matchStatus, missionCountdowns, missionObjective, missionText } from './interaction.js'
 import { createScenario, type Cell } from './map.js'
 
 function assert(value: unknown, message: string): asserts value {
@@ -64,7 +64,9 @@ test('missing difficulty defaults to Easy and other objectives ignore difficulty
   assert(Reflect.get(game.mission, 'difficulty') === 1 && game.mission.turnLimit === 10 && enemies(game).length === 2, 'existing four-argument callers use Easy')
   const unlimited = create(undefined, 0, field(), 'defend-building-unlimited')
   assert(unlimited.mission.difficulty === 1 && enemies(unlimited).length === 3, 'unlimited defense also defaults to Easy')
-  for (const id of ['defend-civilians-timed', 'defend-civilians-unlimited', 'destroy-building']) {
+  const civilians = create(undefined, 0, field(), 'defend-civilians-timed')
+  assert(civilians.mission.difficulty === 1 && civilians.mission.civilianCount === 3 && enemies(civilians).length === 3, 'civilian defense also defaults to Easy')
+  for (const id of ['defend-civilians-unlimited', 'destroy-building']) {
     assert(JSON.stringify(create(1, .5, field(), id)) === JSON.stringify(create(3, .5, field(), id)), `${id}: unaffected by difficulty`)
   }
 })
@@ -239,6 +241,166 @@ test('generated maps support every initial enemy count without replacing allies 
     assert(game.map.flat().filter(cell => cell.unit?.teamID === 0).length === 5, 'all five existing allied classes preserved')
     const target = game.mission.targetBuilding!
     assert(game.map[target.row][target.column].unit?.teamID !== 1, 'enemy does not overwrite target')
+  }
+})
+
+test('timed civilian difficulties fix civilian count and duration and roll inclusive initial armies', () => {
+  for (const [difficulty, count, limit, low, middle, high] of [
+    [1, 3, 15, 3, 4, 4], [2, 2, 20, 4, 5, 5], [3, 1, 25, 5, 6, 7],
+  ]) for (const [roll, army] of [[0, low], [.5, middle], [.99999, high]]) {
+    const map = field(), original = JSON.stringify(map)
+    const game = create(difficulty, roll, map, 'defend-civilians-timed')
+    const civilians = game.map.flat().filter(cell => cell.unit?.unitID === 5)
+    assert(game.mission.difficulty === difficulty && game.mission.turnLimit === limit, 'difficulty and fixed complete-round deadline stored')
+    assert(game.mission.civilianCount === count && civilians.length === count, 'civilian count is fixed, never randomly rolled')
+    assert(civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'all civilians start allied at 5 HP')
+    assert(enemies(game).length === army, `${difficulty}/${roll}: inclusive initial army ${army}`)
+    assert(enemies(game).every(cell => cell.unit!.unitID === Math.floor(roll * 5) && cell.unit!.health === UNIT_STATS[cell.unit!.unitID].health), 'ordinary enemy roles and full HP use injected RNG')
+    assert(enemies(game).every(cell => cell.unit!.unitID !== 4 || cell.unit!.darts === 3), 'enemy Medics retain three darts')
+    assert(game.map.every(row => row.slice(0, 3).every(cell => cell.unit?.teamID !== 1)), 'initial army stays outside deployment quarter')
+    assert(game.map[0][0].unit?.unitID === 0 && game.map[1][0].unit?.unitID === 1 && game.map[0][2].buildingHealth === 4, 'original allies and buildings preserved')
+    assert(JSON.stringify(map) === original, 'source scenario unchanged')
+    assert(missionText(game).includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]) && missionText(game).includes(`/ ${limit}`), 'HUD identifies actual difficulty and duration')
+    assert(missionObjective(game).includes(`${count}/${count}`) && missionObjective(game).includes(`Tenir ${limit} tours`), 'HUD uses actual civilian target and duration')
+    quiet(game)
+    tick(game, () => 1 - roll - .000001)
+    assert(game.mission.turnLimit === limit && game.mission.civilianCount === count && game.mission.difficulty === difficulty, 'parameters never reroll on a later turn')
+  }
+})
+
+test('timed civilian calendars preserve announcements and require the exact final complete round', () => {
+  for (const [difficulty, limit, calendar, low, high] of [
+    [1, 15, [4, 8, 12], 1, 3],
+    [2, 20, [4, 8, 12, 16], 2, 4],
+    [3, 25, [4, 8, 12, 16, 20, 24], 3, 5],
+  ] as const) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-timed')
+    quiet(game)
+    let waveIndex = 0
+    while (game.completedRounds < limit) {
+      const turn = game.playerTurn
+      const announced = calendar.some(arrival => arrival === turn + 1)
+      const count = waveIndex % 2 ? high : low
+      assert(game.winner === null && game.mission.nextWaveTurn === (calendar.find(arrival => arrival > turn) ?? null), `${difficulty}/${turn}: no early victory or extra scheduled wave`)
+      assert(game.mission.spawns.length === (announced ? count : 0), 'only the preceding player turn announces the independently rolled wave')
+      const countdown = missionCountdowns(game)!
+      assert(countdown.end.includes(`${limit - game.completedRounds} tour`) && countdown.imminent === announced, 'remaining full rounds and urgency match engine state')
+      assert(Reflect.get(countdown, 'calendar') === `Renforts : tours ${calendar.join(' / ')}`, 'HUD keeps the full active civilian calendar, including after the last wave')
+      const arrivals = structuredClone(game.mission.spawns)
+      if (announced) {
+        assert(arrivals.every(spawn => spawn.unitID === (waveIndex % 2 ? 4 : 0)), 'wave types reroll independently')
+        assert(new Set(arrivals.map(spawn => JSON.stringify(spawn.position))).size === count, 'announcement positions distinct')
+        waveIndex++
+      }
+      quiet(game)
+      assert(endTurn(game) && game.winner === null, 'ending player phase alone never wins survival')
+      assert(JSON.stringify(game.mission.spawns) === JSON.stringify(arrivals), 'ending player phase keeps announced types and positions')
+      runEnemyTurn(game, () => waveIndex % 2 ? .99999 : 0)
+      if (announced) {
+        assert(enemies(game).length === count + 1, 'all announced arrivals occur once at start of next player turn')
+        for (const { position, unitID } of arrivals) {
+          const unit = game.map[position.row][position.column].unit
+          assert(unit?.teamID === 1 && unit.unitID === unitID && unit.health === UNIT_STATS[unitID].health, 'announced type and position do not reroll on arrival')
+          assert(unitID !== 4 || unit.darts === 3, 'reinforced Medics retain three darts')
+        }
+      }
+      const snapshot = JSON.stringify(game)
+      runEnemyTurn(game)
+      assert(JSON.stringify(game) === snapshot, 'repeated enemy-turn processing cannot duplicate arrivals')
+    }
+    assert(game.winner === 0 && game.resultReason === 'defense' && game.completedRounds === limit, 'win after exactly 15/20/25 complete rounds')
+    assert(matchStatus(game).includes(`${limit} tours`), 'result message uses actual survival duration')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null && !endTurn(game), 'terminal result cancels all wave state and freezes play')
+  }
+})
+
+test('a surviving timed civilian remains controllable and keeps the mission alive without soldiers', () => {
+  for (const difficulty of [1, 2, 3]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-timed')
+    quiet(game)
+    const positions = game.map.flatMap((row, r) => row.flatMap((cell, c) => cell.unit?.unitID === 5 ? [{ row: r, column: c }] : []))
+    for (const cell of game.map.flat()) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) cell.unit = null
+    for (const position of positions.slice(1)) game.map[position.row][position.column].unit = null
+    const survivor = game.map[positions[0].row][positions[0].column].unit!
+    const to = { row: positions[0].row - 1, column: positions[0].column }
+    assert(moveUnit(game, positions[0], to) && game.map[to.row][to.column].unit === survivor, 'Civil can really move with normal commands')
+    tick(game)
+    assert(game.winner === null && missionObjective(game).includes(`1/${4 - difficulty}`), 'partial civilian losses and loss of all soldiers do not defeat the mission')
+    game.map[to.row][to.column].unit = null
+    tick(game)
+    assert(game.winner === 1 && game.resultReason === 'civilians', 'last civilian loss defeats even without any soldiers')
+  }
+})
+
+test('timed civilian victory and defeat cancel future or announced waves with defeat priority', () => {
+  for (const difficulty of [1, 2, 3]) for (const announced of [false, true]) for (const lostCivilians of [false, true]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-timed')
+    quiet(game)
+    if (announced) { tick(game); tick(game) }
+    assert(game.mission.nextWaveTurn === 4 && Boolean(game.mission.spawns.length) === announced, 'future/announced wave exists before resolution')
+    for (const cell of enemies(game)) cell.unit = null
+    if (lostCivilians) {
+      for (const cell of game.map.flat()) if (cell.unit?.unitID === 5) cell.unit = null
+      game.completedRounds = game.mission.turnLimit!
+    }
+    settle(game)
+    assert(game.winner === (lostCivilians ? 1 : 0) && game.resultReason === (lostCivilians ? 'civilians' : 'elimination'), 'last civilian loss beats simultaneous elimination and deadline victory')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && !endTurn(game), 'all remaining announcements and arrivals canceled')
+    const snapshot = JSON.stringify(game)
+    runEnemyTurn(game)
+    assert(JSON.stringify(game) === snapshot, 'terminal result immutable')
+  }
+})
+
+test('last timed civilian dying during final enemy phase cannot win the survival deadline', () => {
+  for (const [difficulty, limit] of [[1, 15], [2, 20], [3, 25]]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-timed')
+    quiet(game)
+    const civilians = game.map.flat().filter(cell => cell.unit?.unitID === 5)
+    for (const cell of civilians.slice(1)) cell.unit = null
+    Object.assign(civilians[0].unit!, { health: 1, poisonDamage: 1, poisonTurns: 1 })
+    game.playerTurn = limit
+    game.completedRounds = limit - 1
+    tick(game)
+    assert(game.winner === 1 && game.resultReason === 'civilians', 'lethal final-phase poison defeats before survival result')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'defeat clears every pending wave')
+  }
+})
+
+test('civilian waves keep blocked-cell damage and stop when the last civilian blocks a lethal arrival', () => {
+  for (const lethal of [false, true]) {
+    const game = create(3, 0, field(), 'defend-civilians-timed')
+    quiet(game)
+    tick(game); tick(game)
+    assert(game.mission.spawns.length === 3, 'Hard announces minimum three arrivals on turn 3')
+    const position = game.mission.spawns[0].position
+    const civilianCell = game.map.flat().find(cell => cell.unit?.unitID === 5)!
+    const civilian = civilianCell.unit!
+    civilianCell.unit = null
+    game.map[position.row][position.column].unit = civilian
+    if (lethal) civilian.health = 2
+    tick(game)
+    assert(civilian.health === (lethal ? 0 : 3), 'blocking costs exactly 2 HP')
+    assert(game.winner === (lethal ? 1 : null), 'only lethal last-civilian block defeats')
+    assert(enemies(game).length === (lethal ? 1 : 3), 'remaining arrivals canceled on defeat, otherwise continue')
+    assert(game.waveReport.some(line => line.includes('blocage')), 'blocking feedback preserved')
+    if (lethal) assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'no warning or arrival remains after defeat')
+  }
+  const reduced = create(3, 0, field(), 'defend-civilians-timed')
+  quiet(reduced)
+  for (const row of reduced.map) for (const cell of row) if (!cell.unit && !cell.buildingID) cell.groundTypeID = 4
+  reduced.map[3][3].groundTypeID = 2
+  tick(reduced); tick(reduced)
+  assert(reduced.mission.spawns.length === 1, 'capacity rules still reduce a wave to available cells')
+})
+
+test('generated maps fit the civilian army and all civilians without replacing existing allies', () => {
+  for (const [difficulty, count, army] of [[1, 3, 4], [2, 2, 5], [3, 1, 7]]) for (let seed = 1; seed <= 12; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'defend-civilians-timed')
+    assert(enemies(game).length === army && game.map.flat().filter(cell => cell.unit?.unitID === 5).length === count, `${difficulty}/${seed}: full army and civilian target fit`)
+    assert(game.map.flat().filter(cell => cell.unit?.teamID === 0 && cell.unit.unitID <= 4).length === 5, 'all original allied classes preserved')
   }
 })
 

@@ -91,7 +91,8 @@ try {
       }
     }
     if (id.startsWith('defend-civilians')) {
-      check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
+      const count = id === 'defend-civilians-timed' ? 3 : 1
+      check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === count && text.includes(`${count}/${count}`), 'civils préplacés, sprites et progression réelle visibles')
     }
     if (id === 'mini-boss') {
       for (const unitID of [0, 1, 2, 4]) cell({ row: unitID * 2 + 1, column: 0 }).click()
@@ -112,15 +113,13 @@ try {
     check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
     report(`Mission ${id} : état, HUD, sprites et déploiement`)
     if (id.endsWith('-timed')) {
-      if (id === 'defend-building-timed') {
-        check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 2, 'effectif initial Facile respecté avant isolation du scénario de calendrier')
-        // Isolate wave playback from the newly randomized initial army.
-        for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
-        game.map[9][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
-        game.enemyIntents = []
-      }
+      check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === (id === 'defend-building-timed' ? 2 : 3), 'effectif initial Facile respecté avant isolation du scénario de calendrier')
+      // Keep wave playback independent of the randomized initial army's combat.
+      for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+      game.map[9][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
+      game.enemyIntents = []
       await deploy()
-      const arrival = id === 'defend-building-timed' ? 4 : 5
+      const arrival = 4
       while (game.playerTurn < arrival) {
         const turn = game.playerTurn
         check(get('#mission-wave').textContent.includes(`dans ${arrival - turn} tour`), `${id} : décompte numérique à chaque tour`)
