@@ -20,7 +20,7 @@ import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -146,7 +146,7 @@ app.innerHTML = `
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
-      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-building') || objective.id === 'defend-civilians-timed' ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-') ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
     <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
@@ -1132,7 +1132,7 @@ function selectObjective(index: number, focus = true, activate = false) {
   if (changingObjective) pickerDifficulty = 1
   objectiveIndex = nextIndex
   const objective = OBJECTIVES[objectiveIndex].id
-  if (activate && !changingObjective && (objective.startsWith('defend-building') || objective === 'defend-civilians-timed')) {
+  if (activate && !changingObjective && objective.startsWith('defend-')) {
     pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
   }
   for (const [cardIndex, card] of objectiveCards.entries()) {
@@ -1140,13 +1140,16 @@ function selectObjective(index: number, focus = true, activate = false) {
     card.tabIndex = cardIndex === objectiveIndex ? 0 : -1
     const levels = card.dataset.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
       : card.dataset.objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES
-        : card.dataset.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
+        : card.dataset.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES
+          : card.dataset.objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES : null
     if (levels) {
       const level = levels[cardIndex === objectiveIndex ? pickerDifficulty - 1 : 0]
       card.dataset.difficulty = String(level.id)
       card.querySelector<HTMLElement>('.objective-card-difficulty')!.textContent = `Difficulté ${level.id} · ${level.label}`
       if ('civilians' in level) {
-        card.querySelector('p')!.textContent = `Protégez ${level.civilians} civil${level.civilians > 1 ? 's' : ''} allié${level.civilians > 1 ? 's' : ''} de 5 PV pendant ${level.rounds} tours ou éliminez tous les ennemis. Un survivant suffit. ${level.enemies.join('–')} ennemis au départ ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}. Cliquez pour changer la difficulté.`
+        const goal = 'rounds' in level ? `pendant ${level.rounds} tours ou éliminez tous les ennemis` : 'et éliminez tous les ennemis'
+        const waves = 'waveTurns' in level ? ` ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}` : '. Sans limite de tours. Aucun renfort'
+        card.querySelector('p')!.textContent = `Protégez ${level.civilians} civil${level.civilians > 1 ? 's' : ''} allié${level.civilians > 1 ? 's' : ''} de 5 PV ${goal}. Un survivant suffit. ${level.enemies.join('–')} ennemis au départ${waves}. Cliquez pour changer la difficulté.`
       } else {
         const health = level.health[0] === level.health[1] ? String(level.health[0]) : level.health.join('–')
         card.querySelector('p')!.textContent = 'rounds' in level

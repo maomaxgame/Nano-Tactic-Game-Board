@@ -1,4 +1,4 @@
-import { createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
+import { attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
 import { matchStatus, missionCountdowns, missionObjective, missionText } from './interaction.js'
 import { createScenario, type Cell } from './map.js'
 
@@ -66,7 +66,9 @@ test('missing difficulty defaults to Easy and other objectives ignore difficulty
   assert(unlimited.mission.difficulty === 1 && enemies(unlimited).length === 3, 'unlimited defense also defaults to Easy')
   const civilians = create(undefined, 0, field(), 'defend-civilians-timed')
   assert(civilians.mission.difficulty === 1 && civilians.mission.civilianCount === 3 && enemies(civilians).length === 3, 'civilian defense also defaults to Easy')
-  for (const id of ['defend-civilians-unlimited', 'destroy-building']) {
+  const unlimitedCivilians = create(undefined, 0, field(), 'defend-civilians-unlimited')
+  assert(unlimitedCivilians.mission.difficulty === 1 && unlimitedCivilians.mission.civilianCount === 3 && enemies(unlimitedCivilians).length === 3, 'unlimited civilian defense also defaults to Easy')
+  for (const id of ['destroy-building']) {
     assert(JSON.stringify(create(1, .5, field(), id)) === JSON.stringify(create(3, .5, field(), id)), `${id}: unaffected by difficulty`)
   }
 })
@@ -399,6 +401,117 @@ test('generated maps fit the civilian army and all civilians without replacing e
     let state = seed
     const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
     const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'defend-civilians-timed')
+    assert(enemies(game).length === army && game.map.flat().filter(cell => cell.unit?.unitID === 5).length === count, `${difficulty}/${seed}: full army and civilian target fit`)
+    assert(game.map.flat().filter(cell => cell.unit?.teamID === 0 && cell.unit.unitID <= 4).length === 5, 'all original allied classes preserved')
+  }
+})
+
+test('unlimited civilian difficulties fix 3/2/1 civilians and roll inclusive 3–5/5–7/7–9 armies', () => {
+  for (const [difficulty, roll, count, army] of [
+    [1, 0, 3, 3], [1, .5, 3, 4], [1, .99999, 3, 5],
+    [2, 0, 2, 5], [2, .5, 2, 6], [2, .99999, 2, 7],
+    [3, 0, 1, 7], [3, .5, 1, 8], [3, .99999, 1, 9],
+  ]) {
+    const map = field(), original = JSON.stringify(map)
+    const game = create(difficulty, roll, map, 'defend-civilians-unlimited')
+    const civilians = game.map.flat().filter(cell => cell.unit?.unitID === 5)
+    assert(game.mission.difficulty === difficulty, `level ${difficulty}: selected difficulty stored`)
+    assert(game.mission.civilianCount === count && civilians.length === count, `level ${difficulty}: exactly ${count} civilians regardless of RNG`)
+    assert(civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'all civilians are allied and start with 5 HP')
+    assert(enemies(game).length === army, `level ${difficulty}: exactly ${army} initial enemies`)
+    assert(game.map.every(row => row.slice(0, 3).every(cell => cell.unit?.teamID !== 1)), 'enemies stay outside the allied deployment quarter')
+    assert(game.map[0][0].unit?.unitID === 0 && game.map[1][0].unit?.unitID === 1 && game.map[0][2].buildingHealth === 4, 'soldiers and buildings preserved')
+    assert(enemies(game).every(cell => cell.groundTypeID !== 4 && cell.groundTypeID !== 1 && !cell.buildingID), 'initial enemies occupy legal free terrain')
+    assert(JSON.stringify(map) === original, 'input scenario is not mutated')
+  }
+})
+
+test('unlimited civilian armies use all five ordinary enemy roles with their health and Medic darts', () => {
+  for (const difficulty of [1, 2, 3]) for (const [roll, unitID, health] of [[0, 0, 5], [.2, 1, 7], [.4, 2, 6], [.6, 3, 10], [.8, 4, 4]]) {
+    const game = create(difficulty, roll, field(), 'defend-civilians-unlimited')
+    assert(enemies(game).every(cell => cell.unit?.unitID === unitID && cell.unit.health === health), 'injected RNG chooses an ordinary type at its full health')
+    if (unitID === 4) assert(enemies(game).every(cell => cell.unit?.darts === 3), 'every enemy Medic starts with three darts')
+  }
+})
+
+test('unlimited civilians keep their parameters for 30 complete rounds with no deadline or waves', () => {
+  for (const [difficulty, count] of [[1, 3], [2, 2], [3, 1]]) {
+    const game = create(difficulty, .99999, field(), 'defend-civilians-unlimited')
+    quiet(game)
+    for (let round = 0; round < 30; round++) {
+      tick(game, () => round % 2 ? 0 : .99999)
+      assert(game.winner === null && game.completedRounds === round + 1 && game.mission.turnLimit === null, 'battle remains playable beyond timed mission deadlines')
+      assert(game.mission.difficulty === difficulty && game.mission.civilianCount === count, 'initial difficulty and civilian count never reroll')
+      assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'no wave schedule, warning or countdown')
+      assert(enemies(game).length === 1 && !game.waveReport.length, 'no reinforcements appear')
+    }
+    assert(missionText(game).includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]) && missionText(game).includes('Sans limite de tours'), 'HUD shows actual difficulty and unlimited turns')
+    assert(missionObjective(game).includes(`${count}/${count}`) && missionObjective(game).includes('Éliminer tous les ennemis'), 'HUD shows actual civilian count and elimination goal')
+  }
+})
+
+test('last unlimited civilian remains controllable after partial losses and loss of every soldier', () => {
+  for (const difficulty of [1, 2, 3]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-unlimited')
+    quiet(game)
+    const positions = game.map.flatMap((row, r) => row.flatMap((cell, c) => cell.unit?.unitID === 5 ? [{ row: r, column: c }] : []))
+    for (const cell of game.map.flat()) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) cell.unit = null
+    for (const position of positions.slice(1)) game.map[position.row][position.column].unit = null
+    const survivor = game.map[positions[0].row][positions[0].column].unit!
+    const to = { row: positions[0].row - 1, column: positions[0].column }
+    assert(moveUnit(game, positions[0], to) && game.map[to.row][to.column].unit === survivor, 'last Civil really moves using normal commands')
+    tick(game)
+    assert(game.winner === null && missionObjective(game).includes(`1/${4 - difficulty}`), 'one Civil and one enemy keep the mission active without soldiers')
+    for (const cell of enemies(game)) cell.unit = null
+    tick(game)
+    assert(game.winner === 0 && game.resultReason === 'elimination', 'last Civil also permits victory without soldiers')
+  }
+})
+
+test('unlimited civilian defeat takes priority over elimination and ignores surviving soldiers', () => {
+  for (const difficulty of [1, 2, 3]) for (const lostCivilians of [false, true]) for (const lostEnemies of [false, true]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-unlimited')
+    quiet(game)
+    const civilians = game.map.flat().filter(cell => cell.unit?.unitID === 5)
+    for (const cell of civilians.slice(lostCivilians ? 0 : 1)) cell.unit = null
+    if (lostEnemies) for (const cell of enemies(game)) cell.unit = null
+    settle(game)
+    const winner = lostCivilians ? 1 : lostEnemies ? 0 : null
+    assert(game.winner === winner && game.resultReason === (lostCivilians ? 'civilians' : lostEnemies ? 'elimination' : null), 'civilian loss defeats even with soldiers alive and all enemies dead; otherwise one survivor suffices')
+    if (winner !== null) {
+      assert(!endTurn(game) && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'terminal mission freezes turns and has no pending waves')
+      const snapshot = JSON.stringify(game)
+      runEnemyTurn(game)
+      assert(JSON.stringify(game) === snapshot, 'terminal result remains immutable')
+    }
+  }
+})
+
+test('one real grenade killing the last unlimited Civil and last enemy resolves as defeat', () => {
+  for (const difficulty of [1, 2, 3]) {
+    const game = create(difficulty, 0, field(), 'defend-civilians-unlimited')
+    quiet(game)
+    const civilians = game.map.flat().filter(cell => cell.unit?.unitID === 5)
+    const survivor = civilians[0].unit!
+    for (const cell of civilians) cell.unit = null
+    survivor.health = 1
+    game.map[3][2].unit = survivor
+    const enemy = game.map[7][11].unit!
+    game.map[7][11].unit = null
+    enemy.health = 1
+    game.map[3][3].unit = enemy
+    Object.assign(game.map[1][0].unit!, { unitID: 2, health: 6, moved: true })
+    assert(attackOutcome(game, { row: 1, column: 0 }, { row: 3, column: 3 }) !== null, 'real grenade attack executes')
+    assert(!game.map[3][2].unit && !game.map[3][3].unit && game.map[1][0].unit, 'same blast kills both final targets while a soldier survives')
+    assert(game.winner === 1 && game.resultReason === 'civilians', 'last civilian loss beats simultaneous elimination')
+  }
+})
+
+test('generated maps fit unlimited civilian difficulties without replacing existing allies', () => {
+  for (const [difficulty, count, army] of [[1, 3, 5], [2, 2, 7], [3, 1, 9]]) for (let seed = 1; seed <= 12; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'defend-civilians-unlimited')
     assert(enemies(game).length === army && game.map.flat().filter(cell => cell.unit?.unitID === 5).length === count, `${difficulty}/${seed}: full army and civilian target fit`)
     assert(game.map.flat().filter(cell => cell.unit?.teamID === 0 && cell.unit.unitID <= 4).length === 5, 'all original allied classes preserved')
   }

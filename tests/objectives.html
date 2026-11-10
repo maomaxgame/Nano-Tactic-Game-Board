@@ -91,7 +91,7 @@ try {
       }
     }
     if (id.startsWith('defend-civilians')) {
-      const count = id === 'defend-civilians-timed' ? 3 : 1
+      const count = 3
       check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === count && text.includes(`${count}/${count}`), 'civils préplacés, sprites et progression réelle visibles')
     }
     if (id === 'mini-boss') {

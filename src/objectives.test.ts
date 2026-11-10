@@ -25,7 +25,7 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
-  if (id.startsWith('defend-building') || id === 'defend-civilians-timed') {
+  if (id.startsWith('defend-')) {
     // Isolate result and timing checks from the newly randomized starting army.
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
@@ -84,11 +84,11 @@ test('unlimited defense has no deadline or reinforcement and wins on enemy elimi
   }
 })
 
-test('unlimited civilian defense generates 1–3 controllable 5-PV civilians with partial losses allowed', () => {
-  for (const [roll, expected] of [[0, 1], [.5, 2], [.99999, 3]]) {
+test('Easy unlimited civilian defense fixes three controllable 5-PV civilians with partial losses allowed', () => {
+  for (const roll of [0, .5, .99999]) {
     const game = mission('defend-civilians-unlimited', roll)
     const civilians = game.map.flat().filter(cell => Number(cell.unit?.unitID) === 5)
-    assert(civilians.length === expected && civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'inclusive random civilian count, health and team')
+    assert(civilians.length === 3 && civilians.every(cell => cell.unit?.teamID === 0 && cell.unit.health === 5), 'fixed Easy civilian count, health and team')
     for (const cell of civilians.slice(1)) cell.unit = null
     settle(game)
     assert(game.winner === null, 'one surviving civil keeps mission active')

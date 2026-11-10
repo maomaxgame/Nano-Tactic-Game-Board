@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
   { name: 'Cutter', health: 5, movement: 5, damage: 4, range: 1, pushes: true },
@@ -194,10 +194,11 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
   const timed = objective.endsWith('-timed')
   const defense = objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1]
     : objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1] : null
-  const civilianDefense = objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1] : null
+  const civilianDefense = objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1]
+    : objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1] : null
   game.mission = { kind: timed ? 'survival' : 'elimination', objective, turnLimit: timed ? 15 : null, nextWaveTurn: null, spawns: [] }
   if (defense || civilianDefense) game.mission.difficulty = difficulty
-  if (civilianDefense) game.mission.turnLimit = civilianDefense.rounds
+  if (civilianDefense && 'rounds' in civilianDefense) game.mission.turnLimit = civilianDefense.rounds
   if (defense) {
     if ('rounds' in defense) game.mission.turnLimit = defense.rounds[0] + Math.floor(random() * (defense.rounds[1] - defense.rounds[0] + 1))
     game.mission.targetBuildingMaxHealth = defense.health[0] + Math.floor(random() * (defense.health[1] - defense.health[0] + 1))

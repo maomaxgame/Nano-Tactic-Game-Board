@@ -307,6 +307,90 @@ try {
   check(civilianBounds.left >= 0 && civilianBounds.right <= 360 && civilianBounds.width <= 360 && civilianCard.textContent.includes('Difficile'), 'vignette civile Difficile entièrement visible à 360 px')
   check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
   report('Civils : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
+  frame.style.width = '100%'
+  civilianCard.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  const unlimitedCivilian = get('[data-objective="defend-civilians-unlimited"]')
+  check(doc.activeElement === unlimitedCivilian && unlimitedCivilian.getAttribute('aria-pressed') === 'true' && unlimitedCivilian.dataset.difficulty === '1', 'civils sans limite sélectionnés au clavier en Facile')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {
+    unlimitedCivilian.click()
+    check(unlimitedCivilian.dataset.difficulty === String(level) && unlimitedCivilian.textContent.includes(label), 'cycle civil sans limite 1→2→3→1')
+    check(win.getComputedStyle(unlimitedCivilian).borderTopColor === color && doc.activeElement === unlimitedCivilian, 'couleur et focus civils sans limite conservés')
+  }
+  report('Civils sans limite : navigation clavier, cycle complet, couleurs et focus')
+  for (const [level, label, count, army, range] of [[1, 'Facile', 3, 5, '3–5'], [2, 'Moyen', 2, 7, '5–7'], [3, 'Difficile', 1, 9, '7–9']]) {
+    for (let next = 1; next < level; next++) unlimitedCivilian.click()
+    const description = unlimitedCivilian.querySelector('p').textContent
+    check(description.includes(`${count} civil`) && description.includes('5 PV') && description.includes(`${range} ennemis`), 'description civile sans limite : effectifs et PV exacts')
+    check(description.includes('Un survivant suffit') && description.includes('éliminez tous les ennemis') && description.includes('Sans limite de tours') && description.includes('Aucun renfort'), 'règles sans limite et perte partielle explicites')
+    check(!description.includes('vagues') && unlimitedCivilian.querySelector('.objective-card-mode').textContent === 'Sans limite', 'aucun calendrier ni délai trompeur')
+    game = await launch()
+    const civilians = game.map.flat().filter(tile => tile.unit?.unitID === 5)
+    check(game.mission.objective === 'defend-civilians-unlimited' && game.mission.difficulty === level && game.mission.turnLimit === null, 'niveau sans limite transmis au moteur')
+    check(game.mission.civilianCount === count && civilians.length === count && civilians.every(tile => tile.unit.teamID === 0 && tile.unit.health === 5), 'civils sans limite : nombre fixe, alliés et 5 PV')
+    check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === army && game.pendingDeployment.length === 4, 'armée initiale sans limite et quatre soldats choisis conservés')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-status').textContent.includes('Sans limite de tours') && get('#mission-objective').textContent.includes(`${count}/${count}`) && get('#mission-objective').textContent.includes('Éliminer tous les ennemis'), 'HUD sans limite : niveau, progression et condition de victoire réels')
+    check(game.mission.nextWaveTurn === null && !game.mission.spawns.length && get('#mission-countdowns').hidden && get('#wave-announcement').hidden, 'aucun renfort ni compteur pour les civils sans limite')
+    report(`Civils sans limite ${label} : description, effectifs, transmission, HUD et aucun renfort`)
+    if (level < 3) {
+      openPicker()
+      check(unlimitedCivilian.dataset.difficulty === '1', 'nouvelle préparation sans limite repart en Facile')
+    }
+  }
+  game.winner = 0
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#battle-result').hidden, 'résultat sans limite visible')
+  get('#new-match').click()
+  unlimitedCivilian.click()
+  check(unlimitedCivilian.dataset.difficulty === '2', 'brouillon civil sans limite Moyen')
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage civil sans limite après annulation')
+  game = win.fixtureGame
+  check(game.mission.objective === 'defend-civilians-unlimited' && game.mission.difficulty === 3 && game.mission.turnLimit === null && game.mission.civilianCount === 1, 'annuler Moyen conserve la mission sans limite Difficile')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '12'
+  get('#columns').value = '14'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement civil sans limite')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === null && game.map.length === 12 && game.map[0].length === 14, 'redimensionnement conserve niveau et mode sans limite')
+  check(game.mission.civilianCount === 1 && game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 9 && game.pendingDeployment.length === 4, 'redimensionnement conserve les civils, neuf ennemis et quatre soldats')
+  report('Civils sans limite : annulation, redémarrage et redimensionnement conservent la difficulté active')
+  while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture civile sans limite')
+  for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 0 && tile.unit.unitID <= 4) tile.unit = null
+  get('.settings > summary').click()
+  get('#resume-game').click()
+  const unlimitedOrigin = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 5 ? [{ row: r, column: c }] : []))[0]
+  const unlimitedSurvivor = game.map[unlimitedOrigin.row][unlimitedOrigin.column].unit
+  const { reachableCells } = await import('/src/game.ts')
+  const unlimitedDestination = reachableCells(game, unlimitedOrigin).find(position => position.row !== unlimitedOrigin.row || position.column !== unlimitedOrigin.column)
+  check(unlimitedDestination, 'destination libre à portée du dernier Civil sans limite')
+  cell(unlimitedOrigin).click()
+  cell(unlimitedDestination).click()
+  await until(() => ready() && game.map[unlimitedDestination.row][unlimitedDestination.column].unit === unlimitedSurvivor, 'déplacement civil sans limite sans soldats')
+  check(game.winner === null && !get('#end-turn').disabled && get('#mission-objective').textContent.includes('1/1'), 'dernier Civil contrôlable et bataille sans limite active sans soldats')
+  report('Civils sans limite : déplacement réel du dernier Civil après la perte des soldats')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const unlimitedCivilianHud = get('.mission-panel').getBoundingClientRect()
+  check(unlimitedCivilianHud.left >= 0 && unlimitedCivilianHud.right <= 360 && get('#mission-status').textContent.includes('Difficile'), 'HUD civil sans limite lisible à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'civils sans limite : carte isométrique et HUD plat')
+  openPicker()
+  unlimitedCivilian.click()
+  unlimitedCivilian.click()
+  unlimitedCivilian.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const unlimitedCivilianBounds = unlimitedCivilian.getBoundingClientRect()
+  check(unlimitedCivilianBounds.left >= 0 && unlimitedCivilianBounds.right <= 360 && unlimitedCivilianBounds.width <= 360 && unlimitedCivilian.textContent.includes('Difficile'), 'vignette civile sans limite Difficile entièrement visible à 360 px')
+  check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Civils sans limite : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

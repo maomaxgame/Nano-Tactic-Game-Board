@@ -2,7 +2,7 @@ export const OBJECTIVES = [
   { id: 'defend-building-timed', title: 'Défendre le bâtiment', mode: 'Durée limitée', description: 'Protégez le bâtiment jusqu’au dernier tour ou éliminez tous les ennemis. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'defend-building-unlimited', title: 'Défendre le bâtiment', mode: 'Sans limite', description: 'Protégez le bâtiment et éliminez tous les ennemis. Aucun renfort. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'defend-civilians-timed', title: 'Protéger les civils', mode: 'Durée limitée', description: 'Sauvez au moins un civil jusqu’au dernier tour ou éliminez tous les ennemis. Cliquez sur la vignette pour changer la difficulté.' },
-  { id: 'defend-civilians-unlimited', title: 'Protéger les civils', mode: 'Sans limite', description: 'Sauvez au moins un des 1 à 3 civils et éliminez les ennemis. Aucun renfort.' },
+  { id: 'defend-civilians-unlimited', title: 'Protéger les civils', mode: 'Sans limite', description: 'Sauvez au moins un civil et éliminez tous les ennemis. Aucun renfort. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Affrontez un mini-boss de 10 PV et ses 4 à 7 gardes. Il traque vos unités fragiles et évite les berges.' },
   { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge de 10 PV, défendu dans la zone ennemie. Sa destruction suffit à remporter la mission. Renforts de 1 à 3 ennemis tous les 5 tours, sans limite de tours.' },
   { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Son trajet fixe vers l’extraction est visible dès le départ. Parlez au civil pour démarrer l’escorte. Il pousse les ennemis bloquants. Renforts un tour après son premier pas, puis tous les 5 tours. Gardez au moins un soldat vivant.' },
@@ -26,6 +26,12 @@ export const CIVILIAN_DEFENSE_DIFFICULTIES = [
   { id: 1, label: 'Facile', civilians: 3, rounds: 15, enemies: [3, 4], waveSize: [1, 3], waveTurns: [4, 8, 12] },
   { id: 2, label: 'Moyen', civilians: 2, rounds: 20, enemies: [4, 5], waveSize: [2, 4], waveTurns: [4, 8, 12, 16] },
   { id: 3, label: 'Difficile', civilians: 1, rounds: 25, enemies: [5, 7], waveSize: [3, 5], waveTurns: [4, 8, 12, 16, 20, 24] },
+] as const
+
+export const UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES = [
+  { id: 1, label: 'Facile', civilians: 3, enemies: [3, 5] },
+  { id: 2, label: 'Moyen', civilians: 2, enemies: [5, 7] },
+  { id: 3, label: 'Difficile', civilians: 1, enemies: [7, 9] },
 ] as const
 
 export type Difficulty = typeof BUILDING_DEFENSE_DIFFICULTIES[number]['id']
