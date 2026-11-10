@@ -69,6 +69,8 @@ Correction : calendrier du niveau actif dans une ligne du HUD, conservé après 
 
 Intégration du dernier `main` local dans la branche : `Already up to date.` ; base locale inchangée à `0eaa13ad564a4749d941ecedbbd435e09df84864`.
 
+Vérification du squash `fc71d70` sur `main` : `pnpm test` réussit (320 contrôles, 45 tests Node réussis, 0 échec, 1 test audio optionnel ignoré), `pnpm lint` et `pnpm build` réussissent. Les 19 contrôles Chrome des objectifs sont également rejoués avec succès après le squash. Une ligne blanche de fin de plan détectée par `git diff --check` est retirée dans une correction documentaire ; aucun fichier de jeu ne change.
+
 ## Limites
 
 Aucun déploiement distant demandé. Navigateurs autres que Google Chrome et test audio optionnel non exécutés.

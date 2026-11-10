@@ -86,7 +86,6 @@ Les conventions du prompt sont adoptées : Facile par défaut, tours comptés ap
 
 - [x] Revue indépendante de toute la branche selon le prompt et Review Focus ; corriger les défauts importants avec test de régression. Constat retenu : ajouter le calendrier complet des renforts au HUD civil, en conservant le décompte de la prochaine vague.
 - [x] Intégrer le dernier `main` local dans la branche et rejouer les contrôles nécessaires.
-- [ ] Squash local sur `main` : `feat: add civilian defense difficulties` ; conserver la branche.
-- [ ] Vérifier `main` : `pnpm test`, `pnpm lint`, `pnpm build`, dépôt propre et scénarios navigateur toujours réussis.
+- [x] Squash local sur `main` : `feat: add civilian defense difficulties` ; conserver la branche.
+- [x] Vérifier `main` : `pnpm test`, `pnpm lint`, `pnpm build`, dépôt propre et scénarios navigateur toujours réussis.
 - [ ] Rapport final en français : comportement, validations, limites, chemin du plan, branche et SHA du squash.
-
