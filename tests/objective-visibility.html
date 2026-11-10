@@ -158,10 +158,11 @@ try {
     const fortress = others.find(building => building.classList.contains('piece-building-2'))
     const house = others.find(building => building.classList.contains('piece-building-1'))
     const targetCell = game.map[game.mission.targetBuilding.row][game.mission.targetBuilding.column]
-    check(targetCell.buildingID === 1 && targetCell.buildingHealth === 10 && fortress && house, 'maison cible et bâtiments ordinaires dans la fixture')
+    const maximum = id === 'defend-building-timed' ? 15 : 10
+    check(targetCell.buildingID === 1 && targetCell.buildingHealth === maximum && fortress && house, 'maison cible et bâtiments ordinaires dans la fixture')
     check(artwork(sprite) === artwork(fortress) && artwork(house) !== artwork(fortress), 'seule la cible utilise le sprite de la forteresse')
     check(target.getAttribute('aria-label').includes('forteresse'), 'description accessible cohérente avec le sprite')
-    check(target.getAttribute('aria-label').includes('bâtiment cible à protéger') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné et santé accessibles')
+    check(target.getAttribute('aria-label').includes('bâtiment cible à protéger') && target.getAttribute('aria-label').includes(`${maximum}/${maximum} PV`), 'bâtiment désigné et santé accessibles')
     check(visibleMarker(sprite), 'repère de protection visible sur le bâtiment dès le déploiement')
     const spriteBounds = sprite.getBoundingClientRect(), healthBar = target.querySelector('.tile-health--building')
     check(healthBar.getBoundingClientRect().bottom <= spriteBounds.top + spriteBounds.height * .2, 'jauge alignée au-dessus de la forteresse')

@@ -1,7 +1,7 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
 import { weaponID, talkToEscort, escortMovementPreview } from './game.js'
-import { OBJECTIVES } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -109,7 +109,8 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
 export function missionText(game: Game): string {
   if (game.mission.objective) {
     const choice = OBJECTIVES.find(objective => objective.id === game.mission.objective)!
-    return `${choice.title} — ${game.mission.turnLimit === null ? 'Sans limite de tours · ' : ''}Tour ${game.playerTurn}${game.mission.turnLimit === null ? '' : ` / ${game.mission.turnLimit}`}`
+    const difficulty = game.mission.difficulty ? `${BUILDING_DEFENSE_DIFFICULTIES[game.mission.difficulty - 1].label} · ` : ''
+    return `${choice.title} — ${difficulty}${game.mission.turnLimit === null ? 'Sans limite de tours · ' : ''}Tour ${game.playerTurn}${game.mission.turnLimit === null ? '' : ` / ${game.mission.turnLimit}`}`
   }
   return game.mission.kind === 'elimination'
     ? `Élimination — Sans limite de tours · Tour ${game.playerTurn}`
@@ -120,8 +121,8 @@ export function missionObjective(game: Game): string {
   const { objective, targetBuilding, civilianCount } = game.mission
   const health = targetBuilding ? game.map[targetBuilding.row][targetBuilding.column].buildingHealth ?? 0 : 0
   const units = game.map.flat().flatMap(cell => cell.unit && cell.unit.health > 0 ? [cell.unit] : [])
-  const defense = game.mission.turnLimit === null ? 'Éliminer tous les ennemis' : 'Tenir 15 tours ou éliminer tous les ennemis'
-  if (objective?.startsWith('defend-building')) return `Protéger le bâtiment cible · ${health}/10 PV · ${defense}`
+  const defense = game.mission.turnLimit === null ? 'Éliminer tous les ennemis' : `Tenir ${game.mission.turnLimit} tours ou éliminer tous les ennemis`
+  if (objective?.startsWith('defend-building')) return `Protéger le bâtiment cible · ${health}/${game.mission.targetBuildingMaxHealth ?? 10} PV · ${defense}`
   if (objective?.startsWith('defend-civilians')) return `Civils en vie : ${units.filter(unit => unit.unitID === 5).length}/${civilianCount} · ${defense}`
   if (objective === 'destroy-building') return `Détruire le bâtiment cible · ${health}/10 PV`
   if (objective === 'mini-boss') {

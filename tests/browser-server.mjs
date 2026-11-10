@@ -50,10 +50,10 @@ const server = await createServer({
         export * from '/src/game.ts'
         import { createGame as realCreate, enemyTurnActions as realActions } from '/src/game.ts'
         const mode = ${JSON.stringify(mode)}
-        export function createGame(map, random, deployment = false, objective) {
+        export function createGame(map, random, deployment = false, objective, difficulty) {
           let first = true
           // Authored combat checks start in battle; the tactical-flow fixture exercises real deployment.
-          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return mode === 'objectives-rifle' ? .5 : mode === 'objectives-grenade' ? .999999 : 0 }, (mode === 'tactical-flow' || mode.startsWith('objectives')) && deployment, mode.startsWith('objectives') ? objective : undefined)
+          const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return mode === 'objectives-rifle' ? .5 : mode === 'objectives-grenade' ? .999999 : 0 }, (mode === 'tactical-flow' || mode.startsWith('objectives')) && deployment, mode.startsWith('objectives') ? objective : undefined, difficulty)
           if (mode === 'objectives-grenade' && objective === 'escort') {
             for (const position of game.mission.escortRoute.slice(0, 4)) game.map[position.row][position.column].groundTypeID = 3
             const extraction = game.mission.extraction

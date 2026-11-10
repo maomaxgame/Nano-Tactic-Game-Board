@@ -20,7 +20,7 @@ import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
-import { OBJECTIVES, type ObjectiveID } from './objectives'
+import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -137,7 +137,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les groupes standards comptent 2 à 7 ennemis ; le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif et l’équipe choisis.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. La défense limitée du bâtiment adapte les ennemis à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis et le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -146,7 +146,7 @@ app.innerHTML = `
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
-      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span><p>${objective.description}</p></button></li>`).join('')}</ol>
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id === 'defend-building-timed' ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
     <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
@@ -226,6 +226,8 @@ const teamDialog = document.querySelector<HTMLDialogElement>('#team-dialog')!
 const teamButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))
 const startMissionButton = document.querySelector<HTMLButtonElement>('#start-mission')!
 let selectedObjective: ObjectiveID | undefined
+let selectedDifficulty: Difficulty = 1
+let pickerDifficulty: Difficulty = 1
 let selectedTeam: UnitID[] = []
 let missionTeam: UnitID[] = []
 let objectiveFromMainMenu = false
@@ -407,7 +409,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const key = positionKey({ row, column })
   const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
   const displayBuildingID = primaryBuilding ? 2 : cell.buildingID
-  const buildingMaximum = primaryBuilding ? 10 : BUILDING_HEALTH
+  const buildingMaximum = primaryBuilding ? game.mission.targetBuildingMaxHealth ?? 10 : BUILDING_HEALTH
   const extraction = game.mission.extraction && positionKey(game.mission.extraction) === key
   const escortDestination = escortStep && positionKey(escortStep) === key
   const onEscortRoute = escortRoute.has(key)
@@ -662,7 +664,7 @@ function renderAttackPreview() {
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
-  const buildingMaximum = previewedTarget && game.mission.targetBuilding && positionKey(previewedTarget) === positionKey(game.mission.targetBuilding) ? 10 : BUILDING_HEALTH
+  const buildingMaximum = previewedTarget && game.mission.targetBuilding && positionKey(previewedTarget) === positionKey(game.mission.targetBuilding) ? game.mission.targetBuildingMaxHealth ?? 10 : BUILDING_HEALTH
   const buildingText = buildingHealth === null ? '' : `Bâtiment en ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · PV ${buildingHealth}/${buildingMaximum}`
   for (const [panel, summary, text] of [
     [attackPreview, preview ? `Vous ${compactAttackText(preview.outcome)}` : '', preview?.text ?? ''],
@@ -1095,7 +1097,7 @@ function startMatch(map: Cell[][], message: string) {
   finishPan()
   dragged = false
   setupMap = map
-  game = createGame(setupMap, Math.random, true, selectedObjective)
+  game = createGame(setupMap, Math.random, true, selectedObjective, selectedDifficulty)
   if (missionTeam.length === TEAM_SIZE) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
   selected = null
   aiming = false
@@ -1121,11 +1123,24 @@ function clearError() {
   columnsInput.removeAttribute('aria-invalid')
 }
 
-function selectObjective(index: number, focus = true) {
-  objectiveIndex = (index + OBJECTIVES.length) % OBJECTIVES.length
+function selectObjective(index: number, focus = true, activate = false) {
+  const nextIndex = (index + OBJECTIVES.length) % OBJECTIVES.length
+  const changingObjective = nextIndex !== objectiveIndex
+  if (changingObjective) pickerDifficulty = 1
+  objectiveIndex = nextIndex
+  if (activate && !changingObjective && OBJECTIVES[objectiveIndex].id === 'defend-building-timed') {
+    pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
+  }
   for (const [cardIndex, card] of objectiveCards.entries()) {
     card.setAttribute('aria-pressed', String(cardIndex === objectiveIndex))
     card.tabIndex = cardIndex === objectiveIndex ? 0 : -1
+    if (card.dataset.objective === 'defend-building-timed') {
+      const level = BUILDING_DEFENSE_DIFFICULTIES[pickerDifficulty - 1]
+      card.dataset.difficulty = String(level.id)
+      card.querySelector<HTMLElement>('.objective-card-difficulty')!.textContent = `Difficulté ${level.id} · ${level.label}`
+      const health = level.health[0] === level.health[1] ? String(level.health[0]) : level.health.join('–')
+      card.querySelector('p')!.textContent = `Protégez le bâtiment de ${health} PV pendant ${level.rounds.join('–')} tours ou éliminez tous les ennemis. ${level.enemies.join('–')} ennemis au départ ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}. Cliquez pour changer la difficulté.`
+    }
   }
   const card = objectiveCards[objectiveIndex]
   if (focus) card.focus({ preventScroll: true })
@@ -1138,6 +1153,7 @@ function openObjectivePicker(fromMainMenu = false) {
   finishPan()
   settings.open = false
   objectiveFromMainMenu = fromMainMenu
+  pickerDifficulty = 1
   if (fromMainMenu) mainMenu.hidden = true
   if (!objectiveDialog.open) objectiveDialog.showModal()
   selectObjective(objectiveIndex)
@@ -1186,7 +1202,7 @@ document.querySelector<HTMLButtonElement>('#resume-game')!.addEventListener('cli
 document.querySelector<HTMLButtonElement>('#objective-back')!.addEventListener('click', closeObjectivePicker)
 objectiveDialog.addEventListener('cancel', event => { event.preventDefault(); closeObjectivePicker() })
 objectiveCards.forEach((card, index) => {
-  card.addEventListener('click', () => selectObjective(index))
+  card.addEventListener('click', () => selectObjective(index, true, true))
   card.addEventListener('keydown', event => {
     const next = event.key === 'ArrowRight' ? objectiveIndex + 1 : event.key === 'ArrowLeft' ? objectiveIndex - 1
       : event.key === 'Home' ? 0 : event.key === 'End' ? OBJECTIVES.length - 1 : null
@@ -1230,6 +1246,7 @@ teamDialog.addEventListener('cancel', event => { event.preventDefault(); returnT
 startMissionButton.addEventListener('click', () => {
   if (selectedTeam.length !== TEAM_SIZE) return
   selectedObjective = OBJECTIVES[objectiveIndex].id
+  selectedDifficulty = pickerDifficulty
   missionTeam = [...selectedTeam]
   teamDialog.close()
   mainMenu.hidden = true

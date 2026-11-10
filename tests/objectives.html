@@ -79,7 +79,7 @@ try {
     const text = get('#mission-objective').textContent
     check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
     check(!/\d+\s*,\s*\d+/.test(get('#mission-status').textContent + text + get('#secondary-objective').textContent), 'textes d’objectif sans coordonnées de grille')
-    check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
+    check(id.endsWith('-timed') ? game.mission.turnLimit === (id === 'defend-building-timed' ? 10 : 15) && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
     if (game.mission.targetBuilding) {
       const target = cell(game.mission.targetBuilding)
       check(target.closest('td').classList.contains('tile--primary-building') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné agrandi avec jauge 10 PV accessible')
@@ -112,20 +112,28 @@ try {
     check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
     report(`Mission ${id} : état, HUD, sprites et déploiement`)
     if (id.endsWith('-timed')) {
+      if (id === 'defend-building-timed') {
+        check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 2, 'effectif initial Facile respecté avant isolation du scénario de calendrier')
+        // Isolate wave playback from the newly randomized initial army.
+        for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+        game.map[9][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
+        game.enemyIntents = []
+      }
       await deploy()
-      while (game.playerTurn < 5) {
+      const arrival = id === 'defend-building-timed' ? 4 : 5
+      while (game.playerTurn < arrival) {
         const turn = game.playerTurn
-        check(get('#mission-wave').textContent.includes(`dans ${5 - turn} tour`), `${id} : décompte numérique à chaque tour`)
-        check(doc.querySelectorAll('.spawn-marker').length === (turn === 4 ? game.mission.spawns.length : 0), `${id} : marqueurs uniquement au tour précédent`)
-        if (turn === 4) {
+        check(get('#mission-wave').textContent.includes(`dans ${arrival - turn} tour`), `${id} : décompte numérique à chaque tour`)
+        check(doc.querySelectorAll('.spawn-marker').length === (turn === arrival - 1 ? game.mission.spawns.length : 0), `${id} : marqueurs uniquement au tour précédent`)
+        if (turn === arrival - 1) {
           check(game.mission.spawns.length > 0 && !get('#wave-announcement').hidden, `${id} : cases annoncées pendant un tour jouable complet`)
           check(game.mission.spawns.every(({ position }) => cell(position).querySelector('.spawn-marker') && cell(position).getAttribute('aria-label').includes('Renfort au prochain tour')), `${id} : chaque marqueur correspond à une case annoncée et accessible`)
         }
         get('#end-turn').click()
         await until(() => ready() && game.turn === 0 && game.playerTurn === turn + 1, `${id} : tour réel`)
       }
-      check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes('dans 5 tours'), `${id} : première arrivée et prochain décompte`)
-      report(`${id} : décompte permanent, avertissement T4, arrivée T5 et prochaine vague T10`)
+      check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes(`dans ${arrival} tours`), `${id} : première arrivée et prochain décompte`)
+      report(`${id} : décompte permanent, avertissement T${arrival - 1}, arrivée T${arrival} et prochaine vague T${arrival * 2}`)
     }
     if (id === 'destroy-building') {
       await deploy()

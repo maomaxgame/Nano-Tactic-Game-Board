@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contrôles des difficultés</title>
+<style>
+  body { margin: 16px; color: #e4e9df; background: #172a28; font: 14px system-ui; }
+  iframe { width: 100%; height: 800px; border: 1px solid #82998e; }
+  li { margin-block: 8px; }
+  [data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : difficultés" src="/tests/fixture.html?fixture=objectives-grenade"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady, 'fixture prête')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = selector => doc.querySelector(selector)
+  const card = get('[data-objective="defend-building-timed"]')
+  const ready = () => get('#map-table').dataset.stage === 'planning' && get('#map-table').getAttribute('aria-busy') === 'false'
+  const cell = position => get(`[data-row="${position.row}"][data-column="${position.column}"]`)
+  check(card.getAttribute('aria-pressed') === 'true' && card.dataset.difficulty === '1' && card.textContent.includes('Facile'), 'vignette initiale déjà sélectionnée en Facile')
+  check(win.getComputedStyle(card).borderTopColor === 'rgb(131, 207, 145)', 'bordure initiale verte sans clic')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)'], [2, 'Moyen', 'rgb(238, 174, 81)']]) {
+    card.click()
+    check(card.dataset.difficulty === String(level) && card.textContent.includes(label), 'clic sélectionne le niveau et son libellé')
+    check(win.getComputedStyle(card).borderTopColor === color, `bordure ${label} visible`)
+    check(card.getAttribute('aria-pressed') === 'true' && doc.activeElement === card, 'carte sélectionnée et focus conservé')
+  }
+  report('Facile préselectionné ; clics : Moyen/orange, Difficile/rouge, Facile/vert, Moyen/orange')
+  card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  const unlimited = get('[data-objective="defend-building-unlimited"]')
+  check(doc.activeElement === unlimited && unlimited.getAttribute('aria-pressed') === 'true', 'navigation clavier inchangée')
+  card.click()
+  check(card.dataset.difficulty === '1', 'choisir une vignette non sélectionnée commence en Facile')
+  card.click()
+  check(card.dataset.difficulty === '2', 'clic suivant sur cette vignette passe à Moyen')
+  card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  unlimited.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+  check(doc.activeElement === card && card.textContent.includes('Facile'), 'navigation revient au niveau par défaut sans activation')
+  report('Navigation clavier et difficulté par défaut accessibles')
+  async function launch() {
+    get('#choose-objective').click()
+    for (const id of [0, 1, 2, 4]) {
+      const button = get(`[data-team-unit="${id}"]`)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }
+    get('#start-mission').click()
+    await until(ready, 'déploiement')
+    return win.fixtureGame
+  }
+  function openPicker() {
+    get('.settings > summary').click()
+    get('#quit-match').click()
+    get('#menu-test').click()
+  }
+  let game = await launch()
+  check(game.mission.difficulty === 1 && game.mission.turnLimit === 15 && game.mission.targetBuildingMaxHealth === 15, 'départ sans clic utilise Facile et tirages hauts')
+  check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 4, 'quatre ennemis initiaux en Facile haut')
+  check(get('#mission-status').textContent.includes('Facile') && get('#mission-objective').textContent.includes('15/15 PV') && get('#mission-objective').textContent.includes('Tenir 15 tours'), 'HUD indique niveau, maximum et durée réels')
+  const target = game.mission.targetBuilding
+  check(cell(target).getAttribute('aria-label').includes('15/15 PV') && cell(target).querySelector('.tile-health--building').style.getPropertyValue('--health') === '100%', 'description et jauge initiale à 100 %')
+  while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture avant survol')
+  game.map[target.row][target.column].buildingHealth = 9
+  // A real UI rerender after damage must keep the original maximum everywhere.
+  get('.settings > summary').click()
+  get('#resume-game').click()
+  cell(target).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  check(get('#building-preview').textContent.includes('9/15') && !get('#building-preview').hidden, `survol conserve le maximum tiré après dégâts : ${get('#building-preview').textContent}, masqué=${get('#building-preview').hidden}`)
+  cell(target).click()
+  check(get('#mission-objective').textContent.includes('9/15 PV') && cell(target).getAttribute('aria-label').includes('9/15 PV'), 'HUD et accessibilité après dégâts')
+  check(cell(target).querySelector('.tile-health--building').style.getPropertyValue('--health') === '60%', 'jauge après dégâts à 60 %')
+  report('Départ à 100 %, dégâts : HUD, survol, description et jauge cohérents')
+  openPicker()
+  card.click()
+  game = await launch()
+  check(game.mission.difficulty === 2 && game.mission.turnLimit === 20 && game.mission.targetBuildingMaxHealth === 10, 'Moyen transmis au moteur par le sélecteur')
+  check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 5 && get('#mission-status').textContent.includes('Moyen'), 'effectif et HUD Moyen')
+  report('Difficulté Moyenne : durée, PV et effectif transmis au moteur')
+  // A canceled draft must not overwrite the running match's difficulty.
+  game.winner = 0
+  get('#unit-roster [data-unit-id="0"]').click()
+  check(!get('#battle-result').hidden, 'résultat visible avant nouvelle sélection')
+  get('#new-match').click()
+  card.click()
+  card.click()
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage après annulation')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 2 && game.mission.turnLimit === 20, 'annuler un choix Difficile préserve la mission Moyenne')
+  report('Annuler une nouvelle difficulté préserve le niveau de la mission à recommencer')
+  openPicker()
+  card.click()
+  card.click()
+  game = await launch()
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === 25 && game.mission.targetBuildingMaxHealth === 10, 'Difficile transmis au moteur')
+  check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 6, 'six ennemis en Difficile haut')
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === 25 && get('#mission-status').textContent.includes('Difficile'), 'redémarrage conserve la difficulté')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '12'
+  get('#columns').value = '14'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.map.length === 12 && game.map[0].length === 14, 'taille modifiée sans perdre la difficulté')
+  report('Difficile : transmission, redémarrage et redimensionnement conservés')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const hud = get('.mission-panel').getBoundingClientRect()
+  check(hud.left >= 0 && hud.right <= 360 && get('#mission-status').textContent.includes('Difficile'), 'HUD étroit lisible avec difficulté')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix('), 'plateau isométrique conservé')
+  openPicker()
+  card.click()
+  card.click()
+  card.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const bounds = card.getBoundingClientRect()
+  check(bounds.width <= 360 && card.textContent.includes('Difficile'), 'vignette et niveau lisibles sur écran étroit')
+  check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Vue étroite : niveau lisible, carte isométrique et aucun échec navigateur')
+  status.textContent = `${results.children.length} contrôles de difficulté réussis`
+  document.body.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  document.body.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

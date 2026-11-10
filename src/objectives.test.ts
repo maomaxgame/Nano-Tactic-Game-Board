@@ -25,6 +25,12 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
+  if (id === 'defend-building-timed') {
+    // Isolate result and timing checks from the newly randomized starting army.
+    for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+    game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
+    game.enemyIntents = []
+  }
   if (id === 'escort' && !deployment) {
     const cell = game.map.flat().find(cell => cell.unit?.unitID === 6)!
     const escort = cell.unit
@@ -45,15 +51,15 @@ function settle(game: Game) {
   assert(moveUnit(game, p(0, 0), p(0, 0)), 'staying updates mission result')
 }
 
-test('timed building defense designates one 10-PV building and exactly 15 rounds', () => {
+test('Easy building defense designates one full-health building and completes its rolled 10 rounds', () => {
   const game = mission('defend-building-timed')
   const target = Reflect.get(game.mission, 'targetBuilding') as Position
-  assert(game.mission.turnLimit === 15 && game.mission.nextWaveTurn === 5, 'fixed duration and first wave')
+  assert(game.mission.turnLimit === 10 && game.mission.nextWaveTurn === 4, 'Easy duration and first wave')
   assert(target?.row === 0 && target.column === 2 && game.map[0][2].buildingHealth === 10, 'designated building has 10 PV')
-  game.playerTurn = 15
-  game.completedRounds = 14
+  game.playerTurn = 10
+  game.completedRounds = 9
   tick(game)
-  assert(game.winner === 0 && game.resultReason === 'defense', 'survive full round 15')
+  assert(game.winner === 0 && game.resultReason === 'defense', 'survive full round 10')
   assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && !endTurn(game), 'terminal result cancels waves and freezes turns')
 })
 
@@ -92,12 +98,12 @@ test('civilian defense generates 1–3 controllable 5-PV civilians with partial 
   }
 })
 
-test('timed defense announces 1–3 ordinary enemies on turn 4, spawns on 5 and schedules 10', () => {
+test('Easy defense announces 1–3 ordinary enemies on turn 3, spawns on 4 and schedules 8', () => {
   const game = mission('defend-building-timed')
-  while (game.playerTurn < 4) tick(game, () => .99999)
+  while (game.playerTurn < 3) tick(game, () => .99999)
   assert(game.mission.spawns.length === 3 && game.mission.spawns.every(spawn => spawn.unitID <= 4), 'announced wave uses ordinary enemy pool')
   tick(game, () => .99999)
-  assert(game.playerTurn === 5 && game.mission.nextWaveTurn === 10 && !game.mission.spawns.length, 'fixed five-turn interval')
+  assert(game.playerTurn === 4 && game.mission.nextWaveTurn === 8 && !game.mission.spawns.length, 'explicit four-turn calendar')
   assert(game.map.flat().filter(cell => cell.unit?.teamID === 1).length === 4, 'three reinforcements arrive')
 })
 
@@ -311,19 +317,21 @@ test('assault HUD shows recurring warnings without a mission deadline and hides 
 
 test('all timed defenses and assault expose first and recurring wave dates and terminal cleanup', () => {
   for (const id of ['defend-building-timed', 'defend-civilians-timed', 'destroy-building']) {
-    const game = mission(id)
+    const game = mission(id, id === 'defend-building-timed' ? .99999 : 0)
     const sentinel = game.map[7][11].unit
-    for (const turn of [3, 4, 5, 9, 10]) {
+    const building = id === 'defend-building-timed'
+    for (const turn of building ? [2, 3, 4, 7, 8] : [3, 4, 5, 9, 10]) {
       while (game.playerTurn < turn) {
         for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1 && cell.unit !== sentinel) cell.unit = null
         tick(game)
       }
       const countdown = missionCountdowns(game)
       assert(countdown !== null, `${id}: scheduled wave must be visible`)
-      const expected = turn === 3 ? 'dans 2 tours' : turn === 4 || turn === 9 ? 'dans 1 tour' : 'dans 5 tours'
+      const warning = building ? turn === 3 || turn === 7 : turn === 4 || turn === 9
+      const expected = turn === (building ? 2 : 3) ? 'dans 2 tours' : warning ? 'dans 1 tour' : building ? 'dans 4 tours' : 'dans 5 tours'
       assert(countdown.wave.includes(expected), `${id}: turn ${turn} must expose ${expected}`)
-      assert(Boolean(countdown.imminent) === (turn === 4 || turn === 9), `${id}: only the full preceding turn is urgent`)
-      assert(Boolean(game.mission.spawns.length) === (turn === 4 || turn === 9), `${id}: marker state follows the same schedule`)
+      assert(Boolean(countdown.imminent) === warning, `${id}: only the full preceding turn is urgent`)
+      assert(Boolean(game.mission.spawns.length) === warning, `${id}: marker state follows the same schedule`)
     }
     for (const winner of [0, 1] as const) {
       game.winner = winner
@@ -340,7 +348,7 @@ test('all timed defenses and assault expose first and recurring wave dates and t
 
 test('clearing current enemies cancels announced timed reinforcements', () => {
   const game = mission('defend-building-timed')
-  while (game.playerTurn < 4) tick(game)
+  while (game.playerTurn < 3) tick(game)
   game.map[7][11].unit = null
   settle(game)
   assert(game.winner === 0 && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'win does not wait for future waves')
@@ -657,7 +665,7 @@ test('losing every soldier or the escort fails before and after dialogue', () =>
 test('objective HUD reports designated building health, living civilians and escort state', () => {
   const defense = mission('defend-building-timed')
   defense.map[0][2].buildingHealth = 3
-  assert(missionText(defense).includes('15') && missionObjective(defense).includes('3/10 PV'), 'designated defense health and fixed duration')
+  assert(missionText(defense).includes('/ 10') && missionObjective(defense).includes('3/10 PV'), 'designated defense health and rolled duration')
   const civilians = mission('defend-civilians-unlimited', .99999)
   civilians.map.flat().find(cell => cell.unit?.unitID === 5)!.unit = null
   assert(missionObjective(civilians).includes('2/3'), 'surviving civilian count')
