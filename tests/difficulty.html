@@ -55,6 +55,17 @@ try {
   unlimited.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
   check(doc.activeElement === card && card.textContent.includes('Facile'), 'navigation revient au niveau par défaut sans activation')
   report('Navigation clavier et difficulté par défaut accessibles')
+  card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+  get('[data-objective="escort"]').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  const assaultCard = get('[data-objective="destroy-building"]')
+  check(doc.activeElement === assaultCard && assaultCard.dataset.difficulty === '1', 'assaut : sélection clavier en Facile')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {
+    assaultCard.click()
+    check(assaultCard.dataset.difficulty === String(level) && assaultCard.textContent.includes(label), 'assaut : cycle 1→2→3→1')
+    check(win.getComputedStyle(assaultCard).borderTopColor === color && doc.activeElement === assaultCard, 'assaut : couleur et focus conservés')
+  }
+  report('Assaut : sélection clavier, cycle des trois difficultés, couleurs et focus')
+  card.click()
   async function launch() {
     get('#choose-objective').click()
     for (const id of [0, 1, 2, 4]) {
@@ -485,6 +496,102 @@ try {
   check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'mini-boss : carte isométrique et HUD plat')
   check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
   report('Mini-boss : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
+  frame.style.width = '100%'
+  openPicker()
+  bossCard.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  check(doc.activeElement === assaultCard && assaultCard.dataset.difficulty === '1', 'assaut : retour au niveau Facile')
+  for (const [level, label, maximum, army, armyRange, waveRange, interval, waveCount, damaged, percent] of [
+    [1, 'Facile', 10, 5, '3–5', '2–3', 5, 2, 7, '70%'],
+    [2, 'Moyen', 15, 6, '4–6', '3–4', 4, 3, 12, '80%'],
+    [3, 'Difficile', 20, 7, '5–7', '4–5', 4, 4, 17, '85%'],
+  ]) {
+    for (let next = 1; next < level; next++) assaultCard.click()
+    const description = assaultCard.querySelector('p').textContent
+    check(description.includes(`${maximum} PV`) && description.includes(`${armyRange} ennemis`) && description.includes(waveRange), 'assaut : PV, armée initiale et taille des vagues exacts dans la vignette')
+    check(description.includes(`tous les ${interval} tours`) && description.includes(`tour ${interval}`) && description.includes('Sans limite de tours') && description.includes('pour gagner'), 'assaut : cadence, première arrivée et victoire ciblée explicites')
+    game = await launch()
+    const target = game.mission.targetBuilding
+    check(game.mission.objective === 'destroy-building' && game.mission.difficulty === level && game.mission.targetBuildingMaxHealth === maximum, 'assaut : niveau et maximum transmis au moteur')
+    check(game.map[target.row][target.column].buildingHealth === maximum && game.map.flat().filter(tile => tile.unit?.teamID === 1).length === army && game.pendingDeployment.length === 4, 'assaut : cible pleine, effectif initial et équipe choisis')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-objective').textContent.includes(`${maximum}/${maximum} PV`), 'assaut : niveau et PV exacts dans le HUD')
+    check(game.mission.turnLimit === null && game.mission.nextWaveTurn === interval && get('#mission-end').textContent.includes(`tous les ${interval} tours`), 'assaut : calendrier sans échéance cohérent')
+    check(cell(target).getAttribute('aria-label').includes(`${maximum}/${maximum} PV`) && cell(target).getAttribute('aria-label').includes('ennemi') && cell(target).querySelector('.tile-health--building').style.getPropertyValue('--health') === '100%', 'assaut : jauge et description accessibles au maximum')
+    check(cell(target).closest('td').classList.contains('tile--assault-building') && win.getComputedStyle(cell(target).querySelector('.tile-building'), '::before').filter !== 'none', 'assaut : cible ennemie teintée et placée dans sa zone')
+    while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+    get('#start-battle').click()
+    await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture assaut')
+    game.map[target.row][target.column].buildingHealth = damaged
+    get('.settings > summary').click()
+    get('#resume-game').click()
+    cell(target).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+    check(!get('#building-preview').hidden && get('#building-preview').textContent.includes(`${damaged}/${maximum}`), 'assaut : survol conserve le maximum après dégâts')
+    cell(target).click()
+    check(get('#mission-objective').textContent.includes(`${damaged}/${maximum} PV`) && cell(target).getAttribute('aria-label').includes(`${damaged}/${maximum} PV`) && cell(target).querySelector('.tile-health--building').style.getPropertyValue('--health') === percent, 'assaut : HUD, description et jauge cohérents après dégâts')
+    while (game.playerTurn < interval - 1) {
+      check(endTurn(game), 'assaut : fin de tour réelle')
+      game.enemyIntents = []
+      runEnemyTurn(game, () => 0)
+    }
+    get('#unit-roster [data-unit-id="0"]').click()
+    check(game.mission.spawns.length === waveCount && doc.querySelectorAll('.spawn-marker').length === waveCount && !get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes(`${waveCount} ennemis`), 'assaut : effectif annoncé et marqueurs réels au tour précédent')
+    check(endTurn(game), 'assaut : arrivée réelle')
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+    get('#unit-roster [data-unit-id="0"]').click()
+    check(game.playerTurn === interval && game.mission.nextWaveTurn === interval * 2 && game.waveReport.length === waveCount && !get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes(`dans ${interval} tours`), 'assaut : arrivée puis prochaine vague selon la difficulté')
+    report(`Assaut ${label} : description, effectifs, PV, dégâts, accessibilité, annonces et arrivées`)
+    if (level < 3) openPicker()
+  }
+  const assaultTarget = game.mission.targetBuilding
+  const assaultHero = game.map[1][0].unit
+  const assaultFrom = { row: assaultTarget.row, column: assaultTarget.column - 1 }
+  game.map[1][0].unit = null
+  game.map[assaultFrom.row][assaultFrom.column].unit = assaultHero
+  assaultHero.moved = true
+  game.map[assaultTarget.row][assaultTarget.column].buildingHealth = 4
+  get('.settings > summary').click()
+  get('#resume-game').click()
+  cell(assaultFrom).click()
+  cell(assaultTarget).click()
+  await until(() => !get('#battle-result').hidden, 'victoire après destruction réelle du bâtiment')
+  check(game.winner === 0 && game.map.flat().some(tile => tile.unit?.teamID === 1), 'assaut : victoire malgré les ennemis restants')
+  check(get('#mission-objective').textContent.includes('0/20 PV') && game.mission.nextWaveTurn === null && !game.mission.spawns.length && get('#mission-countdowns').hidden && get('#wave-announcement').hidden, 'assaut : maximum conservé après destruction et renforts annulés')
+  report('Assaut : destruction ciblée réelle, ennemis survivants et arrêt des renforts')
+  get('#new-match').click()
+  assaultCard.click()
+  check(assaultCard.dataset.difficulty === '2', 'assaut : brouillon Moyen')
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage assaut après annulation')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.targetBuildingMaxHealth === 20 && game.mission.nextWaveTurn === 4 && game.map[game.mission.targetBuilding.row][game.mission.targetBuilding.column].buildingHealth === 20 && !game.mission.spawns.length, 'assaut : annuler Moyen conserve Difficile, redémarrer rétablit PV et calendrier')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '10'
+  get('#columns').value = '12'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement assaut')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.map.length === 10 && game.map[0].length === 12 && game.mission.nextWaveTurn === 4 && game.mission.targetBuildingMaxHealth === 20 && game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 7, 'assaut : redimensionnement conserve difficulté, PV, armée et première vague')
+  report('Assaut : annulation, redémarrage et redimensionnement conservent la difficulté active')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const assaultHud = get('.mission-panel').getBoundingClientRect()
+  check(assaultHud.left >= 0 && assaultHud.right <= 360 && get('#mission-status').textContent.includes('Difficile') && get('#mission-objective').textContent.includes('20/20 PV'), 'assaut : HUD et PV lisibles à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'assaut : carte isométrique et HUD plat à 360 px')
+  openPicker()
+  assaultCard.click()
+  assaultCard.click()
+  assaultCard.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const assaultBounds = assaultCard.getBoundingClientRect()
+  check(assaultBounds.left >= 0 && assaultBounds.right <= 360 && assaultBounds.width <= 360 && assaultCard.textContent.includes('Difficile'), 'assaut : vignette Difficile entièrement visible à 360 px')
+  check(!win.fixtureErrors.length, `assaut : aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Assaut : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

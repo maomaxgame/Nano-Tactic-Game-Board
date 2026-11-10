@@ -25,7 +25,7 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
-  if (id.startsWith('defend-')) {
+  if (id.startsWith('defend-') || id === 'destroy-building') {
     // Isolate result and timing checks from the newly randomized starting army.
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
@@ -112,8 +112,8 @@ test('assault waves announce at 4/9/14/19 and arrive at 5/10/15/20 without a dea
   assert(game.mission.turnLimit === null && game.mission.nextWaveTurn === 5, 'unlimited assault schedules its first wave at turn 5')
   const waves = [
     { warning: 4, arrival: 5, roll: .999999, count: 3, unitID: 4, next: 10 },
-    { warning: 9, arrival: 10, roll: 0, count: 1, unitID: 0, next: 15 },
-    { warning: 14, arrival: 15, roll: .5, count: 2, unitID: 2, next: 20 },
+    { warning: 9, arrival: 10, roll: 0, count: 2, unitID: 0, next: 15 },
+    { warning: 14, arrival: 15, roll: .5, count: 3, unitID: 2, next: 20 },
     { warning: 19, arrival: 20, roll: .999999, count: 3, unitID: 4, next: 25 },
   ]
   for (const wave of waves) {
@@ -145,8 +145,8 @@ test('assault waves announce at 4/9/14/19 and arrive at 5/10/15/20 without a dea
   }
 })
 
-test('assault waves independently draw 1–3 enemies from all five ordinary roles with duplicates allowed', () => {
-  for (const [countRoll, count] of [[0, 1], [.5, 2], [.999999, 3]]) for (const unitID of [0, 1, 2, 3, 4] as const) {
+test('assault waves independently draw 2–3 enemies from all five ordinary roles with duplicates allowed', () => {
+  for (const [countRoll, count] of [[0, 2], [.5, 3], [.999999, 3]]) for (const unitID of [0, 1, 2, 3, 4] as const) {
     const game = mission('destroy-building')
     while (game.playerTurn < 3) tick(game)
     const rolls = [countRoll, 0, (unitID + .1) / 5, 0, (unitID + .1) / 5, 0, (unitID + .1) / 5]
@@ -238,9 +238,9 @@ test('assault deployment and opening keep the first warning at player turn 4', (
   assert(game.phase === 'battle' && game.turn === 0 && game.playerTurn === 1 && game.completedRounds === 0, 'opening returns control at player turn 1')
   assert(game.mission.nextWaveTurn === 5 && !game.mission.spawns.length, 'opening neither announces nor resolves a wave')
   while (game.playerTurn < 4) tick(game)
-  assert(game.mission.spawns.length === 1, 'first warning appears at player turn 4 even after real deployment')
+  assert(game.mission.spawns.length === 2, 'first warning appears at player turn 4 even after real deployment')
   tick(game)
-  assert(Number(game.playerTurn) === 5 && game.waveReport.length === 1, 'first arrival remains at player turn 5')
+  assert(Number(game.playerTurn) === 5 && game.waveReport.length === 2, 'first arrival remains at player turn 5')
 })
 
 test('assault victory or defeat before arrival clears pending waves and freezes the result', () => {
@@ -300,7 +300,7 @@ test('assault HUD shows recurring warnings without a mission deadline and hides 
   while (game.playerTurn < 4) tick(game)
   const warning = missionCountdowns(game)
   assert(warning?.imminent && !warning.ending && warning.wave.includes('dans 1 tour'), 'warning is numeric and urgent for the wave, never for a mission deadline')
-  assert(warning.announcement.includes('1 ennemi') && warning.announcement.includes('2 PV'), 'announcement exposes the count and existing blocking cost')
+  assert(warning.announcement.includes('2 ennemis') && warning.announcement.includes('2 PV'), 'announcement exposes the count and existing blocking cost')
   tick(game)
   const arrived = missionCountdowns(game)
   assert(arrived?.wave.includes('dans 5 tours') && !arrived.imminent && !arrived.announcement && !arrived.ending, 'arrival replaces the warning with the next-wave countdown')

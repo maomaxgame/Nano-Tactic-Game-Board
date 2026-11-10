@@ -1,4 +1,4 @@
-import { attackableCells, attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
+import { attackableCells, attackOutcome, createGame, endTurn, moveUnit, runEnemyTurn, UNIT_STATS, protectedBuildings, type Game } from './game.js'
 import { matchStatus, missionCountdowns, missionObjective, missionText } from './interaction.js'
 import { createScenario, type Cell } from './map.js'
 
@@ -68,9 +68,9 @@ test('missing difficulty defaults to Easy and other objectives ignore difficulty
   assert(civilians.mission.difficulty === 1 && civilians.mission.civilianCount === 3 && enemies(civilians).length === 3, 'civilian defense also defaults to Easy')
   const unlimitedCivilians = create(undefined, 0, field(), 'defend-civilians-unlimited')
   assert(unlimitedCivilians.mission.difficulty === 1 && unlimitedCivilians.mission.civilianCount === 3 && enemies(unlimitedCivilians).length === 3, 'unlimited civilian defense also defaults to Easy')
-  for (const id of ['destroy-building']) {
-    assert(JSON.stringify(create(1, .5, field(), id)) === JSON.stringify(create(3, .5, field(), id)), `${id}: unaffected by difficulty`)
-  }
+  const assault = create(undefined, 0, field(), 'destroy-building')
+  assert(assault.mission.difficulty === 1 && assault.mission.targetBuildingMaxHealth === 10 && enemies(assault).length === 3, 'assault also defaults to Easy')
+  assert(JSON.stringify(create(1, .5, field(), 'escort')) === JSON.stringify(create(3, .5, field(), 'escort')), 'escort remains unaffected by difficulty')
 })
 
 test('unlimited difficulties roll inclusive integer HP and enemy bounds with ordinary enemy types', () => {
@@ -665,6 +665,152 @@ test('maximum mini-boss armies fit generated maps while keeping guards near thei
       const neighbor = game.map[row]?.[column]
       assert(!neighbor || neighbor.groundTypeID !== 1 || neighbor.buildingID === 3, 'boss retains safe placement away from open water')
     }
+  }
+})
+
+
+test('assault difficulties initialize inclusive armies and full target maxima without mutating the source', () => {
+  for (const [difficulty, health, low, high, interval] of [[1, 10, 3, 5, 5], [2, 15, 4, 6, 4], [3, 20, 5, 7, 4]]) {
+    for (const [roll, count] of [[0, low], [.999999, high]]) {
+      const map = field(), original = JSON.stringify(map)
+      const game = create(difficulty, roll, map, 'destroy-building')
+      const target = game.mission.targetBuilding!
+      assert(game.mission.difficulty === difficulty && game.mission.targetBuildingMaxHealth === health, 'selected level stores its fixed maximum')
+      assert(game.map[target.row][target.column].buildingHealth === health && target.column >= 9, 'full-health target is in enemy quarter')
+      assert(enemies(game).length === count && enemies(game).every(cell => cell.unit!.teamID === 1 && cell.unit!.health === UNIT_STATS[cell.unit!.unitID].health), 'inclusive initial count and normal full-health roles')
+      assert(game.map.every(row => row.slice(0, 3).every(cell => cell.unit?.teamID !== 1)), 'army does not occupy allied deployment quarter')
+      assert(game.mission.turnLimit === null && game.mission.nextWaveTurn === interval, 'unlimited mission schedules its first wave')
+      assert(missionObjective(game).includes(`${health}/${health} PV`) && missionText(game).includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]), 'HUD reports actual maximum and level')
+      assert(JSON.stringify(map) === original, 'scenario remains reusable for restart')
+    }
+    for (const [roll, role] of [[0, 0], [.2, 1], [.4, 2], [.6, 3], [.8, 4]]) {
+      const game = create(difficulty, roll, field(), 'destroy-building')
+      assert(enemies(game).every(cell => cell.unit!.unitID === role), 'initial ordinary roles are independent draws with duplicates allowed')
+    }
+    const deployment = createGame(field(), () => 0, true, 'destroy-building', difficulty as 1 | 2 | 3)
+    assert(deployment.winner === null && deployment.pendingDeployment.length === 2, 'pending deployment never causes premature defeat')
+  }
+})
+
+// Isolate mission timing from combat while preserving the real turn/wave lifecycle.
+function assaultTick(game: Game, roll = 0) {
+  for (const cell of enemies(game)) cell.unit = null
+  assert(endTurn(game), 'assault player turn ends')
+  game.enemyIntents = []
+  runEnemyTurn(game, () => roll)
+}
+
+test('assault levels announce and spawn inclusive recurring waves on exact turns beyond turn 20', () => {
+  for (const [difficulty, interval, low, high] of [[1, 5, 2, 3], [2, 4, 3, 4], [3, 4, 4, 5]]) for (const [roll, count, role] of [[0, low, 0], [.999999, high, 4]]) {
+    const game = create(difficulty, roll, field(), 'destroy-building')
+    for (let turn = 1; turn <= 26; turn++) {
+      const warning = (turn + 1) % interval === 0
+      const next = Math.floor(turn / interval) * interval + interval
+      assert(game.playerTurn === turn && game.mission.nextWaveTurn === next, `${difficulty}/${turn}: exact next arrival`)
+      assert(game.winner === null && game.mission.turnLimit === null, 'empty enemy roster cannot win or impose a deadline')
+      assert(game.mission.spawns.length === (warning ? count : 0), 'only the full preceding player turn has warning markers')
+      assert(game.mission.spawns.every(spawn => spawn.unitID === role), 'announced ordinary types use independent RNG')
+      const countdown = missionCountdowns(game)!
+      assert(countdown.end.includes(`tous les ${interval} tours`) && !countdown.ending && !countdown.end.includes('Fin de partie'), 'HUD cadence follows selected level without a deadline')
+      assert(countdown.imminent === warning && countdown.wave.includes(`dans ${next - turn} tour`), 'countdown and urgency match actual date')
+      if (warning) assert(countdown.announcement.includes(`${count} ennemis`) && countdown.announcement.includes('2 PV'), 'warning includes actual count and blocking damage')
+      const announced = structuredClone(game.mission.spawns)
+      assaultTick(game, roll)
+      assert(enemies(game).length === announced.length, 'exact announced count arrives, none on other turns')
+      for (const { position, unitID } of announced) {
+        const unit = game.map[position.row][position.column].unit
+        assert(unit?.teamID === 1 && unit.unitID === unitID && unit.health === UNIT_STATS[unitID].health, 'each announced position and full-health role is preserved')
+      }
+    }
+  }
+})
+
+test('assault results preserve defeat precedence, target exclusion and pending-wave cancellation at every level', () => {
+  for (const difficulty of [1, 2, 3]) for (const late of [false, true]) for (const outcome of ['target', 'allies', 'both']) {
+    const game = create(difficulty, 0, field(), 'destroy-building')
+    const interval = difficulty === 1 ? 5 : 4
+    const warning = late ? interval * 6 - 1 : interval - 1
+    while (game.playerTurn < warning) assaultTick(game)
+    assert(game.mission.spawns.length > 0, 'result begins with a pending early or late wave')
+    const target = game.mission.targetBuilding!
+    assert(protectedBuildings(game).length === 1 && protectedBuildings(game)[0].position.column === 2, 'only ordinary building is counted while target lives')
+    if (outcome !== 'allies') game.map[target.row][target.column].buildingHealth = 0
+    assert(protectedBuildings(game).length === 1, 'target destruction does not change secondary building counts')
+    game.secondaryObjective.id = 'no-building-loss'
+    game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
+    if (outcome !== 'target') for (const cell of game.map.flat()) if (cell.unit?.teamID === 0) cell.unit = null
+    game.turn = 1
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+    assert(game.winner === (outcome === 'target' ? 0 : 1) && !game.secondaryObjective.failed, 'target victory ignores enemies and building bonus, while simultaneous allied loss loses')
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'both results clear pending markers, announcements and future waves')
+    const snapshot = JSON.stringify(game)
+    runEnemyTurn(game)
+    assert(!endTurn(game) && JSON.stringify(game) === snapshot, 'terminal mission cannot advance or spawn another enemy')
+  }
+})
+
+test('ordinary buildings still fail assault secondary goals while striking the enemy target does not', () => {
+  for (const difficulty of [1, 2, 3]) for (const ordinary of [false, true]) {
+    const game = create(difficulty, 0, field(), 'destroy-building')
+    game.secondaryObjective.id = 'perfect-buildings'
+    const target = ordinary ? { row: 0, column: 2 } : game.mission.targetBuilding!
+    const from = { row: target.row + 1, column: target.column }
+    game.map[from.row][from.column].unit = { unitID: 1, teamID: ordinary ? 1 : 0, health: 7, moved: true, attacked: false }
+    if (ordinary) game.map[target.row][target.column].buildingHealth = 3
+    game.turn = ordinary ? 1 : 0
+    assert(attackOutcome(game, from, target), 'real building attack resolves')
+    assert(game.secondaryObjective.failed === ordinary, 'only ordinary building damage affects secondary goal')
+    assert(protectedBuildings(game).length === (ordinary ? 0 : 1), 'ordinary destruction changes protected count, enemy target never does')
+  }
+})
+
+test('all assault levels retain reduced waves, blocking cost and lethal cancellation', () => {
+  for (const difficulty of [1, 2, 3]) for (const mode of ['empty', 'one-cell', 'block', 'lethal']) {
+    const game = create(difficulty, 0, field(), 'destroy-building')
+    const interval = difficulty === 1 ? 5 : 4
+    while (game.playerTurn < interval - 2) assaultTick(game)
+    if (mode === 'empty' || mode === 'one-cell') {
+      for (const cell of enemies(game)) cell.unit = null
+      for (const row of game.map) for (const cell of row) if (!cell.unit && cell.buildingHealth === null) cell.groundTypeID = 4
+      if (mode === 'one-cell') game.map[3][5].groundTypeID = 2
+    }
+    assaultTick(game)
+    const announced = structuredClone(game.mission.spawns)
+    if (mode === 'empty' || mode === 'one-cell') assert(announced.length === (mode === 'empty' ? 0 : 1), 'wave respects available capacity')
+    else {
+      const ally = game.map[0][0].unit!
+      game.map[0][0].unit = null
+      game.map[announced[0].position.row][announced[0].position.column].unit = ally
+      if (mode === 'lethal') { ally.health = 2; game.map[1][0].unit = null }
+    }
+    assert(endTurn(game), 'announced turn ends')
+    game.enemyIntents = []
+    runEnemyTurn(game, () => 0)
+    if (mode === 'lethal') assert(game.winner === 1 && game.waveReport.length === 1 && enemies(game).length === 0 && game.mission.nextWaveTurn === null, 'last allied blocker loses and cancels remaining wave')
+    else {
+      assert(game.winner === null && game.mission.nextWaveTurn === interval * 2, 'reduced/blocked waves keep fixed cadence')
+      if (mode === 'block') {
+        const first = announced[0].position
+        assert(game.map[first.row][first.column].unit?.health === 3 && enemies(game).length === announced.length - 1, 'blocked enemy cancelled for two damage without replacement')
+      } else assert(enemies(game).length === announced.length, 'available members arrive')
+    }
+  }
+})
+
+test('maximum assault armies fit generated maps and reset cleanly when levels change', () => {
+  for (const difficulty of [1, 2, 3]) for (let seed = 1; seed <= 12; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const map = createScenario(10, 12, null, random)
+    const game = create(difficulty, .999999, map, 'destroy-building')
+    assert(enemies(game).length === [5, 6, 7][difficulty - 1], `${difficulty}/${seed}: full high-bound starting army`)
+    const target = game.mission.targetBuilding!
+    game.map[target.row][target.column].buildingHealth = 1
+    const restarted = create(difficulty, 0, map, 'destroy-building')
+    assert(restarted.mission.targetBuildingMaxHealth === [10, 15, 20][difficulty - 1], 'restart restores selected maximum')
+    const changed = create(difficulty === 3 ? 1 : difficulty + 1, 0, map, 'destroy-building')
+    assert(changed.mission.targetBuildingMaxHealth === [15, 20, 10][difficulty - 1] && changed.mission.nextWaveTurn === (difficulty === 3 ? 5 : 4), 'new level uses its own health and first arrival')
   }
 })
 

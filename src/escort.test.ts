@@ -358,7 +358,9 @@ test('equally effective building defenders prefer the nearer position', () => {
   map[6][17].unit = { unitID: 1, teamID: 1 }
   map[6][16].buildingID = 1
   const g = createGame(map, () => 0, false, 'destroy-building')
-  const enemy = g.map[6][17].unit!
+  // Keep the authored guard scenario independent of the randomized starting army.
+  for (const cell of g.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+  const enemy = put(g, p(6, 17), 1, 1)
   for (const intent of g.enemyIntents) intent.offset = null
   tick(g)
   const position = g.map.flatMap((row, r) => row.flatMap((c, column) => c.unit === enemy ? [p(r, column)] : []))[0]
@@ -371,7 +373,9 @@ test('building defenders hold near their objective but intercept approaching pla
   map[6][17].unit = { unitID: 0, teamID: 1 }
   map[6][16].buildingID = 1
   const g = createGame(map, () => 0, false, 'destroy-building')
-  const enemy = g.map[6][17].unit!
+  // Keep the authored guard scenario independent of the randomized starting army.
+  for (const cell of g.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+  const enemy = put(g, p(6, 17), 0, 1)
   for (const intent of g.enemyIntents) intent.offset = null
   tick(g)
   let position = g.map.flatMap((row, r) => row.flatMap((c, column) => c.unit === enemy ? [p(r, column)] : []))[0]
