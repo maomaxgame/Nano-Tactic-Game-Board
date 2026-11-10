@@ -20,7 +20,7 @@ import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
-import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
+import { BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -137,7 +137,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. La défense limitée du bâtiment adapte les ennemis à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis et le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les deux défenses du bâtiment adaptent les ennemis à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis et le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -146,7 +146,7 @@ app.innerHTML = `
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
-      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id === 'defend-building-timed' ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-building') ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
     <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
@@ -1128,18 +1128,21 @@ function selectObjective(index: number, focus = true, activate = false) {
   const changingObjective = nextIndex !== objectiveIndex
   if (changingObjective) pickerDifficulty = 1
   objectiveIndex = nextIndex
-  if (activate && !changingObjective && OBJECTIVES[objectiveIndex].id === 'defend-building-timed') {
+  if (activate && !changingObjective && OBJECTIVES[objectiveIndex].id.startsWith('defend-building')) {
     pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
   }
   for (const [cardIndex, card] of objectiveCards.entries()) {
     card.setAttribute('aria-pressed', String(cardIndex === objectiveIndex))
     card.tabIndex = cardIndex === objectiveIndex ? 0 : -1
-    if (card.dataset.objective === 'defend-building-timed') {
-      const level = BUILDING_DEFENSE_DIFFICULTIES[pickerDifficulty - 1]
+    if (card.dataset.objective?.startsWith('defend-building')) {
+      const levels = card.dataset.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES : UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES
+      const level = levels[cardIndex === objectiveIndex ? pickerDifficulty - 1 : 0]
       card.dataset.difficulty = String(level.id)
       card.querySelector<HTMLElement>('.objective-card-difficulty')!.textContent = `Difficulté ${level.id} · ${level.label}`
       const health = level.health[0] === level.health[1] ? String(level.health[0]) : level.health.join('–')
-      card.querySelector('p')!.textContent = `Protégez le bâtiment de ${health} PV pendant ${level.rounds.join('–')} tours ou éliminez tous les ennemis. ${level.enemies.join('–')} ennemis au départ ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}. Cliquez pour changer la difficulté.`
+      card.querySelector('p')!.textContent = 'rounds' in level
+        ? `Protégez le bâtiment de ${health} PV pendant ${level.rounds.join('–')} tours ou éliminez tous les ennemis. ${level.enemies.join('–')} ennemis au départ ; vagues de ${level.waveSize.join('–')} aux tours ${level.waveTurns.join(' / ')}. Cliquez pour changer la difficulté.`
+        : `Protégez le bâtiment de ${health} PV et éliminez tous les ennemis. ${level.enemies.join('–')} ennemis au départ. Sans limite de tours. Aucun renfort. Cliquez pour changer la difficulté.`
     }
   }
   const card = objectiveCards[objectiveIndex]

@@ -62,8 +62,79 @@ test('each difficulty rolls inclusive initial bounds and starts target at full m
 test('missing difficulty defaults to Easy and other objectives ignore difficulty', () => {
   const game = create()
   assert(Reflect.get(game.mission, 'difficulty') === 1 && game.mission.turnLimit === 10 && enemies(game).length === 2, 'existing four-argument callers use Easy')
-  for (const id of ['defend-building-unlimited', 'defend-civilians-timed', 'defend-civilians-unlimited', 'destroy-building']) {
+  const unlimited = create(undefined, 0, field(), 'defend-building-unlimited')
+  assert(unlimited.mission.difficulty === 1 && enemies(unlimited).length === 3, 'unlimited defense also defaults to Easy')
+  for (const id of ['defend-civilians-timed', 'defend-civilians-unlimited', 'destroy-building']) {
     assert(JSON.stringify(create(1, .5, field(), id)) === JSON.stringify(create(3, .5, field(), id)), `${id}: unaffected by difficulty`)
+  }
+})
+
+test('unlimited difficulties roll inclusive integer HP and enemy bounds with ordinary enemy types', () => {
+  for (const [difficulty, roll, hp, count] of [
+    [1, 0, 10, 3], [1, .5, 10, 4], [1, .99999, 10, 5],
+    [2, 0, 6, 4], [2, .5, 7, 5], [2, .99999, 8, 6],
+    [3, 0, 4, 6], [3, .5, 5, 7], [3, .99999, 6, 8],
+  ]) {
+    const map = field(), original = JSON.stringify(map)
+    const game = create(difficulty, roll, map, 'defend-building-unlimited')
+    const target = game.mission.targetBuilding!
+    assert(game.mission.difficulty === difficulty, `level ${difficulty}: selected difficulty stored`)
+    assert(game.map[target.row][target.column].buildingHealth === hp && game.mission.targetBuildingMaxHealth === hp, `level ${difficulty}: starts at ${hp}/${hp} HP`)
+    assert(enemies(game).length === count, `level ${difficulty}: exactly ${count} initial enemies`)
+    assert(enemies(game).every(cell => cell.unit!.unitID === Math.floor(roll * 5) && cell.unit!.health === UNIT_STATS[cell.unit!.unitID].health), 'ordinary types retain their health and use injected RNG')
+    assert(enemies(game).every(cell => cell.unit!.unitID !== 4 || cell.unit!.darts === 3), 'enemy Medics retain three darts')
+    assert(game.map.every(row => row.slice(0, 3).every(cell => cell.unit?.teamID !== 1)), 'enemies stay outside allied deployment quarter')
+    assert(game.map.flat().filter(cell => cell.unit?.teamID === 0).length === 2 && game.map[target.row][target.column].unit?.teamID !== 1, 'allies and protected target preserved')
+    assert(JSON.stringify(map) === original, 'source scenario is unchanged')
+  }
+})
+
+test('unlimited difficulties keep initial parameters beyond 25 rounds with no deadline or waves', () => {
+  for (const [difficulty, maximum] of [[1, 10], [2, 8], [3, 6]]) {
+    const game = create(difficulty, .99999, field(), 'defend-building-unlimited')
+    quiet(game)
+    for (let round = 0; round < 30; round++) {
+      tick(game, () => round % 2 ? 0 : .99999)
+      assert(game.winner === null && game.mission.turnLimit === null, 'live target, ally and enemy keep the mission playable')
+      assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'no reinforcement schedule, warning or countdown')
+      assert(enemies(game).length === 1 && !game.waveReport.length, 'no new enemy appears')
+      const target = game.mission.targetBuilding!
+      assert(game.map[target.row][target.column].buildingHealth === maximum && game.mission.targetBuildingMaxHealth === maximum, 'initial HP never rerolls')
+    }
+    const target = game.mission.targetBuilding!
+    game.map[target.row][target.column].buildingHealth = maximum - 1
+    assert(missionObjective(game).includes(`${maximum - 1}/${maximum} PV`) && missionObjective(game).includes('Éliminer tous les ennemis'), 'HUD retains rolled maximum after damage and elimination goal')
+    assert(missionText(game).includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]) && missionText(game).includes('Sans limite de tours'), 'HUD shows actual difficulty and unlimited turns')
+    tick(game)
+    assert(game.map[target.row][target.column].buildingHealth === maximum - 1, 'damage is not reset on later turns')
+  }
+})
+
+test('unlimited defense resolves both losses before enemy elimination for every difficulty', () => {
+  for (const difficulty of [1, 2, 3]) for (const outcome of ['victory', 'target', 'allies', 'target-and-enemies', 'allies-and-enemies']) {
+    const game = create(difficulty, 0, field(), 'defend-building-unlimited')
+    quiet(game)
+    if (outcome === 'victory' || outcome.endsWith('-and-enemies')) for (const cell of enemies(game)) cell.unit = null
+    if (outcome.startsWith('target')) {
+      const target = game.mission.targetBuilding!
+      game.map[target.row][target.column].buildingHealth = 0
+    }
+    if (outcome.startsWith('allies')) for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit = null
+    tick(game)
+    assert(game.winner === (outcome === 'victory' ? 0 : 1), `${difficulty}/${outcome}: defeat has priority`)
+    assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && !endTurn(game), 'terminal result freezes turns without waves')
+  }
+})
+
+test('generated maps fit up to eight unlimited enemies without replacing allies or target', () => {
+  for (const [difficulty, count] of [[1, 5], [2, 6], [3, 8]]) for (let seed = 1; seed <= 12; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const game = create(difficulty, .99999, createScenario(10, 12, null, random), 'defend-building-unlimited')
+    assert(enemies(game).length === count, `${difficulty}/${seed}: full high-bound army fits generated terrain`)
+    assert(game.map.flat().filter(cell => cell.unit?.teamID === 0).length === 5, 'all five allied classes preserved')
+    const target = game.mission.targetBuilding!
+    assert(game.map[target.row][target.column].unit?.teamID !== 1, 'protected target never overwritten')
   }
 })
 

@@ -25,7 +25,7 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
-  if (id === 'defend-building-timed') {
+  if (id.startsWith('defend-building')) {
     // Isolate result and timing checks from the newly randomized starting army.
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }

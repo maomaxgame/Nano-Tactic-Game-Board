@@ -46,6 +46,7 @@ try {
   card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
   const unlimited = get('[data-objective="defend-building-unlimited"]')
   check(doc.activeElement === unlimited && unlimited.getAttribute('aria-pressed') === 'true', 'navigation clavier inchangée')
+  check(unlimited.dataset.difficulty === '1' && unlimited.textContent.includes('Facile'), 'défense sans limite sélectionnée en Facile au clavier')
   card.click()
   check(card.dataset.difficulty === '1', 'choisir une vignette non sélectionnée commence en Facile')
   card.click()
@@ -145,6 +146,79 @@ try {
   check(bounds.width <= 360 && card.textContent.includes('Difficile'), 'vignette et niveau lisibles sur écran étroit')
   check(!win.fixtureErrors.length, `aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
   report('Vue étroite : niveau lisible, carte isométrique et aucun échec navigateur')
+  frame.style.width = '100%'
+  unlimited.click()
+  for (const [level, label, maximum, count, range, color] of [
+    [1, 'Facile', 10, 5, '10', 'rgb(131, 207, 145)'],
+    [2, 'Moyen', 8, 6, '6–8', 'rgb(238, 174, 81)'],
+    [3, 'Difficile', 6, 8, '4–6', 'rgb(235, 126, 117)'],
+  ]) {
+    for (let next = 1; next < level; next++) unlimited.click()
+    check(unlimited.dataset.difficulty === String(level) && unlimited.textContent.includes(label), 'vignette sans limite : niveau et libellé')
+    const description = unlimited.querySelector('p').textContent
+    check(description.includes(`${range} PV`) && description.includes(`${level === 1 ? '3–5' : level === 2 ? '4–6' : '6–8'} ennemis`), 'description sans limite : plages exactes de PV et effectif')
+    check(description.includes('Aucun renfort') && description.includes('Sans limite de tours'), 'description sans limite : aucune échéance ni vague')
+    check(win.getComputedStyle(unlimited).borderTopColor === color && doc.activeElement === unlimited && unlimited.getAttribute('aria-pressed') === 'true', 'couleur, focus et sélection sans limite')
+    game = await launch()
+    check(game.mission.objective === 'defend-building-unlimited' && game.mission.difficulty === level && game.mission.turnLimit === null, 'niveau sans limite transmis au moteur')
+    const target = game.mission.targetBuilding
+    check(game.mission.targetBuildingMaxHealth === maximum && game.map[target.row][target.column].buildingHealth === maximum, 'PV initiaux selon difficulté sans limite')
+    check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === count, 'effectif sans limite selon difficulté')
+    check(game.mission.nextWaveTurn === null && !game.mission.spawns.length && get('#mission-countdowns').hidden, 'aucun renfort ni compteur en défense sans limite')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-status').textContent.includes('Sans limite de tours') && get('#mission-objective').textContent.includes(`${maximum}/${maximum} PV`), 'HUD sans limite : difficulté et maximum réels')
+    check(cell(target).getAttribute('aria-label').includes(`${maximum}/${maximum} PV`) && cell(target).querySelector('.tile-health--building').style.getPropertyValue('--health') === '100%', 'santé initiale et description accessible sans limite')
+    report(`Sans limite ${label} : sélection, plages, transmission, HUD et absence de renforts`)
+    if (level < 3) openPicker()
+  }
+  while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture sans limite avant dégâts')
+  const unlimitedTarget = game.mission.targetBuilding
+  game.map[unlimitedTarget.row][unlimitedTarget.column].buildingHealth = 3
+  get('.settings > summary').click()
+  get('#resume-game').click()
+  cell(unlimitedTarget).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  check(!get('#building-preview').hidden && get('#building-preview').textContent.includes('3/6'), 'survol sans limite conserve le maximum après dégâts')
+  cell(unlimitedTarget).click()
+  check(get('#mission-objective').textContent.includes('3/6 PV') && cell(unlimitedTarget).getAttribute('aria-label').includes('3/6 PV'), 'HUD et accessibilité sans limite après dégâts')
+  check(cell(unlimitedTarget).querySelector('.tile-health--building').style.getPropertyValue('--health') === '50%', 'jauge sans limite à 50 % après dégâts')
+  report('Sans limite : survol, jauge, HUD et accessibilité après dégâts')
+  // Canceling an Easy draft must retain the running Hard unlimited mission.
+  game.winner = 0
+  get('#unit-roster [data-unit-id="0"]').click()
+  get('#new-match').click()
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage sans limite après annulation')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.mission.turnLimit === null && game.mission.targetBuildingMaxHealth === 6, 'annulation préserve le niveau sans limite et le redémarrage rétablit les PV')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '10'
+  get('#columns').value = '12'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement sans limite')
+  game = win.fixtureGame
+  check(game.mission.objective === 'defend-building-unlimited' && game.mission.difficulty === 3 && game.map.length === 10 && game.map[0].length === 12 && game.mission.turnLimit === null, 'redimensionnement conserve objectif et difficulté sans limite')
+  check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 8 && get('#mission-objective').textContent.includes('6/6 PV'), 'redimensionnement conserve effectif et maximum de la difficulté')
+  report('Sans limite : annulation, redémarrage et redimensionnement conservent la difficulté')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const unlimitedHud = get('.mission-panel').getBoundingClientRect()
+  check(unlimitedHud.left >= 0 && unlimitedHud.right <= 360 && get('#mission-status').textContent.includes('Difficile'), 'HUD sans limite lisible à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'défense sans limite : carte isométrique et HUD plat')
+  openPicker()
+  unlimited.click()
+  unlimited.click()
+  unlimited.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const unlimitedBounds = unlimited.getBoundingClientRect()
+  check(unlimitedBounds.width <= 360 && unlimited.textContent.includes('Difficile') && !win.fixtureErrors.length, 'vignette sans limite lisible à 360 px, sans erreur navigateur')
+  report('Sans limite : vignette et HUD mobiles, vue isométrique et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

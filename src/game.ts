@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
   { name: 'Cutter', health: 5, movement: 5, damage: 4, range: 1, pushes: true },
@@ -192,11 +192,12 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
 
 function configureObjective(game: Game, objective: ObjectiveID, random: () => number, difficulty: Difficulty) {
   const timed = objective.endsWith('-timed')
-  const defense = objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1] : null
+  const defense = objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1]
+    : objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES[difficulty - 1] : null
   game.mission = { kind: timed ? 'survival' : 'elimination', objective, turnLimit: timed ? 15 : null, nextWaveTurn: null, spawns: [] }
   if (defense) {
     game.mission.difficulty = difficulty
-    game.mission.turnLimit = defense.rounds[0] + Math.floor(random() * (defense.rounds[1] - defense.rounds[0] + 1))
+    if ('rounds' in defense) game.mission.turnLimit = defense.rounds[0] + Math.floor(random() * (defense.rounds[1] - defense.rounds[0] + 1))
     game.mission.targetBuildingMaxHealth = defense.health[0] + Math.floor(random() * (defense.health[1] - defense.health[0] + 1))
   }
   const all = game.map.flatMap((cells, row) => cells.map((_, column) => ({ row, column })))
