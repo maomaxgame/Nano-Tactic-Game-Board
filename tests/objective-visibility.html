@@ -53,8 +53,8 @@ try {
     }
     get(`[data-objective="${id}"]`).click()
     get('#choose-objective').click()
-    check(get('#team-dialog').open, 'sélection de trois classes après le choix de mission')
-    for (const unitID of [0, 1, 2]) {
+    check(get('#team-dialog').open, 'sélection de quatre classes après le choix de mission')
+    for (const unitID of [0, 1, 2, 3]) {
       const button = get(`[data-team-unit="${unitID}"]`)
       if (button.getAttribute('aria-pressed') !== 'true') button.click()
     }

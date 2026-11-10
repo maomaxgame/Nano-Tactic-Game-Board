@@ -36,8 +36,8 @@ try {
   const card = id => get(`[data-objective="${id}"]`)
   const cell = position => get(`[data-row="${position.row}"][data-column="${position.column}"]`)
   function chooseTeam() {
-    check(get('#team-dialog').open, 'sélection de trois classes après le choix de mission')
-    for (const id of [0, 1, 4]) {
+    check(get('#team-dialog').open, 'sélection de quatre classes après le choix de mission')
+    for (const id of [0, 1, 2, 4]) {
       const button = get(`[data-team-unit="${id}"]`)
       if (button.getAttribute('aria-pressed') !== 'true') button.click()
     }
@@ -75,7 +75,7 @@ try {
     await until(ready, `arrivées ${id}`)
     const game = win.fixtureGame
     check(!picker().open && game.mission.objective === id && game.phase === 'deployment', `sélection réellement transmise au moteur : ${id}`)
-    check(game.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,4', 'les trois classes choisies restent à déployer')
+    check(game.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,2,4', 'les quatre classes choisies restent à déployer')
     const text = get('#mission-objective').textContent
     check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
     check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
@@ -93,7 +93,7 @@ try {
       check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
     }
     if (id === 'mini-boss') {
-      for (const unitID of [0, 1, 4]) cell({ row: unitID * 2 + 1, column: 0 }).click()
+      for (const unitID of [0, 1, 2, 4]) cell({ row: unitID * 2 + 1, column: 0 }).click()
       const boss = get('.tile-unit.piece-unit-7')
       const normal = get('.tile-unit.piece-unit-4.piece-team-0')
       check(boss && normal, 'mini-boss et unité normale visibles')
@@ -190,14 +190,14 @@ try {
           get('#size-form').requestSubmit()
         } else get('#restart-match').click()
         await until(ready, 'redémarrage après annulation du choix')
-        check(win.fixtureGame.mission.objective === 'destroy-building' && win.fixtureGame.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,4', `annuler l’équipe ${ids} ne change pas la mission ni l’équipe à recommencer`)
+        check(win.fixtureGame.mission.objective === 'destroy-building' && win.fixtureGame.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,2,4', `annuler l’équipe ${ids} ne change pas la mission ni l’équipe à recommencer`)
         if (resize) check(win.fixtureGame.map.length === 11 && win.fixtureGame.map[0].length === 13, 'redimensionnement appliqué après annulation')
       }
-      await cancelDraft([0, 1, 2])
+      await cancelDraft([0, 1, 2, 3])
       win.fixtureGame.winner = 1
       get('#unit-roster [data-unit-id="0"]').click()
       check(!get('#battle-result').hidden, 'résultat prêt pour vérifier une équipe incomplète')
-      await cancelDraft([0, 1], true)
+      await cancelDraft([0, 1, 2], true)
       report('Annuler une équipe différente ou incomplète préserve objectif et équipe au redémarrage et au redimensionnement')
     }
   }

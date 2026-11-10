@@ -24,6 +24,7 @@ import { OBJECTIVES, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
+const TEAM_SIZE = 4
 
 app.innerHTML = `
   <main class="main-menu" id="main-menu" lang="fr">
@@ -153,9 +154,9 @@ app.innerHTML = `
   <dialog class="team-dialog" id="team-dialog" aria-labelledby="team-title" aria-describedby="team-description" lang="fr">
     <p class="dialog-index">COMPOSITION DE L’ÉQUIPE</p>
     <h2 id="team-title">Choisissez votre équipe</h2>
-    <p id="team-description">Sélectionnez trois classes différentes pour cette mission.</p>
+    <p id="team-description">Sélectionnez quatre classes différentes pour cette mission.</p>
     <div class="team-choices" aria-label="Classes disponibles">${([0, 1, 2, 3, 4] as const).map(id => `<button class="team-choice" type="button" data-team-unit="${id}" aria-pressed="false"><strong>${UNIT_STATS[id].name}</strong><span>${UNIT_STATS[id].health} PV · Déplacement ${UNIT_STATS[id].movement}</span></button>`).join('')}</div>
-    <p class="team-count" id="team-count" role="status" aria-live="polite">0 / 3 classes sélectionnées</p>
+    <p class="team-count" id="team-count" role="status" aria-live="polite">0 / ${TEAM_SIZE} classes sélectionnées</p>
     <div class="dialog-actions"><button class="button button--secondary" id="team-back" type="button">Retour</button><button class="button button--primary" id="start-mission" type="button" disabled>Commencer la mission</button></div>
   </dialog>
 `
@@ -1094,7 +1095,7 @@ function startMatch(map: Cell[][], message: string) {
   dragged = false
   setupMap = map
   game = createGame(setupMap, Math.random, true, selectedObjective)
-  if (missionTeam.length === 3) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
+  if (missionTeam.length === TEAM_SIZE) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
   selected = null
   aiming = false
   hoveredCell = null
@@ -1206,10 +1207,10 @@ function updateTeamSelection() {
   for (const button of teamButtons) {
     const selected = selectedTeam.includes(Number(button.dataset.teamUnit) as UnitID)
     button.setAttribute('aria-pressed', String(selected))
-    button.disabled = !selected && selectedTeam.length === 3
+    button.disabled = !selected && selectedTeam.length === TEAM_SIZE
   }
-  startMissionButton.disabled = selectedTeam.length !== 3
-  document.querySelector<HTMLElement>('#team-count')!.textContent = `${selectedTeam.length} / 3 classes sélectionnées`
+  startMissionButton.disabled = selectedTeam.length !== TEAM_SIZE
+  document.querySelector<HTMLElement>('#team-count')!.textContent = `${selectedTeam.length} / ${TEAM_SIZE} classes sélectionnées`
 }
 teamButtons.forEach(button => button.addEventListener('click', () => {
   const unitID = Number(button.dataset.teamUnit) as UnitID
@@ -1226,7 +1227,7 @@ function returnToObjectives() {
 document.querySelector<HTMLButtonElement>('#team-back')!.addEventListener('click', returnToObjectives)
 teamDialog.addEventListener('cancel', event => { event.preventDefault(); returnToObjectives() })
 startMissionButton.addEventListener('click', () => {
-  if (selectedTeam.length !== 3) return
+  if (selectedTeam.length !== TEAM_SIZE) return
   selectedObjective = OBJECTIVES[objectiveIndex].id
   missionTeam = [...selectedTeam]
   teamDialog.close()
