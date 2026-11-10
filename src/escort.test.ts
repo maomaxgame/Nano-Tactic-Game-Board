@@ -158,7 +158,7 @@ test('ally and illegal enemy push destinations make escort wait and resume', () 
   }
 })
 
-test('first effective step starts waves at T and every five turns, including while blocked', () => {
+test('first effective step grants a full warning turn before arrival and five-turn waves while blocked', () => {
   const g = setup()
   put(g, p(3, 7), 0, 0)
   tick(g)
@@ -167,28 +167,64 @@ test('first effective step starts waves at T and every five turns, including whi
   g.map[3][7].unit = null
   const T = g.playerTurn
   tick(g, () => .99999)
-  assert.equal(g.waveReport.length, 3)
-  assert.equal(g.mission.nextWaveTurn, T + 5)
-  assert.ok(g.waveReport.every(s => s.includes('Medic')))
+  assert.equal(g.playerTurn, T + 1)
+  assert.equal(g.waveReport.length, 0, 'first movement must leave a full playable warning turn')
+  assert.equal(g.mission.nextWaveTurn, T + 2)
+  assert.equal(g.mission.spawns.length, 3)
+  const announced = structuredClone(g.mission.spawns)
   put(g, p(3, 6), 0, 0)
-  for (let turn = T + 1; turn < T + 5; turn++) {
+  tick(g, () => .99999)
+  assert.equal(g.playerTurn, T + 2)
+  assert.equal(g.waveReport.length, 3)
+  assert.equal(g.mission.spawns.length, 0)
+  assert.equal(g.mission.nextWaveTurn, T + 7)
+  assert.ok(g.waveReport.every(s => s.includes('Medic')))
+  for (const { position, unitID } of announced) assert.equal(g.map[position.row][position.column].unit?.unitID, unitID, 'arrivals match announced cells and types')
+  for (let turn = T + 2; turn < T + 7; turn++) {
     for (const row of g.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
     const report = g.waveReport.slice()
     tick(g, () => .99999)
     assert.deepEqual(g.waveReport, report)
   }
-  assert.equal(g.playerTurn, T + 5)
+  assert.equal(g.playerTurn, T + 7)
   assert.equal(g.waveReport.length, 3)
-  assert.equal(g.mission.nextWaveTurn, T + 10)
-  for (let turn = T + 5; turn < T + 10; turn++) {
+  assert.equal(g.mission.nextWaveTurn, T + 12)
+  for (let turn = T + 7; turn < T + 12; turn++) {
     for (const row of g.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
     tick(g, () => 0)
   }
-  assert.equal(g.playerTurn, T + 10)
+  assert.equal(g.playerTurn, T + 12)
   assert.equal(g.waveReport.length, 1)
   assert.ok(g.waveReport[0].includes('Cutter'))
-  assert.equal(g.mission.nextWaveTurn, T + 15)
+  assert.equal(g.mission.nextWaveTurn, T + 17)
   assert.equal(Array.from(enemyTurnActions(g, () => { throw new Error('unexpected random') })).length, 0)
+})
+
+test('interrupting the first escort movement preserves its schedule and full warning turn', () => {
+  const g = setup()
+  assert.equal(endTurn(g), true)
+  const sequence = enemyTurnActions(g, () => 0)
+  assert.equal(sequence.next().value?.kind, 'move')
+  sequence.return()
+  assert.equal(g.mission.nextWaveTurn, 3, 'first effective step must commit its schedule before yielding')
+  Array.from(enemyTurnActions(g, () => 0))
+  assert.equal(g.playerTurn, 2)
+  assert.equal(g.mission.escortRouteIndex, 1, 'resumption must not move the escort twice')
+  assert.equal(g.mission.nextWaveTurn, 3)
+  assert.equal(g.mission.spawns.length, 1, 'the ensuing player turn retains its warning marker')
+  assert.equal(g.waveReport.length, 0)
+})
+
+test('escort defeat during the first warning cancels arrivals and their markers', () => {
+  const g = setup()
+  tick(g, () => .99999)
+  assert.equal(g.mission.spawns.length, 3, 'first playable warning exists')
+  g.map[3][7].unit = null
+  tick(g)
+  assert.equal(g.winner, 1)
+  assert.equal(g.mission.nextWaveTurn, null)
+  assert.equal(g.mission.spawns.length, 0)
+  assert.equal(g.waveReport.length, 0, 'no reinforcement arrives after defeat')
 })
 
 test('blocked escort preview and live attack agree on its actual position', () => {

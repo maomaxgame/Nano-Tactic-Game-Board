@@ -78,6 +78,7 @@ try {
     check(game.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,2,4', 'les quatre classes choisies restent à déployer')
     const text = get('#mission-objective').textContent
     check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
+    check(!/\d+\s*,\s*\d+/.test(get('#mission-status').textContent + text + get('#secondary-objective').textContent), 'textes d’objectif sans coordonnées de grille')
     check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
     if (game.mission.targetBuilding) {
       const target = cell(game.mission.targetBuilding)
@@ -110,6 +111,22 @@ try {
     }
     check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
     report(`Mission ${id} : état, HUD, sprites et déploiement`)
+    if (id.endsWith('-timed')) {
+      await deploy()
+      while (game.playerTurn < 5) {
+        const turn = game.playerTurn
+        check(get('#mission-wave').textContent.includes(`dans ${5 - turn} tour`), `${id} : décompte numérique à chaque tour`)
+        check(doc.querySelectorAll('.spawn-marker').length === (turn === 4 ? game.mission.spawns.length : 0), `${id} : marqueurs uniquement au tour précédent`)
+        if (turn === 4) {
+          check(game.mission.spawns.length > 0 && !get('#wave-announcement').hidden, `${id} : cases annoncées pendant un tour jouable complet`)
+          check(game.mission.spawns.every(({ position }) => cell(position).querySelector('.spawn-marker') && cell(position).getAttribute('aria-label').includes('Renfort au prochain tour')), `${id} : chaque marqueur correspond à une case annoncée et accessible`)
+        }
+        get('#end-turn').click()
+        await until(() => ready() && game.turn === 0 && game.playerTurn === turn + 1, `${id} : tour réel`)
+      }
+      check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes('dans 5 tours'), `${id} : première arrivée et prochain décompte`)
+      report(`${id} : décompte permanent, avertissement T4, arrivée T5 et prochaine vague T10`)
+    }
     if (id === 'destroy-building') {
       await deploy()
       const target = cell(game.mission.targetBuilding)
@@ -131,6 +148,7 @@ try {
       }
       check(game.winner === null && game.mission.spawns.length === 1, 'éliminer les ennemis présents ne termine pas l’assaut et ne bloque pas les renforts')
       check(!get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes('1 ennemi') && get('#wave-announcement').textContent.includes('2 PV'), 'annonce au tour 4 avec effectif et coût du blocage')
+      check(get('#mission-wave').textContent.includes('dans 1 tour'), 'assaut : décompte numérique au tour précédent')
       const spawn = game.mission.spawns[0].position
       check(doc.querySelectorAll('.spawn-marker').length === 1 && cell(spawn).getAttribute('aria-label').includes('Renfort au prochain tour'), 'marqueur et description accessible concordent avec l’annonce')
       frame.style.width = '360px'
@@ -233,10 +251,11 @@ try {
   cell(escort).click()
   check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')
+  check(!/\d+\s*,\s*\d+/.test(get('#mission-objective').textContent), 'extraction et prochain pas annoncés sans coordonnées')
   const fixedRoute = JSON.stringify(game.mission.escortRoute)
   check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length, 'tout le trajet fixe reste visible après discussion')
   check(game.mission.escortRoute.every(position => cell(position).getAttribute('aria-label').includes('trajet fixe')), 'trajet disponible dans les descriptions accessibles')
-  check(!get('#mission-countdowns').hidden && get('#mission-countdowns').textContent.includes('premier déplacement'), 'première vague annoncée sans limite de tours')
+  check(!get('#mission-countdowns').hidden && get('#mission-countdowns').textContent.includes('un tour après le premier déplacement'), 'délai de la première vague annoncé sans limite de tours')
   check(!get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`) || get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`).disabled, 'cible automatique hors contrôle direct')
   const civilSprite = get('.tile-unit.piece-unit-6')
   check(win.getComputedStyle(civilSprite, '::before').backgroundImage.includes('civil-animations'), 'sprite civil réel chargé dans la carte')
@@ -249,6 +268,7 @@ try {
   game.map[speaker.row][speaker.column].unit = null
   cell(escort).click()
   check(!get('.escort-intent') && get('#mission-objective').textContent.includes('attente'), 'allié bloquant : attente annoncée sans détour')
+  check(!/\d+\s*,\s*\d+/.test(get('#mission-objective').textContent), 'attente de l’escorte sans coordonnées')
   const blockedTurn = game.playerTurn
   get('#end-turn').click()
   await until(() => ready() && game.turn === 0 && game.playerTurn === blockedTurn + 1, 'tour bloqué terminé')
@@ -266,6 +286,7 @@ try {
   game.map[behind.row][behind.column].fireUntilRound = game.playerTurn + 3
   cell(escort).click()
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Poussée'), 'poussée ennemie annoncée après libération du passage')
+  check(!/\d+\s*,\s*\d+/.test(get('#mission-objective').textContent), 'poussée annoncée sans coordonnées')
   const firstStepTurn = game.playerTurn
   const pushStages = new Set()
   get('#end-turn').click()
@@ -278,12 +299,36 @@ try {
   check(game.map[nextStep.row][nextStep.column].unit?.unitID === 6 && pushedEnemy.health === 0, 'civil avancé et ennemi poussé brûlé sans modifier le civil')
   check(reduced || pushStages.has('enemy') && pushStages.has('escort'), 'poussée et déplacement civil animés séparément')
   check(pushStages.has('burn') && !win.fixtureErrors.length, 'feu de l’unité poussée présenté sans erreur')
-  check(game.mission.nextWaveTurn === firstStepTurn + 5 && game.waveReport.length >= 1 && !get('#wave-report').hidden, 'première vague immédiate et prochaine à T+5 avec compte rendu visible')
+  check(game.mission.nextWaveTurn === firstStepTurn + 2 && game.waveReport.length === 0 && get('#wave-report').hidden, 'premier déplacement sans arrivée immédiate : un tour complet de préavis')
+  const announced = structuredClone(game.mission.spawns)
+  check(announced.length > 0 && get('#mission-wave').textContent.includes('dans 1 tour') && !get('#wave-announcement').hidden, 'première vague d’escorte : décompte et annonce avant l’arrivée')
+  check(doc.querySelectorAll('.spawn-marker').length === announced.length && announced.every(({ position }) => cell(position).querySelector('.spawn-marker') && cell(position).getAttribute('aria-label').includes('Renfort au prochain tour')), 'toutes les cases de la première vague portent un marqueur accessible')
+  const escortNext = game.mission.escortRoute[2]
+  game.map[escortNext.row][escortNext.column].unit = ally
+  game.map[speaker.row][speaker.column].unit = null
+  cell(nextStep).click()
+  check(JSON.stringify(game.mission.spawns) === JSON.stringify(announced), 'interaction pendant le préavis sans nouveau tirage des cases')
+  get('#end-turn').click()
+  await until(() => ready() && game.turn === 0 && game.playerTurn === firstStepTurn + 2, 'première arrivée après un tour de préavis complet')
+  check(announced.every(({ position, unitID }) => game.map[position.row][position.column].unit?.teamID === 1 && game.map[position.row][position.column].unit?.unitID === unitID), 'première arrivée aux cases annoncées avec les types annoncés')
+  check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes('dans 5 tours'), 'arrivée retire les marqueurs et démarre le décompte suivant')
+  check(game.mission.nextWaveTurn === firstStepTurn + 7 && game.waveReport.length === announced.length && !get('#wave-report').hidden, 'compte rendu visible et prochaine vague cinq tours après la première arrivée')
+  while (game.playerTurn < firstStepTurn + 6) {
+    for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+    const turn = game.playerTurn
+    get('#end-turn').click()
+    await until(() => ready() && game.turn === 0 && game.playerTurn === turn + 1, 'décompte réel de la seconde vague d’escorte')
+  }
+  check(get('#mission-wave').textContent.includes('dans 1 tour') && get('.spawn-marker') && !get('#wave-announcement').hidden, 'seconde vague annoncée à T−1 même lorsque l’escorte attend')
   check(JSON.stringify(game.mission.escortRoute) === fixedRoute, 'trajet toujours identique après attente, poussée et renfort')
-  report('Escorte : attente alliée, poussée ennemie animée, feu et renforts immédiats sans recalcul')
+  report('Escorte : attente, poussée et feu préservés ; premier préavis complet, arrivée exacte et seconde annonce à T−1')
   frame.style.width = '360px'
   await new Promise(requestAnimationFrame)
   check(get('#mission-objective').getBoundingClientRect().width <= 350 && !win.fixtureErrors.length, 'HUD lisible sur 360 px, sans erreur')
+  for (const selector of ['#mission-objective', '#mission-wave', '#wave-announcement']) {
+    const element = get(selector), bounds = element.getBoundingClientRect()
+    check(!element.hidden && bounds.width > 0 && bounds.left >= 0 && bounds.right <= 360 && bounds.bottom <= win.innerHeight, `${selector} lisible sur 360 px avec avertissement d’escorte`)
+  }
   check(win.getComputedStyle(get('#map-table')).transform !== 'none' && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'carte isométrique et HUD plat aussi en mobile')
   report('Vue mobile : HUD conservé et carte toujours isométrique')
   status.textContent = `PASS — ${results.children.length} contrôles des objectifs (${reduced ? 'mouvement réduit' : 'mouvement normal'})`

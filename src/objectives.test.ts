@@ -293,7 +293,7 @@ test('assault HUD shows recurring warnings without a mission deadline and hides 
   assert(!initial.ending && !initial.end.includes('Fin de partie') && !initial.announcement, 'no mission deadline or premature warning')
   while (game.playerTurn < 4) tick(game)
   const warning = missionCountdowns(game)
-  assert(warning?.imminent && !warning.ending && warning.wave.includes('au prochain tour'), 'warning is urgent for the wave, never for a mission deadline')
+  assert(warning?.imminent && !warning.ending && warning.wave.includes('dans 1 tour'), 'warning is numeric and urgent for the wave, never for a mission deadline')
   assert(warning.announcement.includes('1 ennemi') && warning.announcement.includes('2 PV'), 'announcement exposes the count and existing blocking cost')
   tick(game)
   const arrived = missionCountdowns(game)
@@ -302,11 +302,40 @@ test('assault HUD shows recurring warnings without a mission deadline and hides 
   for (const row of empty.map) for (const cell of row) if (!cell.unit && cell.buildingHealth === null) cell.groundTypeID = 4
   while (empty.playerTurn < 4) tick(empty)
   const unavailable = missionCountdowns(empty)
-  assert(unavailable?.wave.includes('aucune case disponible') && !unavailable.announcement && !unavailable.imminent, 'empty wave does not invent enemies or a warning')
+  assert(unavailable?.wave.includes('dans 1 tour') && unavailable.wave.includes('aucune case disponible') && !unavailable.announcement && !unavailable.imminent, 'empty wave retains its numeric date without inventing enemies or a warning')
   for (const winner of [0, 1] as const) {
     game.winner = winner
     assert(missionCountdowns(game) === null, 'both terminal results hide all reinforcement warnings and countdowns')
   }
+})
+
+test('all timed defenses and assault expose first and recurring wave dates and terminal cleanup', () => {
+  for (const id of ['defend-building-timed', 'defend-civilians-timed', 'destroy-building']) {
+    const game = mission(id)
+    const sentinel = game.map[7][11].unit
+    for (const turn of [3, 4, 5, 9, 10]) {
+      while (game.playerTurn < turn) {
+        for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1 && cell.unit !== sentinel) cell.unit = null
+        tick(game)
+      }
+      const countdown = missionCountdowns(game)
+      assert(countdown !== null, `${id}: scheduled wave must be visible`)
+      const expected = turn === 3 ? 'dans 2 tours' : turn === 4 || turn === 9 ? 'dans 1 tour' : 'dans 5 tours'
+      assert(countdown.wave.includes(expected), `${id}: turn ${turn} must expose ${expected}`)
+      assert(Boolean(countdown.imminent) === (turn === 4 || turn === 9), `${id}: only the full preceding turn is urgent`)
+      assert(Boolean(game.mission.spawns.length) === (turn === 4 || turn === 9), `${id}: marker state follows the same schedule`)
+    }
+    for (const winner of [0, 1] as const) {
+      game.winner = winner
+      assert(missionCountdowns(game) === null, `${id}: either result clears countdowns`)
+    }
+  }
+  for (const id of ['defend-building-unlimited', 'defend-civilians-unlimited', 'mini-boss', 'escort']) {
+    assert(missionCountdowns(mission(id)) === null, `${id}: no countdown without a schedule or active escort`)
+  }
+  const assault = mission('destroy-building')
+  assault.mission.nextWaveTurn = null
+  assert(missionCountdowns(assault) === null, 'cancelled unlimited schedule hides its countdown panel')
 })
 
 test('clearing current enemies cancels announced timed reinforcements', () => {
@@ -641,6 +670,25 @@ test('objective HUD reports designated building health, living civilians and esc
   destruction.map[target.row][target.column].buildingHealth = 0
   settle(destruction)
   assert(matchStatus(destruction).includes('bâtiment cible détruit'), 'result explains destruction objective instead of generic defense')
+})
+
+test('all objective instructions omit grid coordinates without losing progress or escort actions', () => {
+  for (const choice of OBJECTIVES) {
+    const game = mission(choice.id)
+    const texts = [choice.title, choice.description, missionText(game), missionObjective(game)]
+    assert(texts.every(text => !/\d+\s*,\s*\d+/.test(text)), `${choice.id}: objective text must not contain grid coordinates`)
+  }
+  for (const obstacle of ['none', 'ally', 'enemy']) {
+    const game = mission('escort')
+    game.map[0][0].unit!.moved = true
+    assert(talk(game), 'activate escort through dialogue')
+    if (obstacle !== 'none') place(game, p(1, 1), 1, obstacle === 'ally' ? 0 : 1)
+    const text = missionObjective(game)
+    assert(!/\d+\s*,\s*\d+/.test(text), `active escort (${obstacle}) must describe extraction and next step without coordinates`)
+    assert(text.includes('Extraction') && text.includes('5/5 PV') && text.includes('Trajet fixe') && text.includes('Garder au moins un soldat'), 'keep destination, health, route and survival rule')
+    assert(text.includes(obstacle === 'ally' ? 'attente' : 'Prochain pas'), 'keep movement or blocked-step guidance')
+    assert(text.includes('Poussée ennemie') === (obstacle === 'enemy'), 'only announce an actual enemy push')
+  }
 })
 
 test('boss grenade hover describes actual outer damage and radius', () => {

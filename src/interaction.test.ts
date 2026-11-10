@@ -597,24 +597,24 @@ test('survival countdown includes current turn, warns a full turn ahead and ends
   game.playerTurn = 6
   game.mission.spawns = [{ position: { row: 1, column: 2 }, unitID: 0 }, { position: { row: 1, column: 3 }, unitID: 1 }]
   countdown = helpers.missionCountdowns(game)!
-  assert(countdown.imminent && countdown.wave === 'Prochaine vague : au prochain tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 PV'), 'imminent wave must show count and blocking cost')
+  assert(countdown.imminent && countdown.wave === 'Prochaine vague : dans 1 tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 PV'), 'imminent wave must show numeric countdown, count and blocking cost')
   game.playerTurn = 10
   game.completedRounds = 9
   game.mission.nextWaveTurn = null
   game.mission.spawns = []
   countdown = helpers.missionCountdowns(game)!
-  assert(countdown.end === 'Fin de partie : 1 tour restant' && countdown.ending && countdown.wave === 'Aucune autre vague prévue', 'last playable turn still counts and no-next-wave is explicit')
+  assert(countdown.end === 'Fin de partie : 1 tour restant' && countdown.ending && countdown.wave === '', 'keep the last playable turn deadline and remove the cancelled wave countdown')
   game.winner = 0
   assert(helpers.missionCountdowns(game) === null, 'no countdown or announcement after result')
 })
 
-test('escort HUD announces immediate first reinforcements and recurring waves without a deadline', () => {
+test('escort HUD explains the delayed first reinforcements and recurring waves without a deadline', () => {
   const game = match(6)
   game.mission = { kind: 'elimination', objective: 'escort', turnLimit: null, nextWaveTurn: null, spawns: [], escortActive: false }
   assert(interactionExports.missionCountdowns(game) === null, 'no reinforcement countdown before dialogue')
   game.mission.escortActive = true
   let countdown = interactionExports.missionCountdowns(game)
-  assert(countdown !== null && countdown.wave === 'Premiers renforts : dès le premier déplacement', 'dialogue announces the first movement trigger')
+  assert(countdown !== null && countdown.wave === 'Premiers renforts : un tour après le premier déplacement', 'dialogue announces the first movement trigger and its warning turn')
   assert(!countdown.ending && !countdown.end.includes('Fin de partie'), 'escort has no survival deadline')
   game.mission.nextWaveTurn = game.playerTurn + 5
   countdown = interactionExports.missionCountdowns(game)!

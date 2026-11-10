@@ -847,6 +847,7 @@ function renderMap(focus?: Position) {
   missionEnd.textContent = countdown ? `${countdown.ending ? '⚑ ' : ''}${countdown.end}` : ''
   missionEnd.classList.toggle('mission-urgent', countdown?.ending ?? false)
   missionWave.textContent = countdown ? `${countdown.imminent ? '⚠ ' : ''}${countdown.wave}` : ''
+  missionWave.hidden = !countdown?.wave
   missionWave.classList.toggle('mission-urgent', countdown?.imminent ?? false)
   waveAnnouncement.textContent = countdown?.announcement ?? ''
   waveAnnouncement.hidden = !countdown?.announcement

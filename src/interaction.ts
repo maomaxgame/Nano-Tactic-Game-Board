@@ -117,7 +117,7 @@ export function missionText(game: Game): string {
 }
 
 export function missionObjective(game: Game): string {
-  const { objective, targetBuilding, civilianCount, extraction } = game.mission
+  const { objective, targetBuilding, civilianCount } = game.mission
   const health = targetBuilding ? game.map[targetBuilding.row][targetBuilding.column].buildingHealth ?? 0 : 0
   const units = game.map.flat().flatMap(cell => cell.unit && cell.unit.health > 0 ? [cell.unit] : [])
   const defense = game.mission.turnLimit === null ? 'Éliminer tous les ennemis' : 'Tenir 15 tours ou éliminer tous les ennemis'
@@ -132,7 +132,7 @@ export function missionObjective(game: Game): string {
     const escort = units.find(unit => unit.unitID === 6)
     if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/5 PV · Garder au moins un soldat`
     const next = escortMovementPreview(game)
-    return `Extraction en ${coordinates(extraction!)} · ${escort?.health ?? 0}/5 PV · Trajet fixe · ${next ? `Prochain pas : ${coordinates(next.to)}${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
+    return `Extraction indiquée · ${escort?.health ?? 0}/5 PV · Trajet fixe · ${next ? `Prochain pas indiqué${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
   }
   const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
@@ -153,16 +153,15 @@ export function missionCountdowns(game: Game) {
   const { mission } = game
   const escort = mission.objective === 'escort' && mission.escortActive
   const unlimited = escort || mission.objective === 'destroy-building'
-  if (mission.turnLimit === null && !unlimited || game.winner !== null) return null
+  if (game.winner !== null || mission.turnLimit === null && mission.nextWaveTurn === null && !escort) return null
   const remaining = Math.max(0, (mission.turnLimit ?? 0) - game.completedRounds)
   const untilWave = mission.nextWaveTurn === null ? null : mission.nextWaveTurn - game.playerTurn
   const count = mission.spawns.length
   const imminent = untilWave === 1 && count > 0
   return {
     end: unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les 5 tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
-    wave: untilWave === null ? escort ? 'Premiers renforts : dès le premier déplacement' : 'Aucune autre vague prévue' : untilWave === 0 ? 'Vague en cours' : untilWave === 1
-      ? (count ? 'Prochaine vague : au prochain tour' : 'Prochaine vague : aucune case disponible')
-      : `Prochaine vague : dans ${untilWave} tours`,
+    wave: untilWave === null ? escort ? 'Premiers renforts : un tour après le premier déplacement' : '' : untilWave === 0 ? 'Vague en cours'
+      : `Prochaine vague : dans ${untilWave} tour${untilWave === 1 ? '' : 's'}${untilWave === 1 && !count ? ' · aucune case disponible' : ''}`,
     announcement: imminent ? `Renforts au prochain tour : ${count} ennemi${count === 1 ? '' : 's'} · Bloquer une case annule ce renfort et coûte ${SPAWN_BLOCK_DAMAGE} PV.` : '',
     imminent,
     ending: !unlimited && remaining <= 3,

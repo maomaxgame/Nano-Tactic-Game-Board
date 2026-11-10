@@ -74,7 +74,7 @@ try {
   await end(c)
   const markers = [...c.doc.querySelectorAll('.spawn-marker')]
   check(markers.length === 3 && c.get('#wave-announcement').textContent.includes('3 ennemis') && c.get('#wave-announcement').textContent.includes('2 PV'), 'warning count, cells and cost agree')
-  check(c.get('#mission-wave').textContent.includes('au prochain tour') && c.get('#mission-wave').textContent.includes('⚠'), 'imminent state includes text and icon')
+  check(c.get('#mission-wave').textContent.includes('dans 1 tour') && c.get('#mission-wave').textContent.includes('⚠'), 'imminent state includes numeric countdown and icon')
   const cells = markers.map((marker) => marker.closest('button'))
   check(cells.every((cell) => cell.getAttribute('aria-label').includes('2 dégâts') && !cell.querySelector('.tile-unit')), 'marked cells must be empty with accessible blocking cost')
   const warning = c.get('#wave-announcement').textContent
@@ -187,7 +187,7 @@ try {
     for (let turn = 1; turn <= limit; turn++) {
       check(!c.outcome(), 'living enemy keeps survival running')
       check(c.get('#mission-end').textContent.includes(`${limit - turn + 1} tour`), 'remaining count includes current playable turn')
-      if (turn === limit) check(c.get('#mission-wave').textContent === 'Aucune autre vague prévue' && c.get('#mission-end').textContent.includes('⚑'), 'last turn must identify ending and no further wave')
+      if (turn === limit) check(c.get('#mission-wave').hidden && c.get('#mission-wave').textContent === '' && c.get('#mission-end').textContent.includes('⚑'), 'last turn retains its deadline and hides the unscheduled wave countdown')
       await end(c)
     }
     check(c.outcome() && c.get('#result-label').textContent === 'Victoire', 'survival victory follows final full turn')

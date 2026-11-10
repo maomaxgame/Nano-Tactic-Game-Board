@@ -1010,6 +1010,8 @@ function* escortTurnActions(game: Game): Generator<EnemyAction, void> {
   const index = game.mission.escortRouteIndex ?? 0
   if (route[index] && route[index + 1] && distance(movement.from, route[index]) === 0 && distance(movement.to, route[index + 1]) === 0) {
     game.mission.escortRouteIndex = index + 1
+    // The ensuing player turn is the full warning turn before the first arrival.
+    if (game.mission.nextWaveTurn === null) game.mission.nextWaveTurn = game.playerTurn + 2
   }
   unit.moved = true
   unit.attacked = true
@@ -1158,16 +1160,7 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
   if (game.phase === 'deployment' || game.turn !== 1 || game.winner !== null) return
   yield* poisonActions(game)
   if (game.turn !== 1 || game.winner !== null) return
-  const escortMove = escortMovementPreview(game)
-  const escortWaypoint = game.mission.escortRoute?.[game.mission.escortRouteIndex ?? 0]
-  const firstEscortStep = game.mission.objective === 'escort' && game.mission.nextWaveTurn === null
-    && escortMove !== null && escortWaypoint !== undefined && distance(escortMove.from, escortWaypoint) === 0
   yield* escortTurnActions(game)
-  if (firstEscortStep && game.winner === null) {
-    game.mission.nextWaveTurn = game.playerTurn
-    generateWave(game, random)
-    yield* advanceReinforcements(game, random)
-  }
   if (game.turn !== 1 || game.winner !== null) return
   for (const intent of game.enemyIntents) {
     if (game.turn !== 1 || game.winner !== null) return
