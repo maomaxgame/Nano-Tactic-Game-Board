@@ -123,6 +123,16 @@ run.addEventListener('click', async () => {
     check(c.win.fixtureErrors.length === 0, `authored fixture errors: ${c.win.fixtureErrors}`)
     report('Restart during combat cancels old callbacks and audiovisual feedback')
 
+    c.win.fixtureValidateMovement(3, 2); c.cell(3, 3).click()
+    check(c.stage() === 'aim', 'quit fixture must interrupt an active attack')
+    c.get('.settings > summary').click()
+    c.get('#quit-match').click()
+    const quitCues = c.win.fixtureSounds.length
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    check(!c.get('#main-menu').hidden && c.get('.app-shell').hidden && !c.get('.combat-impact') && c.win.fixtureSounds.length === quitCues && c.get('#battle-result').hidden, 'quit must cancel old combat callbacks, sounds and result while returning to the main menu')
+    check(c.win.fixtureErrors.length === 0, `quit fixture errors: ${c.win.fixtureErrors}`)
+    report('Quit during combat cancels old callbacks and returns safely to the main menu')
+
     c = await load('pusher-building')
     c.get('#end-turn').click()
     await until(() => c.stage() === 'contact', 'enemy Pusher building contact')

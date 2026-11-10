@@ -48,10 +48,17 @@ try {
   async function choose(id) {
     if (!get('#objective-dialog').open) {
       get('.settings > summary').click()
-      get('#restart-match').click()
+      get('#quit-match').click()
+      get('#menu-test').click()
     }
     get(`[data-objective="${id}"]`).click()
     get('#choose-objective').click()
+    check(get('#team-dialog').open, 'sélection de trois classes après le choix de mission')
+    for (const unitID of [0, 1, 2]) {
+      const button = get(`[data-team-unit="${unitID}"]`)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }
+    get('#start-mission').click()
     await until(ready, `arrivées ${id}`)
     return win.fixtureGame
   }

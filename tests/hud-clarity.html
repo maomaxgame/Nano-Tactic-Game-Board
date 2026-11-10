@@ -40,15 +40,17 @@ try {
   check(get('.mission-goal--primary .objective-label')?.textContent === 'Principal', 'primary objective needs a distinct visual heading')
   check(get('.mission-goal--secondary .objective-label')?.textContent === 'Secondaire', 'secondary objective needs a distinct visual heading')
   check(get('#mission-objective').textContent.includes('Survivre') && get('#secondary-objective').textContent.length > 0, 'both objective conditions must remain readable')
-  check(get('.settings-menu #wave-report') && !get('.context-feedback #wave-report'), 'unique reinforcement history must move into settings')
+  check(get('#options-dialog #wave-report') && !get('.context-feedback #wave-report'), 'unique reinforcement history must remain in the game options')
   game.waveReport.push('Renfort annulé en 4,9 : blocage, 2 dégâts, 3 PV restants.')
   roster(2).click(); roster(2).click()
   get('.settings').open = true
+  get('#open-game-options').click()
   get('#wave-report').open = true
   check(!get('#wave-report').hidden && get('#wave-report-detail').textContent.includes('3 PV restants'), 'reinforcement history must remain available inside settings')
   cell(9, 0).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
   check(win.getComputedStyle(get('#wave-report')).display !== 'none', 'building hover must not hide reinforcement history inside settings')
   check(get('#wave-report > summary').getBoundingClientRect().width > 100, 'reinforcement history label needs full menu width rather than the gear button dimensions')
+  get('#options-back').click()
   get('.settings').open = false
   check(doc.documentElement.lang === 'fr' && /<html lang="fr">/.test(await (await fetch('/')).text()), 'French interface must inherit French document language in fixture and production')
   check(get('#map-table caption').textContent.startsWith('Carte tactique'), 'accessible map caption must be French')

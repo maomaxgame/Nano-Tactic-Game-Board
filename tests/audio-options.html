@@ -99,8 +99,17 @@
       menu.scrollTop = menu.scrollHeight
       const restart = get('#restart-match').getBoundingClientRect()
       check(restart.top >= bounds.top && restart.bottom <= bounds.bottom && menu.scrollHeight > menu.clientHeight, 'scrolling must keep the original restart option reachable')
+      get('#open-game-options').click()
+      const options = get('#options-dialog'), optionsBounds = options.getBoundingClientRect()
+      check(options.open && optionsBounds.top >= 0 && optionsBounds.left >= 0 && optionsBounds.right <= win.innerWidth && optionsBounds.bottom <= win.innerHeight, 'shared options must stay inside the short/narrow viewport')
+      options.scrollTop = options.scrollHeight
+      const back = get('#options-back').getBoundingClientRect()
+      check(back.top >= optionsBounds.top && back.bottom <= optionsBounds.bottom && options.scrollHeight > options.clientHeight, 'scrolling shared options must keep the return control reachable')
+      options.scrollTop = 0
+      check(slider.getBoundingClientRect().top >= optionsBounds.top && get('#open-size'), 'audio and map settings remain available in the shared options')
+      get('#options-back').click()
       check(win.fixtureErrors.length === 0, `audio options runtime errors: ${win.fixtureErrors}`)
-      report('360px-wide, 240px-high options remain inside the viewport and scroll to the original controls without errors')
+      report('360px-wide, 240px-high gear and shared options remain inside the viewport and scroll to their controls without errors')
       status.textContent = `All ${results.children.length} audio options checks passed`
       status.dataset.state = 'passed'
     } catch (error) {

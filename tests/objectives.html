@@ -35,6 +35,14 @@ try {
   const picker = () => get('#objective-dialog')
   const card = id => get(`[data-objective="${id}"]`)
   const cell = position => get(`[data-row="${position.row}"][data-column="${position.column}"]`)
+  function chooseTeam() {
+    check(get('#team-dialog').open, 'sélection de trois classes après le choix de mission')
+    for (const id of [0, 1, 4]) {
+      const button = get(`[data-team-unit="${id}"]`)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }
+    get('#start-mission').click()
+  }
   async function deploy() {
     const game = win.fixtureGame
     while (game.pendingDeployment.length) {
@@ -57,15 +65,17 @@ try {
   for (const id of choices) {
     if (!picker().open) {
       get('.settings > summary').click()
-      get('#restart-match').click()
+      get('#quit-match').click()
+      get('#menu-test').click()
     }
-    check(picker().open, 'redémarrer permet de choisir une nouvelle mission')
+    check(picker().open, 'retour au menu permet de choisir une nouvelle mission')
     card(id).click()
     get('#choose-objective').click()
+    chooseTeam()
     await until(ready, `arrivées ${id}`)
     const game = win.fixtureGame
     check(!picker().open && game.mission.objective === id && game.phase === 'deployment', `sélection réellement transmise au moteur : ${id}`)
-    check(game.pendingDeployment.length === 5, 'les cinq soldats restent à déployer')
+    check(game.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,4', 'les trois classes choisies restent à déployer')
     const text = get('#mission-objective').textContent
     check(text.length > 10 && !text.includes('undefined'), 'objectif et progression lisibles')
     check(id.endsWith('-timed') ? game.mission.turnLimit === 15 && !get('#mission-countdowns').hidden : game.mission.turnLimit === null && get('#mission-countdowns').hidden === (id !== 'destroy-building'), 'compteurs adaptés au mode choisi')
@@ -83,7 +93,7 @@ try {
       check(doc.querySelectorAll('.tile-unit.piece-unit-5').length === 1 && text.includes('1/1'), 'civil préplacé, sprite et progression visibles')
     }
     if (id === 'mini-boss') {
-      for (let unitID = 0; unitID < 5; unitID++) cell({ row: unitID * 2 + 1, column: 0 }).click()
+      for (const unitID of [0, 1, 4]) cell({ row: unitID * 2 + 1, column: 0 }).click()
       const boss = get('.tile-unit.piece-unit-7')
       const normal = get('.tile-unit.piece-unit-4.piece-team-0')
       check(boss && normal, 'mini-boss et unité normale visibles')
@@ -157,17 +167,51 @@ try {
       check(get('#mission-countdowns').hidden && get('#wave-announcement').hidden && !get('.spawn-marker'), 'résultat terminal retire compteurs, annonce et marqueurs')
       check(!game.map.flat().some(tile => tile.unit?.teamID === 1) && !win.fixtureErrors.length, 'aucun renfort après la défaite ni erreur navigateur')
       report('Assaut : seconde annonce T9 et nettoyage complet après défaite avant T10')
+
+      async function cancelDraft(ids, resize = false) {
+        get('#new-match').click()
+        card('escort').click()
+        get('#choose-objective').click()
+        for (const button of doc.querySelectorAll('[data-team-unit]')) {
+          if (button.getAttribute('aria-pressed') === 'true' && !ids.includes(Number(button.dataset.teamUnit))) button.click()
+        }
+        for (const unitID of ids) {
+          const button = get(`[data-team-unit="${unitID}"]`)
+          if (button.getAttribute('aria-pressed') !== 'true') button.click()
+        }
+        get('#team-back').click()
+        get('#objective-back').click()
+        check(!get('#battle-result').hidden, 'annuler la nouvelle mission revient au résultat')
+        get('.settings > summary').click()
+        if (resize) {
+          get('#open-game-options').click()
+          get('#open-size').click()
+          get('#rows').value = '11'; get('#columns').value = '13'
+          get('#size-form').requestSubmit()
+        } else get('#restart-match').click()
+        await until(ready, 'redémarrage après annulation du choix')
+        check(win.fixtureGame.mission.objective === 'destroy-building' && win.fixtureGame.pendingDeployment.map(unit => unit.unitID).join(',') === '0,1,4', `annuler l’équipe ${ids} ne change pas la mission ni l’équipe à recommencer`)
+        if (resize) check(win.fixtureGame.map.length === 11 && win.fixtureGame.map[0].length === 13, 'redimensionnement appliqué après annulation')
+      }
+      await cancelDraft([0, 1, 2])
+      win.fixtureGame.winner = 1
+      get('#unit-roster [data-unit-id="0"]').click()
+      check(!get('#battle-result').hidden, 'résultat prêt pour vérifier une équipe incomplète')
+      await cancelDraft([0, 1], true)
+      report('Annuler une équipe différente ou incomplète préserve objectif et équipe au redémarrage et au redimensionnement')
     }
   }
   frame.style.width = '360px'
   await new Promise(requestAnimationFrame)
   get('.settings > summary').click()
-  get('#restart-match').click()
+  get('#quit-match').click()
+  get('#menu-test').click()
   check(picker().open && picker().getBoundingClientRect().width <= 360, 'carrousel adapté à 360 px')
   check(get('#choose-objective').getBoundingClientRect().right <= 360 && card('escort').getBoundingClientRect().width < 360, 'carte et confirmation accessibles en mobile')
   report('Carrousel mobile : carte sélectionnée, navigation et confirmation accessibles')
   card('escort').click()
   get('#choose-objective').click()
+  chooseTeam()
   await until(ready, 'nouvelle mission escorte')
   frame.style.width = '100%'
   let game = win.fixtureGame

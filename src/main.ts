@@ -1,5 +1,5 @@
 import './style.css'
-import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell } from './map'
+import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
 import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
@@ -26,7 +26,19 @@ import { escortMovementPreview } from './game'
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 app.innerHTML = `
-  <div class="app-shell">
+  <main class="main-menu" id="main-menu" lang="fr">
+    <section class="main-menu-panel" aria-labelledby="main-menu-title">
+      <p class="dialog-index">NANO TACTIC / COMMANDEMENT</p>
+      <h1 id="main-menu-title">Nano Tactic</h1>
+      <nav id="main-menu-nav" aria-label="Menu principal">
+        <button class="button button--primary" id="menu-new" type="button">Nouvelle partie</button>
+        <button class="button button--secondary" id="menu-options" type="button">Options</button>
+        <button class="button button--secondary" id="menu-test" type="button">Test</button>
+      </nav>
+      <p class="main-menu-message" id="new-unavailable" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <div class="app-shell" hidden>
     <section class="mission-panel" aria-label="Mission" lang="fr">
       <p class="mission-status" id="mission-status"></p>
       <div class="mission-goal mission-goal--primary">
@@ -60,18 +72,10 @@ app.innerHTML = `
       <details class="settings">
         <summary aria-label="Réglages du jeu" title="Réglages du jeu">⚙</summary>
         <div class="settings-menu">
-          <div class="settings-volume" lang="fr">
-            <label for="audio-volume">Volume global</label><output id="audio-volume-value" for="audio-volume" aria-hidden="true">100%</output>
-            <input id="audio-volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100 %">
-          </div>
-          <button id="music-toggle" type="button" aria-pressed="true" lang="fr">Musique : activée</button>
-          <button id="sfx-toggle" type="button" aria-pressed="true" lang="fr">Bruitages : activés</button>
-          <button id="open-size" type="button">Taille de la carte</button>
-          <button id="restart-match" type="button">Recommencer la partie</button>
-          <details class="wave-report" id="wave-report" lang="fr" hidden>
-            <summary>Historique des renforts</summary>
-            <p id="wave-report-detail"></p>
-          </details>
+          <button id="resume-game" type="button">Retour au jeu</button>
+          <button id="restart-match" type="button">Recommencer la mission</button>
+          <button id="open-game-options" type="button">Option</button>
+          <button id="quit-match" type="button">Quitter</button>
         </div>
       </details>
     </div>
@@ -101,6 +105,26 @@ app.innerHTML = `
     </main>
   </div>
 
+  <dialog class="options-dialog" id="options-dialog" aria-labelledby="options-title" lang="fr">
+    <p class="dialog-index">RÉGLAGES</p>
+    <h2 id="options-title">Options</h2>
+    <div class="options-controls">
+      <div class="settings-volume">
+        <label for="audio-volume">Volume global</label><output id="audio-volume-value" for="audio-volume" aria-hidden="true">100%</output>
+        <input id="audio-volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100 %">
+      </div>
+      <button class="option-control" id="music-toggle" type="button" aria-pressed="true">Musique : activée</button>
+      <button class="option-control" id="sfx-toggle" type="button" aria-pressed="true">Bruitages : activés</button>
+    </div>
+    <section id="game-settings" aria-label="Réglages de partie" hidden>
+      <button class="option-control" id="open-size" type="button">Taille de la carte</button>
+      <details class="wave-report" id="wave-report" hidden>
+        <summary>Historique des renforts</summary>
+        <p id="wave-report-detail"></p>
+      </details>
+    </section>
+    <div class="dialog-actions"><button class="button button--secondary" id="options-back" type="button">Retour</button></div>
+  </dialog>
   <dialog class="size-dialog" id="size-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
     <form id="size-form" novalidate>
       <div class="dialog-heading"><span class="dialog-index">RÉGLAGES DE CARTE / 01</span><button class="dialog-close" id="close-size" type="button" aria-label="Fermer les réglages de carte">×</button></div>
@@ -112,7 +136,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Applying changes generates a new combat scenario at the chosen size. Nouvelle partie and Recommencer la partie generate another scenario at the default ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} size. Les cinq soldats se déploient à gauche. Les groupes standards comptent 2 à 7 ennemis ; le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif choisi.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les groupes standards comptent 2 à 7 ennemis ; le mini-boss est accompagné de 4 à 7 gardes. Changer la taille conserve l’objectif et l’équipe choisis.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -124,10 +148,22 @@ app.innerHTML = `
       <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span><p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
-    <button class="button button--primary" id="choose-objective" type="button">Commencer la mission</button>
+    <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
+  </dialog>
+  <dialog class="team-dialog" id="team-dialog" aria-labelledby="team-title" aria-describedby="team-description" lang="fr">
+    <p class="dialog-index">COMPOSITION DE L’ÉQUIPE</p>
+    <h2 id="team-title">Choisissez votre équipe</h2>
+    <p id="team-description">Sélectionnez trois classes différentes pour cette mission.</p>
+    <div class="team-choices" aria-label="Classes disponibles">${([0, 1, 2, 3, 4] as const).map(id => `<button class="team-choice" type="button" data-team-unit="${id}" aria-pressed="false"><strong>${UNIT_STATS[id].name}</strong><span>${UNIT_STATS[id].health} PV · Déplacement ${UNIT_STATS[id].movement}</span></button>`).join('')}</div>
+    <p class="team-count" id="team-count" role="status" aria-live="polite">0 / 3 classes sélectionnées</p>
+    <div class="dialog-actions"><button class="button button--secondary" id="team-back" type="button">Retour</button><button class="button button--primary" id="start-mission" type="button" disabled>Commencer la mission</button></div>
   </dialog>
 `
 
+const mainMenu = document.querySelector<HTMLElement>('#main-menu')!
+const appShell = document.querySelector<HTMLElement>('.app-shell')!
+const menuTest = document.querySelector<HTMLButtonElement>('#menu-test')!
+const menuOptions = document.querySelector<HTMLButtonElement>('#menu-options')!
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const intentPaths = document.querySelector<SVGSVGElement>('#intent-paths')!
 intentPaths.innerHTML = `<defs><marker id="warning-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#321e19" stroke-width="2"/></marker><marker id="action-arrow" viewBox="0 0 24 24" refX="21" refY="12" markerWidth="28" markerHeight="28" markerUnits="userSpaceOnUse" orient="auto"><path d="M 3 3 L 21 12 L 3 21 L 7 12 Z" stroke="#16333c" stroke-width="3"/></marker></defs><g id="warning-layer"></g><g id="action-layer"></g><g id="preview-layer"></g>`
@@ -162,6 +198,9 @@ const resultPanel = document.querySelector<HTMLElement>('#battle-result')!
 const resultLabel = document.querySelector<HTMLElement>('#result-label')!
 const resultDetail = document.querySelector<HTMLElement>('#result-detail')!
 const settings = document.querySelector<HTMLDetailsElement>('.settings')!
+const optionsDialog = document.querySelector<HTMLDialogElement>('#options-dialog')!
+const gameSettings = document.querySelector<HTMLElement>('#game-settings')!
+const gameOptionsButton = document.querySelector<HTMLButtonElement>('#open-game-options')!
 const missionStatus = document.querySelector<HTMLElement>('#mission-status')!
 const countdowns = document.querySelector<HTMLElement>('#mission-countdowns')!
 const missionEnd = document.querySelector<HTMLElement>('#mission-end')!
@@ -182,7 +221,15 @@ const columnsInput = document.querySelector<HTMLInputElement>('#columns')!
 const errorMessage = document.querySelector<HTMLElement>('#size-error')!
 const objectiveDialog = document.querySelector<HTMLDialogElement>('#objective-dialog')!
 const objectiveCards = Array.from(document.querySelectorAll<HTMLButtonElement>('.objective-card'))
+const teamDialog = document.querySelector<HTMLDialogElement>('#team-dialog')!
+const teamButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))
+const startMissionButton = document.querySelector<HTMLButtonElement>('#start-mission')!
 let selectedObjective: ObjectiveID | undefined
+let selectedTeam: UnitID[] = []
+let missionTeam: UnitID[] = []
+let objectiveFromMainMenu = false
+let optionsFromGame = false
+let sizeFromOptions = false
 let objectiveIndex = 0
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
@@ -217,7 +264,7 @@ function unlockAudio(event: Event) {
 }
 document.addEventListener('pointerdown', unlockAudio, { capture: true })
 document.addEventListener('keydown', unlockAudio, { capture: true })
-function syncMusic() { music.setPlaying(resultPanel.hidden && !document.hidden) }
+function syncMusic() { music.setPlaying(!appShell.hidden && resultPanel.hidden && !document.hidden) }
 document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
@@ -1047,6 +1094,7 @@ function startMatch(map: Cell[][], message: string) {
   dragged = false
   setupMap = map
   game = createGame(setupMap, Math.random, true, selectedObjective)
+  if (missionTeam.length === 3) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
   selected = null
   aiming = false
   hoveredCell = null
@@ -1083,15 +1131,58 @@ function selectObjective(index: number, focus = true) {
   document.querySelector<HTMLElement>('#objective-position')!.textContent = `Objectif ${objectiveIndex + 1} / ${OBJECTIVES.length}`
 }
 
-function openObjectivePicker() {
+function openObjectivePicker(fromMainMenu = false) {
   clearTimers()
   finishPan()
   settings.open = false
+  objectiveFromMainMenu = fromMainMenu
+  if (fromMainMenu) mainMenu.hidden = true
   if (!objectiveDialog.open) objectiveDialog.showModal()
   selectObjective(objectiveIndex)
 }
 
-objectiveDialog.addEventListener('cancel', event => event.preventDefault())
+function closeObjectivePicker() {
+  objectiveDialog.close()
+  if (objectiveFromMainMenu) {
+    mainMenu.hidden = false
+    menuTest.focus()
+  } else if (!resultPanel.hidden) newMatchButton.focus()
+  else settings.querySelector('summary')!.focus()
+  sounds.play('back')
+}
+
+document.querySelector<HTMLButtonElement>('#menu-new')!.addEventListener('click', () => {
+  document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Pas encore disponible'
+  sounds.play('confirm')
+})
+menuTest.addEventListener('click', () => openObjectivePicker(true))
+function openOptions(fromGame: boolean) {
+  optionsFromGame = fromGame
+  gameSettings.hidden = !fromGame
+  settings.open = false
+  optionsDialog.showModal()
+  document.querySelector<HTMLInputElement>('#audio-volume')!.focus()
+  sounds.play('confirm')
+}
+function closeOptions() {
+  optionsDialog.close()
+  if (optionsFromGame) {
+    settings.open = true
+    gameOptionsButton.focus()
+  } else menuOptions.focus()
+  sounds.play('back')
+}
+menuOptions.addEventListener('click', () => openOptions(false))
+gameOptionsButton.addEventListener('click', () => openOptions(true))
+document.querySelector<HTMLButtonElement>('#options-back')!.addEventListener('click', closeOptions)
+optionsDialog.addEventListener('cancel', event => { event.preventDefault(); closeOptions() })
+document.querySelector<HTMLButtonElement>('#resume-game')!.addEventListener('click', () => {
+  settings.open = false
+  settings.querySelector('summary')!.focus()
+  sounds.play('back')
+})
+document.querySelector<HTMLButtonElement>('#objective-back')!.addEventListener('click', closeObjectivePicker)
+objectiveDialog.addEventListener('cancel', event => { event.preventDefault(); closeObjectivePicker() })
 objectiveCards.forEach((card, index) => {
   card.addEventListener('click', () => selectObjective(index))
   card.addEventListener('keydown', event => {
@@ -1105,14 +1196,50 @@ objectiveCards.forEach((card, index) => {
 document.querySelector<HTMLButtonElement>('#objective-prev')!.addEventListener('click', () => selectObjective(objectiveIndex - 1))
 document.querySelector<HTMLButtonElement>('#objective-next')!.addEventListener('click', () => selectObjective(objectiveIndex + 1))
 document.querySelector<HTMLButtonElement>('#choose-objective')!.addEventListener('click', () => {
-  selectedObjective = OBJECTIVES[objectiveIndex].id
   objectiveDialog.close()
+  teamDialog.showModal()
+  teamButtons[0].focus()
+  sounds.play('confirm')
+})
+
+function updateTeamSelection() {
+  for (const button of teamButtons) {
+    const selected = selectedTeam.includes(Number(button.dataset.teamUnit) as UnitID)
+    button.setAttribute('aria-pressed', String(selected))
+    button.disabled = !selected && selectedTeam.length === 3
+  }
+  startMissionButton.disabled = selectedTeam.length !== 3
+  document.querySelector<HTMLElement>('#team-count')!.textContent = `${selectedTeam.length} / 3 classes sélectionnées`
+}
+teamButtons.forEach(button => button.addEventListener('click', () => {
+  const unitID = Number(button.dataset.teamUnit) as UnitID
+  selectedTeam = selectedTeam.includes(unitID) ? selectedTeam.filter(id => id !== unitID) : [...selectedTeam, unitID]
+  updateTeamSelection()
+  sounds.play('confirm')
+}))
+function returnToObjectives() {
+  teamDialog.close()
+  objectiveDialog.showModal()
+  selectObjective(objectiveIndex)
+  sounds.play('back')
+}
+document.querySelector<HTMLButtonElement>('#team-back')!.addEventListener('click', returnToObjectives)
+teamDialog.addEventListener('cancel', event => { event.preventDefault(); returnToObjectives() })
+startMissionButton.addEventListener('click', () => {
+  if (selectedTeam.length !== 3) return
+  selectedObjective = OBJECTIVES[objectiveIndex].id
+  missionTeam = [...selectedTeam]
+  teamDialog.close()
+  mainMenu.hidden = true
+  appShell.hidden = false
   startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Placez vos soldats puis confirmez le déploiement.')
 })
 
 document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click', () => {
   rowsInput.value = String(setupMap.length)
   columnsInput.value = String(setupMap[0].length)
+  sizeFromOptions = optionsDialog.open
+  if (sizeFromOptions) optionsDialog.close()
   settings.open = false
   clearError()
   dialog.showModal()
@@ -1122,11 +1249,15 @@ document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click
 
 function closeSize() {
   dialog.close()
+  if (sizeFromOptions) {
+    optionsDialog.showModal()
+    document.querySelector<HTMLButtonElement>('#open-size')!.focus()
+  }
   sounds.play('back')
 }
 document.querySelector<HTMLButtonElement>('#close-size')!.addEventListener('click', closeSize)
 document.querySelector<HTMLButtonElement>('#cancel-size')!.addEventListener('click', closeSize)
-dialog.addEventListener('cancel', () => sounds.play('back'))
+dialog.addEventListener('cancel', event => { event.preventDefault(); closeSize() })
 settings.querySelector('summary')!.addEventListener('click', () => sounds.play(settings.open ? 'back' : 'confirm'))
 const volumeInput = document.querySelector<HTMLInputElement>('#audio-volume')!
 volumeInput.addEventListener('input', () => {
@@ -1217,6 +1348,9 @@ app.addEventListener('contextmenu', (event) => {
   event.preventDefault()
   if (touchAttackConsumed) return
   if (dialog.open) closeSize()
+  else if (optionsDialog.open) closeOptions()
+  else if (teamDialog.open) returnToObjectives()
+  else if (objectiveDialog.open) closeObjectivePicker()
   else if (settings.open) {
     settings.open = false
     sounds.play('back')
@@ -1261,8 +1395,8 @@ form.addEventListener('submit', (event) => {
     invalidInput.focus()
     return
   }
-  startMatch(createScenario(rows, columns, setupMap), 'Nouveau scénario à la taille choisie. Recommencer rétablit la taille par défaut.')
   dialog.close()
+  startMatch(createScenario(rows, columns, setupMap), 'Nouveau scénario à la taille choisie. Recommencer rétablit la taille par défaut.')
 })
 
 table.addEventListener('focusin', (event) => {
@@ -1490,7 +1624,17 @@ function newBattle() {
   openObjectivePicker()
 }
 newMatchButton.addEventListener('click', newBattle)
-document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', newBattle)
+document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => {
+  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Mission recommencée. Placez vos soldats puis confirmez le déploiement.')
+})
+document.querySelector<HTMLButtonElement>('#quit-match')!.addEventListener('click', () => {
+  appShell.hidden = true
+  mainMenu.hidden = false
+  settings.open = false
+  clearTimers()
+  finishPan()
+  menuTest.focus()
+})
 
 function fitMap() {
   const rows = game.map.length, columns = game.map[0].length
@@ -1578,4 +1722,3 @@ window.addEventListener('resize', () => {
 })
 renderMap()
 centerMap()
-openObjectivePicker()

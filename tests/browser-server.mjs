@@ -22,8 +22,14 @@ const server = await createServer({
           if (!${JSON.stringify(mode)}.startsWith('objectives')) {
             // Existing combat fixtures keep their authored startup; objective fixtures test the real picker.
             objectiveDialog.close()
+            mainMenu.hidden = true
+            appShell.hidden = false
             openObjectivePicker = () => startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Consultez son objectif en haut à gauche.')
+            renderMap()
+            centerMap()
             void presentArrivals().catch(console.error)
+          } else {
+            menuTest.click()
           }
           if (new URLSearchParams(location.search).has('profile')) {
             window.fixtureRenderTimes = []

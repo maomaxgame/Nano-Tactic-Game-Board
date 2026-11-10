@@ -80,7 +80,7 @@
       delete c.doc.hidden
       report('Hidden-document lifecycle suspends music and returning to an active battle restarts its loop')
 
-      c.cell(1, 1).click()
+      c.win.fixtureValidateMovement(1, 1)
       c.cell(2, 1).click()
       check(!c.win.fixtureSounds.some(({ cue }) => cue === 'victory'), 'victory cue must wait for final action playback')
       await until(() => !c.get('#battle-result').hidden, 'victory result')
@@ -126,7 +126,7 @@
 
       c.get('#sfx-toggle').click()
       const mutedVictoryPlays = c.win.fixtureMediaPlays.filter(({ source }) => source.includes('/victory.mp3')).length
-      c.cell(1, 1).click()
+      c.win.fixtureValidateMovement(1, 1)
       c.cell(2, 1).click()
       await until(() => !c.get('#battle-result').hidden, 'victory with effects muted')
       const mutedVictoryRequests = victoryCount()
@@ -142,7 +142,7 @@
       await until(() => frame.contentWindow.fixtureReady, 'blocked-audio fixture')
       c = controls()
       c.music.controller.unlock()
-      c.cell(1, 1).click()
+      c.win.fixtureValidateMovement(1, 1)
       c.cell(2, 1).click()
       await until(() => !c.get('#battle-result').hidden, 'combat without Web Audio')
       check(c.win.fixtureErrors.length === 0 && c.get('#result-label').textContent === 'Victoire', 'unavailable music must leave combat functional')
