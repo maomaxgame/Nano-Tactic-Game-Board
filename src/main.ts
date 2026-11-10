@@ -366,6 +366,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
   const isRuin = cell.buildingHealth === 0
+  const protectedBuilding = primaryBuilding && game.mission.objective?.startsWith('defend-building') && !isRuin
+  const protectedCivilian = game.mission.objective?.startsWith('defend-civilians') && cell.unit?.unitID === 5 && cell.unit.teamID === 0 && cell.unit.health > 0
   const isStacked = cell.buildingID !== 0 && cell.buildingID !== 3 && !isRuin && cell.unit !== null
   const isSelected = selected !== null && positionKey(selected) === key
   const strike = visual?.kind === 'attack' ? visual : null
@@ -422,7 +424,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const building = cell.buildingID === 3
     ? '<span class="tile-bridge" aria-hidden="true"></span>'
     : cell.buildingID !== 0
-      ? `<span class="tile-piece tile-building piece-building-${cell.buildingID}" aria-hidden="true"></span>`
+      ? `<span class="tile-piece tile-building piece-building-${cell.buildingID}${protectedBuilding ? ' piece-building--protected' : ''}" aria-hidden="true">${protectedBuilding ? '<span class="protection-marker">◆</span>' : ''}</span>`
       : ''
   const attackDelta = source ? projectVector(strike!.from, strike!.position) : { x: 0, y: 0 }
   const movement = visual?.kind === 'move' && moving ? visual : null
@@ -435,7 +437,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / UNIT_STATS[cell.unit.unitID].health * 100}%"><span></span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / buildingMaximum * 100}%" aria-hidden="true"><span></span></span>` : ''
@@ -444,7 +446,9 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const unitDescription = cell.unit === null ? '' : `, ${cell.unit.health}/${UNIT_STATS[cell.unit.unitID].health} PV${cell.unit.teamID === 0 ? `, ${unitStatus(cell.unit)}` : ''}${unitEffectsText(cell.unit) ? `, ${unitEffectsText(cell.unit)}` : ''}${unitBurn ? ', burning unit, 1 PV fire damage per round, burn persists after leaving fire' : ''}`
   const selectedActor = selected ? game.map[selected.row]?.[selected.column]?.unit : null
   const healingTarget = selectedActor?.unitID === 4 && cell.unit?.teamID === selectedActor.teamID
-  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment ennemi cible à détruire' : 'bâtiment cible à protéger' : 'bâtiment protégé'}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', extraction ? 'zone d’extraction' : '', onEscortRoute ? 'trajet fixe de l’escorte' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
+  const buildingRole = primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment ennemi cible à détruire' : 'bâtiment cible à protéger'
+    : game.mission.objective?.startsWith('defend-building') ? 'bâtiment' : 'bâtiment protégé'
+  const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${buildingRole}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', protectedCivilian ? 'civil à protéger' : '', extraction ? 'zone d’extraction' : '', onEscortRoute ? 'trajet fixe de l’escorte' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
   const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
@@ -750,7 +754,7 @@ function renderMap(focus?: Position) {
   }).map(positionKey))
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
   const escortStep = !playback.busy && game.turn === 0 ? escortMovementPreview(game)?.to ?? null : null
-  const escortRoute = new Set((game.mission.escortActive ? game.mission.escortRoute ?? [] : []).map(positionKey))
+  const escortRoute = new Set((game.mission.objective === 'escort' ? game.mission.escortRoute ?? [] : []).map(positionKey))
   const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep, escortRoute)))
 
   if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {

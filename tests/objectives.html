@@ -94,7 +94,9 @@ try {
     if (id === 'escort') {
       check(get('.tile--extraction') && get('.tile-unit.piece-unit-6'), 'cible et extraction visibles')
       check(game.mission.escortRoute?.length > 1 && game.mission.escortRoute[0].column >= Math.floor(game.map[0].length * 3 / 4), 'trajet fixe depuis la zone ennemie')
-      check(game.mission.extraction.column < Math.ceil(game.map[0].length / 4) && !get('.escort-route'), 'extraction alliée et trajet masqué avant discussion')
+      check(game.mission.extraction.column < Math.ceil(game.map[0].length / 4), 'extraction dans la zone alliée')
+      check(!game.mission.escortActive && game.mission.nextWaveTurn === null, 'escorte inactive et aucun renfort avant discussion')
+      check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length && game.mission.escortRoute.every(position => cell(position).querySelector('.escort-route') && cell(position).getAttribute('aria-label').includes('trajet fixe')), 'trajet complet visible et accessible dès le déploiement avant discussion')
     }
     check(!win.fixtureErrors.length, `aucune erreur navigateur pour ${id}`)
     report(`Mission ${id} : état, HUD, sprites et déploiement`)
@@ -182,13 +184,13 @@ try {
   game.map[soldier.row][soldier.column].unit = null
   cell(escort).click()
   const speaker = adjacent
-  check(!get('.escort-route') && game.mission.nextWaveTurn === null, 'trajet masqué et aucun renfort avant discussion')
+  check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length && !game.mission.escortActive && game.mission.nextWaveTurn === null, 'trajet complet visible, escorte inactive et aucun renfort avant discussion')
   win.fixtureValidateMovement(speaker.row, speaker.column)
   cell(escort).click()
   check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')
   const fixedRoute = JSON.stringify(game.mission.escortRoute)
-  check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length, 'tout le trajet fixe devient visible après discussion')
+  check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length, 'tout le trajet fixe reste visible après discussion')
   check(game.mission.escortRoute.every(position => cell(position).getAttribute('aria-label').includes('trajet fixe')), 'trajet disponible dans les descriptions accessibles')
   check(!get('#mission-countdowns').hidden && get('#mission-countdowns').textContent.includes('premier déplacement'), 'première vague annoncée sans limite de tours')
   check(!get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`) || get(`#unit-roster [data-army-row="${escort.row}"][data-army-column="${escort.column}"]`).disabled, 'cible automatique hors contrôle direct')

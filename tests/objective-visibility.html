@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lisibilité des objectifs</title>
+<style>
+  body { margin: 16px; color: #e4e9df; background: #172a28; font: 14px system-ui; }
+  iframe { width: 100%; height: 800px; border: 1px solid #82998e; }
+  li { margin-block: 8px; }
+</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : lisibilité des objectifs" src="/tests/fixture.html?fixture=objectives-grenade"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+async function until(predicate, message, timeout = 20000) {
+  const deadline = performance.now() + timeout
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady, 'fixture prête')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = selector => doc.querySelector(selector)
+  const cell = ({ row, column }) => get(`[data-row="${row}"][data-column="${column}"]`)
+  const ready = () => get('#map-table').dataset.stage === 'planning' && get('#map-table').getAttribute('aria-busy') === 'false'
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (new URLSearchParams(location.search).has('reduced')) check(reduced, 'activer l’émulation Chrome de mouvement réduit pour ?reduced')
+  const marker = parent => parent?.querySelector('.protection-marker')
+  const visibleMarker = parent => {
+    const badge = marker(parent)
+    if (!badge || !badge.textContent.trim()) return false
+    const style = win.getComputedStyle(badge), bounds = badge.getBoundingClientRect()
+    return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 && bounds.width > 0 && bounds.height > 0
+  }
+  const separate = (first, second) => {
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect()
+    return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom
+  }
+  async function choose(id) {
+    if (!get('#objective-dialog').open) {
+      get('.settings > summary').click()
+      get('#restart-match').click()
+    }
+    get(`[data-objective="${id}"]`).click()
+    get('#choose-objective').click()
+    await until(ready, `arrivées ${id}`)
+    return win.fixtureGame
+  }
+  let defenseFilter = ''
+  for (const id of ['defend-building-timed', 'defend-building-unlimited']) {
+    const game = await choose(id)
+    const target = cell(game.mission.targetBuilding), sprite = target.querySelector('.tile-building')
+    const others = Array.from(doc.querySelectorAll('.tile-building')).filter(building => building !== sprite)
+    check(target.getAttribute('aria-label').includes('bâtiment cible à protéger') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné et santé accessibles')
+    check(visibleMarker(sprite), 'repère de protection visible sur le bâtiment dès le déploiement')
+    defenseFilter = win.getComputedStyle(sprite, '::before').filter
+    check(defenseFilter !== 'none', 'bâtiment protégé teinté')
+    check(others.length > 0 && others.every(building => !marker(building)), 'autres bâtiments sans repère de protection')
+    check(others.every(building => building.closest('.tile-button').getAttribute('aria-label').includes('bâtiment,') && !building.closest('.tile-button').getAttribute('aria-label').includes('bâtiment protégé')), 'seul le bâtiment cible est annoncé comme à protéger')
+    target.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+    check(visibleMarker(sprite), 'repère du bâtiment conservé au survol')
+  }
+  const assault = await choose('destroy-building')
+  const enemy = cell(assault.mission.targetBuilding).querySelector('.tile-building')
+  check(!marker(enemy) && win.getComputedStyle(enemy, '::before').filter !== 'none' && win.getComputedStyle(enemy, '::before').filter !== defenseFilter, 'cible ennemie reste distincte du bâtiment à protéger')
+  const ordinary = Array.from(doc.querySelectorAll('.tile-building')).find(building => building !== enemy)
+  check(ordinary?.closest('.tile-button').getAttribute('aria-label').includes('bâtiment protégé'), 'description des autres missions conservée')
+  report('Bâtiments : deux défenses protégées, autres bâtiments et cible ennemie distincts')
+
+  let game
+  for (const id of ['defend-civilians-timed', 'defend-civilians-unlimited']) {
+    game = await choose(id)
+    const civilians = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 5 ? [{ row: r, column: c }] : []))
+    check(civilians.length === 3, 'trois civils générés')
+    for (const position of civilians) {
+      const target = cell(position), group = target.querySelector('.unit-group')
+      check(visibleMarker(group) && target.getAttribute('aria-label').includes('civil à protéger'), 'chaque civil possède un repère visible et une description accessible')
+      check(group.querySelector('.tile-health') && group.querySelector('.tile-unit'), 'sprite et santé restent disponibles')
+      check(separate(marker(group), group.querySelector('.tile-health')), 'repère distinct de la jauge de santé')
+    }
+  }
+  report('Civils : trois repères visibles et accessibles dans les deux variantes')
+
+  while (game.pendingDeployment.length) {
+    const row = game.pendingDeployment[0].unitID * 2 + 1
+    const available = get(`.tile--deployment [data-row="${row}"][data-column="0"]`)
+    check(available, 'case de déploiement disponible')
+    available.click()
+  }
+  get('#start-battle').click()
+  await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'début du combat')
+  const start = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.unitID === 5 ? [{ row: r, column: c }] : []))[0]
+  const civilian = game.map[start.row][start.column].unit
+  const destination = [{ row: start.row - 1, column: start.column }, { row: start.row + 1, column: start.column }, { row: start.row, column: start.column - 1 }, { row: start.row, column: start.column + 1 }]
+    .find(({ row, column }) => game.map[row]?.[column]?.groundTypeID === 2 && game.map[row][column].unit === null && game.map[row][column].buildingID === 0)
+  check(destination, 'case voisine libre pour le déplacement')
+  Object.assign(game.map[destination.row][destination.column], { buildingID: 1, buildingHealth: 4 })
+  cell(start).click()
+  check(cell(start).getAttribute('aria-pressed') === 'true' && cell(destination).closest('td').classList.contains('tile--move'), 'sélection et déplacement possibles restent visibles')
+  cell(destination).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  check(visibleMarker(get('.movement-preview-unit')), 'repère conservé dans la prévisualisation du déplacement')
+  cell(destination).click()
+  if (!reduced) {
+    await until(() => get('.map-movement .unit-group'), 'animation du civil')
+    check(visibleMarker(get('.map-movement .unit-group')), 'repère suit le civil pendant son animation')
+  }
+  await until(() => ready() && game.map[destination.row][destination.column].unit === civilian, 'déplacement du civil')
+  const moved = cell(destination), movedGroup = moved.querySelector('.unit-group')
+  check(visibleMarker(movedGroup) && moved.getAttribute('aria-label').includes('civil à protéger'), 'repère et description suivent le civil sur le bâtiment')
+  check(moved.querySelector('.tile-health--building') && movedGroup.querySelector('.tile-health'), 'les deux jauges restent présentes sur une case occupée')
+  check(separate(marker(movedGroup), movedGroup.querySelector('.tile-health')) && separate(marker(movedGroup), moved.querySelector('.tile-health--building')), 'repère ne masque aucune jauge sur une case occupée')
+  check(!marker(cell(start).querySelector('.unit-group')), 'aucun repère de civil laissé sur la case de départ')
+  report('Civils : sélection, survol, animation et arrivée sur un bâtiment préservent le repère et les jauges')
+
+  frame.style.width = '360px'; frame.style.height = '640px'
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  check(visibleMarker(cell(destination).querySelector('.unit-group')), 'repère visible à 360 px')
+  check(separate(marker(cell(destination).querySelector('.unit-group')), cell(destination).querySelector('.unit-group .tile-health')), 'jauge du civil non masquée à 360 px')
+  check(win.getComputedStyle(get('.map')).transform.startsWith('matrix('), 'carte toujours projetée en isométrie')
+  check(win.fixtureErrors.length === 0, `aucune erreur navigateur : ${win.fixtureErrors.join('; ')}`)
+  report('Vue mobile : repère et projection conservés')
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} contrôles de lisibilité des objectifs (${reduced ? 'mouvement réduit' : 'mouvement normal'})`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL — ${error.message}`
+  console.error(error)
+}
+</script>
+</html>
