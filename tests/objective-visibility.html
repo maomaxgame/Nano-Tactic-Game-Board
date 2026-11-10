@@ -55,25 +55,164 @@ try {
     await until(ready, `arrivées ${id}`)
     return win.fixtureGame
   }
+  async function checkEscortRoute(game) {
+    const route = game.mission.escortRoute
+    const forest = route.filter(({ row, column }) => game.map[row][column].groundTypeID === 3)
+    check(forest.length >= 2 && forest.length < route.length, 'itinéraire avec forêts adjacentes et terrain ordinaire')
+    check(game.map[1][7].groundTypeID === 3 && !route.some(({ row, column }) => row === 1 && column === 7) && route.some(({ row, column }) => Math.abs(row - 1) + Math.abs(column - 7) === 1), 'forêt voisine hors du trajet')
+    const trees = Array.from(doc.querySelectorAll('.piece-ground-3'))
+    trees.forEach(tree => { tree.style.pointerEvents = 'auto' })
+    try {
+      for (const position of route) {
+        const target = cell(position), routeMarker = target.querySelector('.escort-route')
+        check(routeMarker && target.getAttribute('aria-label').includes('trajet fixe'), 'case du trajet présente et accessible')
+        const markerStyle = win.getComputedStyle(routeMarker)
+        check(markerStyle.display !== 'none' && markerStyle.visibility !== 'hidden' && Number(markerStyle.opacity) > 0, 'repère de trajet affiché')
+        target.scrollIntoView({ block: 'center', inline: 'center' })
+        await new Promise(win.requestAnimationFrame)
+        const unit = target.querySelector('.tile-unit')
+        if (unit) unit.style.pointerEvents = 'auto'
+        routeMarker.style.pointerEvents = 'auto'
+        const bounds = routeMarker.getBoundingClientRect()
+        const stack = doc.elementsFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)
+        routeMarker.style.pointerEvents = ''
+        if (unit) unit.style.pointerEvents = ''
+        const markerIndex = stack.indexOf(routeMarker)
+        const treeIndex = stack.findIndex(element => element.classList.contains('piece-ground-3'))
+        check(markerIndex !== -1 && (treeIndex === -1 || markerIndex < treeIndex), `trajet visible devant les arbres en ${position.row + 1},${position.column + 1}`)
+        if (unit) check(stack.includes(unit) && stack.indexOf(unit) < markerIndex, 'civil visible devant le trajet')
+      }
+    } finally {
+      trees.forEach(tree => { tree.style.pointerEvents = '' })
+    }
+    check(cell(game.mission.extraction).querySelector('.extraction-marker'), 'extraction distincte sur le trajet')
+  }
+  let escortGame = await choose('escort')
+  check(!escortGame.mission.escortActive && escortGame.mission.nextWaveTurn === null, 'escorte inactive avant dialogue')
+  await checkEscortRoute(escortGame)
+  const extractionCell = cell(escortGame.mission.extraction)
+  extractionCell.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  const ghost = extractionCell.querySelector('.deployment-ghost .tile-unit')
+  const extractionRoute = extractionCell.querySelector('.escort-route')
+  check(ghost, 'prévisualisation du déploiement sur forêt')
+  ghost.style.pointerEvents = 'auto'
+  extractionRoute.style.pointerEvents = 'auto'
+  const ghostBounds = extractionRoute.getBoundingClientRect()
+  const ghostStack = doc.elementsFromPoint(ghostBounds.left + ghostBounds.width / 2, ghostBounds.top + ghostBounds.height / 2)
+  ghost.style.pointerEvents = ''
+  extractionRoute.style.pointerEvents = ''
+  check(ghostStack.includes(ghost) && ghostStack.indexOf(ghost) < ghostStack.indexOf(extractionRoute), 'prévisualisation du soldat visible devant le trajet en forêt')
+  while (escortGame.pendingDeployment.length) {
+    const row = escortGame.pendingDeployment[0].unitID * 2 + 1
+    get(`.tile--deployment [data-row="${row}"][data-column="0"]`).click()
+  }
+  get('#start-battle').click()
+  await until(() => ready() && escortGame.phase === 'battle' && escortGame.turn === 0, 'ouverture de l’escorte')
+  const escortPosition = escortGame.mission.escortRoute[0]
+  const soldier = escortGame.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.teamID === 0 && tile.unit.unitID <= 4 ? [{ row: r, column: c }] : []))[0]
+  const adjacent = [{ row: escortPosition.row + 1, column: escortPosition.column }, { row: escortPosition.row - 1, column: escortPosition.column }, { row: escortPosition.row, column: escortPosition.column - 1 }, { row: escortPosition.row, column: escortPosition.column + 1 }]
+    .find(position => JSON.stringify(position) !== JSON.stringify(escortGame.mission.escortRoute[1]) && escortGame.map[position.row]?.[position.column]?.unit === null && escortGame.map[position.row][position.column].buildingHealth === null && ![1, 4].includes(escortGame.map[position.row][position.column].groundTypeID))
+  check(adjacent, 'case libre près du civil')
+  escortGame.map[adjacent.row][adjacent.column].unit = escortGame.map[soldier.row][soldier.column].unit
+  escortGame.map[soldier.row][soldier.column].unit = null
+  cell(escortPosition).click()
+  win.fixtureValidateMovement(adjacent.row, adjacent.column)
+  cell(escortPosition).click()
+  check(escortGame.mission.escortActive && cell(escortGame.mission.escortRoute[1]).querySelector('.escort-intent'), 'dialogue active le prochain déplacement distinct sur forêt')
+  await checkEscortRoute(escortGame)
+  const scroll = get('.map-scroll'), fitted = parseFloat(scroll.style.getPropertyValue('--tile-size'))
+  const bounds = scroll.getBoundingClientRect()
+  const wheel = (deltaY, count) => {
+    for (let step = 0; step < count; step++) scroll.dispatchEvent(new win.WheelEvent('wheel', { deltaY, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2, bubbles: true, cancelable: true }))
+  }
+  wheel(1000, 5)
+  await until(() => Math.abs(parseFloat(scroll.style.getPropertyValue('--tile-size')) - fitted / 2) < .01, 'zoom minimal')
+  await checkEscortRoute(escortGame)
+  wheel(-1000, 8)
+  await until(() => Math.abs(parseFloat(scroll.style.getPropertyValue('--tile-size')) - fitted * 2) < .01, 'zoom maximal')
+  await checkEscortRoute(escortGame)
+  wheel(Math.log(2) / .006, 4)
+  await until(() => Math.abs(parseFloat(scroll.style.getPropertyValue('--tile-size')) - fitted) < .01, 'zoom initial')
+  frame.style.width = '360px'; frame.style.height = '640px'
+  await new Promise(win.requestAnimationFrame)
+  await checkEscortRoute(escortGame)
+  frame.style.width = '100%'; frame.style.height = '800px'
+  report('Escorte : trajet visible sur forêts voisines avant et après dialogue, aux zooms extrêmes et en mobile')
+
   let defenseFilter = ''
+  const artwork = sprite => {
+    const style = win.getComputedStyle(sprite, '::before')
+    return [style.backgroundImage, style.backgroundPosition, style.backgroundSize].join('|')
+  }
   for (const id of ['defend-building-timed', 'defend-building-unlimited']) {
     const game = await choose(id)
     const target = cell(game.mission.targetBuilding), sprite = target.querySelector('.tile-building')
     const others = Array.from(doc.querySelectorAll('.tile-building')).filter(building => building !== sprite)
+    const fortress = others.find(building => building.classList.contains('piece-building-2'))
+    const house = others.find(building => building.classList.contains('piece-building-1'))
+    const targetCell = game.map[game.mission.targetBuilding.row][game.mission.targetBuilding.column]
+    check(targetCell.buildingID === 1 && targetCell.buildingHealth === 10 && fortress && house, 'maison cible et bâtiments ordinaires dans la fixture')
+    check(artwork(sprite) === artwork(fortress) && artwork(house) !== artwork(fortress), 'seule la cible utilise le sprite de la forteresse')
+    check(target.getAttribute('aria-label').includes('forteresse'), 'description accessible cohérente avec le sprite')
     check(target.getAttribute('aria-label').includes('bâtiment cible à protéger') && target.getAttribute('aria-label').includes('10/10 PV'), 'bâtiment désigné et santé accessibles')
     check(visibleMarker(sprite), 'repère de protection visible sur le bâtiment dès le déploiement')
+    const spriteBounds = sprite.getBoundingClientRect(), healthBar = target.querySelector('.tile-health--building')
+    check(healthBar.getBoundingClientRect().bottom <= spriteBounds.top + spriteBounds.height * .2, 'jauge alignée au-dessus de la forteresse')
+    check(separate(marker(sprite), healthBar), 'jauge et repère de protection distincts')
     defenseFilter = win.getComputedStyle(sprite, '::before').filter
     check(defenseFilter !== 'none', 'bâtiment protégé teinté')
     check(others.length > 0 && others.every(building => !marker(building)), 'autres bâtiments sans repère de protection')
     check(others.every(building => building.closest('.tile-button').getAttribute('aria-label').includes('bâtiment,') && !building.closest('.tile-button').getAttribute('aria-label').includes('bâtiment protégé')), 'seul le bâtiment cible est annoncé comme à protéger')
     target.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
     check(visibleMarker(sprite), 'repère du bâtiment conservé au survol')
+    if (id === 'defend-building-unlimited') {
+      target.click()
+      const stacked = cell(game.mission.targetBuilding)
+      const stackedSprite = stacked.querySelector('.tile-building')
+      const buildingBar = stacked.querySelector('.tile-health--building'), unitBar = stacked.querySelector('.unit-group .tile-health')
+      check(targetCell.unit?.teamID === 0 && artwork(stackedSprite) === artwork(fortress), 'forteresse conservée avec une unité alliée')
+      check(buildingBar && unitBar && visibleMarker(stackedSprite) && separate(buildingBar, unitBar), 'jauges et repère de protection restent lisibles sur la case occupée')
+      check(separate(marker(stackedSprite), buildingBar) && separate(marker(stackedSprite), unitBar), 'repère distinct des deux jauges sur la case occupée')
+      frame.style.width = '360px'
+      await new Promise(win.requestAnimationFrame)
+      await new Promise(win.requestAnimationFrame)
+      check(separate(marker(stackedSprite), buildingBar) && separate(marker(stackedSprite), unitBar), 'repère distinct des jauges sur la case occupée à 360 px')
+      frame.style.width = '100%'
+      await new Promise(win.requestAnimationFrame)
+      targetCell.unit.teamID = 1
+      get('.tile--deployment [data-row="3"][data-column="0"]').click()
+      const hostile = cell(game.mission.targetBuilding)
+      const hostileMarker = marker(hostile.querySelector('.tile-building'))
+      const hostileBuildingBar = hostile.querySelector('.tile-health--building'), hostileUnitBar = hostile.querySelector('.unit-group .tile-health')
+      check(hostileMarker && hostileBuildingBar && hostileUnitBar && separate(hostileMarker, hostileBuildingBar) && separate(hostileMarker, hostileUnitBar) && separate(hostileBuildingBar, hostileUnitBar), 'repère et jauges distincts avec un ennemi sur la forteresse')
+      frame.style.width = '360px'
+      await new Promise(win.requestAnimationFrame)
+      await new Promise(win.requestAnimationFrame)
+      check(separate(hostileMarker, hostileBuildingBar) && separate(hostileMarker, hostileUnitBar) && separate(hostileBuildingBar, hostileUnitBar), 'repère et jauges distincts avec un ennemi à 360 px')
+      frame.style.width = '100%'
+      await new Promise(win.requestAnimationFrame)
+      targetCell.unit.teamID = 0
+      targetCell.buildingHealth = 0
+      get('.tile--deployment [data-row="5"][data-column="0"]').click()
+      const ruin = cell(game.mission.targetBuilding)
+      check(ruin.closest('td').classList.contains('tile--ruin') && artwork(ruin.querySelector('.tile-building')) === artwork(fortress), 'ruine conserve le sprite de forteresse')
+      check(ruin.getAttribute('aria-label').includes('bâtiment détruit') && !marker(ruin.querySelector('.tile-building')), 'ruine annoncée sans repère de protection')
+    }
   }
   const assault = await choose('destroy-building')
-  const enemy = cell(assault.mission.targetBuilding).querySelector('.tile-building')
+  const enemyTarget = cell(assault.mission.targetBuilding), enemy = enemyTarget.querySelector('.tile-building')
+  const enemyModel = assault.map[assault.mission.targetBuilding.row][assault.mission.targetBuilding.column]
+  const ordinaryFortress = Array.from(doc.querySelectorAll('.tile-building')).find(building => building !== enemy && building.classList.contains('piece-building-2'))
+  check(enemyModel.buildingID === 1 && enemyModel.buildingHealth === 10 && ordinaryFortress, 'maison ennemie cible sans changement des règles')
+  check(artwork(enemy) === artwork(ordinaryFortress) && enemyTarget.getAttribute('aria-label').includes('forteresse'), 'cible ennemie affichée et décrite comme une forteresse')
+  const enemyBounds = enemy.getBoundingClientRect()
+  check(enemyTarget.querySelector('.tile-health--building').getBoundingClientRect().bottom <= enemyBounds.top + enemyBounds.height * .2, 'jauge alignée au-dessus de la forteresse ennemie')
   check(!marker(enemy) && win.getComputedStyle(enemy, '::before').filter !== 'none' && win.getComputedStyle(enemy, '::before').filter !== defenseFilter, 'cible ennemie reste distincte du bâtiment à protéger')
   const ordinary = Array.from(doc.querySelectorAll('.tile-building')).find(building => building !== enemy)
   check(ordinary?.closest('.tile-button').getAttribute('aria-label').includes('bâtiment protégé'), 'description des autres missions conservée')
+  enemyModel.buildingID = 2
+  get('.tile--deployment [data-row="1"][data-column="0"]').click()
+  check(artwork(cell(assault.mission.targetBuilding).querySelector('.tile-building')) === artwork(ordinaryFortress), 'une forteresse déjà présente reste inchangée')
   report('Bâtiments : deux défenses protégées, autres bâtiments et cible ennemie distincts')
 
   let game

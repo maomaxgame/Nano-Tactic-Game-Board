@@ -48,6 +48,12 @@ const server = await createServer({
           let first = true
           // Authored combat checks start in battle; the tactical-flow fixture exercises real deployment.
           const game = realCreate(map, () => { if (first && mode === 'mission-25') { first = false; return .999999 }; return mode === 'objectives-rifle' ? .5 : mode === 'objectives-grenade' ? .999999 : 0 }, (mode === 'tactical-flow' || mode.startsWith('objectives')) && deployment, mode.startsWith('objectives') ? objective : undefined)
+          if (mode === 'objectives-grenade' && objective === 'escort') {
+            for (const position of game.mission.escortRoute.slice(0, 4)) game.map[position.row][position.column].groundTypeID = 3
+            const extraction = game.mission.extraction
+            game.map[extraction.row][extraction.column].groundTypeID = 3
+            game.map[1][7].groundTypeID = 3
+          }
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
@@ -102,6 +108,7 @@ const server = await createServer({
             for (const [index, id] of [0, 1, 2, 3, 4].entries()) unit(index * 2 + 1, 0, id, 0)
             map[1][2].buildingID = 1
             map[8][9].buildingID = 2
+            if (mode === 'objectives-grenade') map[5][9].buildingID = 1
             unit(9, 11, 3, 1)
             map[8][11].groundTypeID = 4
             map[9][10].groundTypeID = 4

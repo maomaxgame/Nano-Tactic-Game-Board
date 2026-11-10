@@ -179,6 +179,24 @@ test('enemy badge names building targets and a pure-push target introduced by an
   assert(hoverModel(pushed, { row: 0, column: 3 })?.summary === 'Cutter 0 PV ↦', 'target name must come from the ordered forecast even when the planned cell is currently empty')
 })
 
+test('enemy preview names a house objective as the fortress shown on the map', () => {
+  const game = enemyHoverMatch()
+  game.map[1][2].unit = null
+  game.map[1][2].buildingID = 1
+  game.map[1][2].buildingHealth = 10
+  game.mission.objective = 'defend-building-unlimited'
+  game.mission.targetBuilding = { row: 1, column: 2 }
+  const before = JSON.stringify(game)
+  assert(hoverModel(game)?.summary === 'Forteresse −4 PV', 'objective target must match its fortress appearance')
+  assert(JSON.stringify(game) === before, 'preview must not change the underlying building')
+  game.mission.targetBuilding = { row: 4, column: 6 }
+  assert(hoverModel(game)?.summary === 'Maison −4 PV', 'ordinary houses keep their own name')
+  game.mission.targetBuilding = { row: 1, column: 2 }
+  game.map[1][1].unit!.unitID = 1
+  game.enemyIntents[0].offset = { row: 0, column: 4 }
+  assert(hoverModel(game)?.summary === 'Forteresse −3 PV', 'intercepted shot names the actual objective hit')
+})
+
 test('enemy hover shows outgoing damage, target health and push without changing game state', () => {
   const game = enemyHoverMatch(), before = JSON.stringify(game)
   const text = enemyHover(game)

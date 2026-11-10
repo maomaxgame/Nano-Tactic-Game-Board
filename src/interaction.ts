@@ -93,8 +93,12 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
   const damageDescription = preview.outcome.blast ? grenadeDescription(unit.unitID) : `${directDamage} dégâts directs`
   const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
+  const impact = preview.outcome.impact ?? preview.to
+  const objective = game.mission.targetBuilding
+  const objectiveBuilding = impact && objective && impact.row === objective.row && impact.column === objective.column
   const targetName = preview.target?.unitID != null ? UNIT_STATS[preview.target.unitID].name
-    : preview.target?.buildingID === 1 ? 'Maison' : preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
+    : preview.target?.buildingID === 1 && !objectiveBuilding ? 'Maison'
+      : preview.target?.buildingID === 1 || preview.target?.buildingID === 2 ? 'Forteresse' : 'Cible'
   if (preview.outcome.delivery) return { text, summary: `${targetName} ${compactAttackText(preview.outcome)}` }
   return {
     text: `${text}. ${damageDescription} · ${totalDamage} dégâts au total · ${damage} dégâts sur la cible · PV ${remainingHealth + damage} → ${remainingHealth}${defeated ? ' · Défaite' : ''}`,

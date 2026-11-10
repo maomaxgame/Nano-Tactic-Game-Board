@@ -358,6 +358,7 @@ function unitSprite(unit: NonNullable<GameCell['unit']>, state: UnitAnimationSta
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null, escortRoute: Set<string>): string {
   const key = positionKey({ row, column })
   const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
+  const displayBuildingID = primaryBuilding ? 2 : cell.buildingID
   const buildingMaximum = primaryBuilding ? 10 : BUILDING_HEALTH
   const extraction = game.mission.extraction && positionKey(game.mission.extraction) === key
   const escortDestination = escortStep && positionKey(escortStep) === key
@@ -424,7 +425,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const building = cell.buildingID === 3
     ? '<span class="tile-bridge" aria-hidden="true"></span>'
     : cell.buildingID !== 0
-      ? `<span class="tile-piece tile-building piece-building-${cell.buildingID}${protectedBuilding ? ' piece-building--protected' : ''}" aria-hidden="true">${protectedBuilding ? '<span class="protection-marker">◆</span>' : ''}</span>`
+      ? `<span class="tile-piece tile-building piece-building-${displayBuildingID}${protectedBuilding ? ' piece-building--protected' : ''}" aria-hidden="true">${protectedBuilding ? '<span class="protection-marker">◆</span>' : ''}</span>`
       : ''
   const attackDelta = source ? projectVector(strike!.from, strike!.position) : { x: 0, y: 0 }
   const movement = visual?.kind === 'move' && moving ? visual : null
@@ -453,17 +454,18 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
     ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
-  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell(cell)}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
+  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
-  const originalBuildingHead = cell.buildingID === 1 ? 1 / 3 : .1770334928
+  const originalBuildingHead = displayBuildingID === 1 ? 1 / 3 : .1770334928
   const buildingHead = primaryBuilding ? .9 + (originalBuildingHead - .9) * 1.2 : originalBuildingHead
   const attackDirection = ` style="--depth: ${(row + column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
   const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
   const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
+  const routeForest = onEscortRoute && cell.groundTypeID === 3
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span></button></td>`
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${routeForest ? '' : terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span>${routeForest ? `<span class="tile-content tile-content--route-terrain">${terrain}</span>` : ''}</button></td>`
 }
 
 function positionDamagePreviews() {
