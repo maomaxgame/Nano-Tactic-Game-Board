@@ -20,7 +20,7 @@ import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -137,7 +137,7 @@ app.innerHTML = `
       </div>
       <p class="size-hint" id="size-hint">Nombres entiers : lignes ${EXAMPLE_MAP_SIZE.rows}–${MAX_DIMENSION}, colonnes ${EXAMPLE_MAP_SIZE.columns}–${MAX_DIMENSION}.</p>
       <p class="size-error" id="size-error" role="alert" hidden></p>
-      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les missions de défense, d’assaut et de mini-boss adaptent leurs effectifs à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
+      <div class="size-warning"><span aria-hidden="true">!</span><p>Appliquer génère une nouvelle carte à la taille choisie. Recommencer la mission génère une carte de ${EXAMPLE_MAP_SIZE.columns} × ${EXAMPLE_MAP_SIZE.rows} cases. Les soldats se déploient à gauche. Les missions de défense, d’assaut, de mini-boss et d’escorte adaptent leurs effectifs à la difficulté ; les autres groupes standards comptent 2 à 7 ennemis. Changer la taille conserve l’objectif, la difficulté et l’équipe choisis.</p></div>
       <div class="dialog-actions"><button class="button button--secondary" id="cancel-size" type="button">Annuler</button><button class="button button--primary" type="submit">Appliquer <span aria-hidden="true">↗</span></button></div>
     </form>
   </dialog>
@@ -146,7 +146,7 @@ app.innerHTML = `
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
-      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span>${objective.id.startsWith('defend-') || objective.id === 'mini-boss' || objective.id === 'destroy-building' ? '<span class="objective-card-difficulty" aria-live="polite"></span>' : ''}<p>${objective.description}</p></button></li>`).join('')}</ol>
+      <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span><span class="objective-card-difficulty" aria-live="polite"></span><p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
     <div class="objective-navigation"><button class="button button--secondary" id="objective-prev" type="button" aria-label="Objectif précédent">←</button><p id="objective-position" role="status" aria-live="polite">Objectif 1 / ${OBJECTIVES.length}</p><button class="button button--secondary" id="objective-next" type="button" aria-label="Objectif suivant">→</button></div>
     <div class="dialog-actions"><button class="button button--secondary" id="objective-back" type="button">Retour</button><button class="button button--primary" id="choose-objective" type="button">Choisir l’équipe</button></div>
@@ -1132,8 +1132,7 @@ function selectObjective(index: number, focus = true, activate = false) {
   const changingObjective = nextIndex !== objectiveIndex
   if (changingObjective) pickerDifficulty = 1
   objectiveIndex = nextIndex
-  const objective = OBJECTIVES[objectiveIndex].id
-  if (activate && !changingObjective && (objective.startsWith('defend-') || objective === 'mini-boss' || objective === 'destroy-building')) {
+  if (activate && !changingObjective) {
     pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
   }
   for (const [cardIndex, card] of objectiveCards.entries()) {
@@ -1144,7 +1143,7 @@ function selectObjective(index: number, focus = true, activate = false) {
         : card.dataset.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES
           : card.dataset.objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES
             : card.dataset.objective === 'mini-boss' ? MINI_BOSS_DIFFICULTIES
-              : card.dataset.objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES : null
+              : card.dataset.objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES : ESCORT_DIFFICULTIES
     if (levels) {
       const level = levels[cardIndex === objectiveIndex ? pickerDifficulty - 1 : 0]
       card.dataset.difficulty = String(level.id)
@@ -1152,6 +1151,8 @@ function selectObjective(index: number, focus = true, activate = false) {
       if ('guards' in level) {
         const waves = level.id === 1 ? 'Aucun renfort' : level.id === 2 ? '3 renforts au tour 5 uniquement' : '3 renforts tous les 5 tours, dès le tour 5'
         card.querySelector('p')!.textContent = `Affrontez un mini-boss de ${level.health} PV et ${level.guards.join('–')} gardes. Détruisez le mini-boss pour gagner. Il traque vos unités fragiles et évite les berges. Sans limite de tours. ${waves}. Cliquez pour changer la difficulté.`
+      } else if (card.dataset.objective === 'escort' && 'waveInterval' in level) {
+        card.querySelector('p')!.textContent = `Escortez le civil de ${level.health} PV sur son trajet fixe visible dès le départ. Parlez-lui pour 1 action : il avance automatiquement et pousse les ennemis bloquants. Gardez un soldat vivant. ${level.enemies.join('–')} ennemis au départ. Prévisualisation au premier pas, arrivée au tour suivant même si la cible attend. Vagues de ${level.waveSize.join('–')} ennemis tous les ${level.waveInterval} tours. Sans limite de tours. Cliquez pour changer la difficulté.`
       } else if ('waveInterval' in level) {
         card.querySelector('p')!.textContent = `Détruisez le bâtiment ennemi rouge de ${level.health} PV dans la zone ennemie pour gagner, même s’il reste des ennemis. ${level.enemies.join('–')} ennemis au départ. Vagues de ${level.waveSize.join('–')} ennemis tous les ${level.waveInterval} tours, dès le tour ${level.waveInterval}, annoncées un tour avant. Sans limite de tours. Cliquez pour changer la difficulté.`
       } else if ('civilians' in level) {

@@ -25,7 +25,7 @@ function field(): Cell[][] {
 }
 function mission(id: string, roll = 0, deployment = false): Game {
   const game = Reflect.apply(createGame, null, [field(), () => roll, deployment, id]) as Game
-  if (id.startsWith('defend-') || id === 'destroy-building') {
+  if (id.startsWith('defend-') || id === 'destroy-building' || id === 'escort') {
     // Isolate result and timing checks from the newly randomized starting army.
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     game.map[7][11].unit = { unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }
@@ -386,7 +386,7 @@ test('destroy-building and escort missions keep their own goals after enemy elim
       assert(game.map[target.row][target.column].buildingHealth === 10, 'destruction target has 10 PV')
     } else {
       const escort = game.map.flat().find(cell => Number(cell.unit?.unitID) === 6)?.unit
-      assert(escort?.teamID === 0 && escort.health === 5 && Boolean(Reflect.get(game.mission, 'extraction')), 'allied escort and extraction are placed')
+      assert(escort?.teamID === 0 && escort.health === 10 && Boolean(Reflect.get(game.mission, 'extraction')), 'allied escort and extraction are placed')
     }
   }
 })
@@ -621,7 +621,7 @@ test('escort movement occurs before enemy attacks and previews use the future in
   assert(first?.kind === 'move' && first.from.row === announced.from.row && first.from.column === announced.from.column
     && first.to.row === announced.to.row && first.to.column === announced.to.column, 'first actual action matches announced move')
   const second = actions.next().value
-  assert(second?.kind === 'attack' && game.map[1][1].unit?.unitID === 6 && game.map[1][1].unit?.health === 2, 'enemy attack follows and hits the moved ally')
+  assert(second?.kind === 'attack' && game.map[1][1].unit?.unitID === 6 && game.map[1][1].unit?.health === 7, 'enemy attack follows and hits the moved ally')
 })
 
 test('live extraction wins before enemy actions and freezes terminal escort state', () => {
@@ -693,7 +693,7 @@ test('all objective instructions omit grid coordinates without losing progress o
     if (obstacle !== 'none') place(game, p(1, 1), 1, obstacle === 'ally' ? 0 : 1)
     const text = missionObjective(game)
     assert(!/\d+\s*,\s*\d+/.test(text), `active escort (${obstacle}) must describe extraction and next step without coordinates`)
-    assert(text.includes('Extraction') && text.includes('5/5 PV') && text.includes('Trajet fixe') && text.includes('Garder au moins un soldat'), 'keep destination, health, route and survival rule')
+    assert(text.includes('Extraction') && text.includes('10/10 PV') && text.includes('Trajet fixe') && text.includes('Garder au moins un soldat'), 'keep destination, health, route and survival rule')
     assert(text.includes(obstacle === 'ally' ? 'attente' : 'Prochain pas'), 'keep movement or blocked-step guidance')
     assert(text.includes('Poussée ennemie') === (obstacle === 'enemy'), 'only announce an actual enemy push')
   }

@@ -1,7 +1,7 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
 import { weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -132,9 +132,10 @@ export function missionObjective(game: Game): string {
   }
   if (objective === 'escort') {
     const escort = units.find(unit => unit.unitID === 6)
-    if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/5 PV · Garder au moins un soldat`
+    const maximum = escort ? unitMaxHealth(escort) : ESCORT_DIFFICULTIES[(game.mission.difficulty ?? 1) - 1].health
+    if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/${maximum} PV · Garder au moins un soldat`
     const next = escortMovementPreview(game)
-    return `Extraction indiquée · ${escort?.health ?? 0}/5 PV · Trajet fixe · ${next ? `Prochain pas indiqué${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
+    return `Extraction indiquée · ${escort?.health ?? 0}/${maximum} PV · Trajet fixe · ${next ? `Prochain pas indiqué${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
   }
   const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
@@ -156,6 +157,7 @@ export function missionCountdowns(game: Game) {
   const escort = mission.objective === 'escort' && mission.escortActive
   const boss = mission.objective === 'mini-boss'
   const assault = mission.objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES[(mission.difficulty ?? 1) - 1] : null
+  const escortDifficulty = mission.objective === 'escort' ? ESCORT_DIFFICULTIES[(mission.difficulty ?? 1) - 1] : null
   const unlimited = escort || boss || mission.objective === 'destroy-building'
   if (game.winner !== null || mission.turnLimit === null && mission.nextWaveTurn === null && !escort) return null
   const remaining = Math.max(0, (mission.turnLimit ?? 0) - game.completedRounds)
@@ -165,7 +167,7 @@ export function missionCountdowns(game: Game) {
   const calendar = mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveTurns : null
   return {
     end: boss ? `Mini-boss · ${mission.difficulty === 2 ? 'vague unique au tour 5' : 'renforts tous les 5 tours'}`
-      : unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les ${assault?.waveInterval ?? 5} tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
+      : unlimited ? `${escort ? 'Escorte' : 'Assaut'} · renforts tous les ${assault?.waveInterval ?? escortDifficulty?.waveInterval ?? 5} tours` : `Fin de partie : ${remaining} tour${remaining === 1 ? '' : 's'} restant${remaining === 1 ? '' : 's'}`,
     wave: untilWave === null ? escort ? 'Premiers renforts : un tour après le premier déplacement' : '' : untilWave === 0 ? 'Vague en cours'
       : `Prochaine vague : dans ${untilWave} tour${untilWave === 1 ? '' : 's'}${untilWave === 1 && !count ? ' · aucune case disponible' : ''}`,
     calendar: calendar ? `Renforts : tours ${calendar.join(' / ')}` : '',

@@ -59,7 +59,7 @@ test('each difficulty rolls inclusive initial bounds and starts target at full m
   }
 })
 
-test('missing difficulty defaults to Easy and other objectives ignore difficulty', () => {
+test('missing difficulty defaults to Easy for every objective', () => {
   const game = create()
   assert(Reflect.get(game.mission, 'difficulty') === 1 && game.mission.turnLimit === 10 && enemies(game).length === 2, 'existing four-argument callers use Easy')
   const unlimited = create(undefined, 0, field(), 'defend-building-unlimited')
@@ -70,7 +70,8 @@ test('missing difficulty defaults to Easy and other objectives ignore difficulty
   assert(unlimitedCivilians.mission.difficulty === 1 && unlimitedCivilians.mission.civilianCount === 3 && enemies(unlimitedCivilians).length === 3, 'unlimited civilian defense also defaults to Easy')
   const assault = create(undefined, 0, field(), 'destroy-building')
   assert(assault.mission.difficulty === 1 && assault.mission.targetBuildingMaxHealth === 10 && enemies(assault).length === 3, 'assault also defaults to Easy')
-  assert(JSON.stringify(create(1, .5, field(), 'escort')) === JSON.stringify(create(3, .5, field(), 'escort')), 'escort remains unaffected by difficulty')
+  const escort = create(undefined, 0, field(), 'escort')
+  assert(escort.mission.difficulty === 1 && escort.map.flat().find(cell => cell.unit?.unitID === 6)?.unit?.health === 10 && enemies(escort).length === 3, 'escort also defaults to Easy')
 })
 
 test('unlimited difficulties roll inclusive integer HP and enemy bounds with ordinary enemy types', () => {

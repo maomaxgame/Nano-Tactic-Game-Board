@@ -65,6 +65,15 @@ try {
     check(win.getComputedStyle(assaultCard).borderTopColor === color && doc.activeElement === assaultCard, 'assaut : couleur et focus conservés')
   }
   report('Assaut : sélection clavier, cycle des trois difficultés, couleurs et focus')
+  assaultCard.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  const escortCard = get('[data-objective="escort"]')
+  check(doc.activeElement === escortCard && escortCard.dataset.difficulty === '1', 'escorte : sélection clavier en Facile')
+  for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {
+    escortCard.click()
+    check(escortCard.dataset.difficulty === String(level) && escortCard.textContent.includes(label), 'escorte : cycle 1→2→3→1')
+    check(win.getComputedStyle(escortCard).borderTopColor === color && doc.activeElement === escortCard, 'escorte : couleur et focus conservés')
+  }
+  report('Escorte : sélection clavier, cycle des trois difficultés, couleurs et focus')
   card.click()
   async function launch() {
     get('#choose-objective').click()
@@ -136,6 +145,7 @@ try {
   get('.settings > summary').click()
   get('#open-game-options').click()
   get('#open-size').click()
+  check(get('.size-warning').textContent.includes('d’escorte'), 'taille : les effectifs d’escorte suivent la difficulté, pas une plage générique de 2 à 7')
   get('#rows').value = '12'
   get('#columns').value = '14'
   get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
@@ -592,6 +602,120 @@ try {
   check(assaultBounds.left >= 0 && assaultBounds.right <= 360 && assaultBounds.width <= 360 && assaultCard.textContent.includes('Difficile'), 'assaut : vignette Difficile entièrement visible à 360 px')
   check(!win.fixtureErrors.length, `assaut : aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
   report('Assaut : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
+
+  frame.style.width = '1280px'
+  escortCard.click()
+  check(escortCard.dataset.difficulty === '1', 'escorte : nouvelle sélection en Facile')
+  for (const [level, label, hp, army, waves, interval] of [[1, 'Facile', 10, 4, 2, 5], [2, 'Moyen', 7, 5, 3, 5], [3, 'Difficile', 5, 8, 4, 4]]) {
+    for (let step = 1; step < level; step++) escortCard.click()
+    check(escortCard.textContent.includes(`${hp} PV`) && escortCard.textContent.includes(`tous les ${interval} tours`) && escortCard.textContent.toLowerCase().includes('prévisualisation'), 'escorte : description propre au niveau et calendrier après le premier pas')
+    game = await launch()
+    const start = game.mission.escortRoute[0], target = game.map[start.row][start.column].unit
+    check(game.mission.difficulty === level && target.health === hp && target.maxHealth === hp, 'escorte : difficulté et maximum transmis au moteur')
+    check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === army, 'escorte : effectif initial haut de la difficulté')
+    check(game.mission.turnLimit === null && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'escorte : sans échéance et aucun renfort avant le premier pas')
+    check(get('#mission-status').textContent.includes(label) && get('#mission-objective').textContent.includes(`${hp}/${hp} PV`), 'escorte : HUD indique difficulté et maximum réel')
+    target.health -= 2
+    cell(start).click()
+    check(get('#mission-objective').textContent.includes(`${hp - 2}/${hp} PV`) && cell(start).getAttribute('aria-label').includes(`${hp - 2}/${hp} PV`), 'escorte blessée : HUD et description accessible gardent le maximum')
+    check(Math.abs(parseFloat(cell(start).querySelector('.tile-health').style.getPropertyValue('--health')) - (hp - 2) / hp * 100) < .00001, 'escorte blessée : jauge proportionnelle au maximum réel')
+    target.health = hp
+    while (game.pendingDeployment.length) cell({ row: game.pendingDeployment[0].unitID * 2 + 1, column: 0 }).click()
+    get('#start-battle').click()
+    await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture escorte')
+    // Isolate the real dialogue and wave lifecycle from initial enemy attacks.
+    for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+    const soldiers = game.map.flatMap((row, r) => row.flatMap((tile, column) => tile.unit?.teamID === 0 && tile.unit.unitID <= 4 ? [{ row: r, column }] : []))
+    const adjacent = [{ row: start.row + 1, column: start.column }, { row: start.row - 1, column: start.column }, { row: start.row, column: start.column - 1 }, { row: start.row, column: start.column + 1 }]
+      .find(position => JSON.stringify(position) !== JSON.stringify(game.mission.escortRoute[1]) && game.map[position.row]?.[position.column]?.unit === null && game.map[position.row][position.column].buildingHealth === null && ![1, 4].includes(game.map[position.row][position.column].groundTypeID))
+    check(adjacent, 'escorte : case adjacente pour le dialogue')
+    const speaker = game.map[soldiers[0].row][soldiers[0].column].unit
+    game.map[soldiers[0].row][soldiers[0].column].unit = null
+    game.map[adjacent.row][adjacent.column].unit = speaker
+    cell(start).click()
+    win.fixtureValidateMovement(adjacent.row, adjacent.column)
+    cell(start).click()
+    check(game.mission.escortActive && speaker.attacked && get('.escort-intent'), 'escorte : dialogue réel consomme une action et annonce le déplacement')
+    const firstTurn = game.playerTurn
+    get('#end-turn').click()
+    await until(() => ready() && game.turn === 0 && game.playerTurn === firstTurn + 1, 'premier pas escorte et T−1')
+    const announced = structuredClone(game.mission.spawns)
+    check(game.mission.escortRouteIndex === 1 && announced.length === waves && game.waveReport.length === 0 && game.mission.nextWaveTurn === game.playerTurn + 1, 'escorte : premier pas déclenche seulement T−1')
+    check(get('#mission-end').textContent.includes(`tous les ${interval} tours`) && get('#mission-wave').textContent.includes('dans 1 tour') && !get('#wave-announcement').hidden, 'escorte : cadence et prévisualisation cohérentes')
+    const next = game.mission.escortRoute[2]
+    game.map[adjacent.row][adjacent.column].unit = null
+    game.map[next.row][next.column].unit = speaker
+    const blocked = announced[0].position, donor = soldiers[1]
+    const blocker = game.map[donor.row][donor.column].unit, before = blocker.health
+    game.map[donor.row][donor.column].unit = null
+    game.map[blocked.row][blocked.column].unit = blocker
+    cell(game.mission.escortRoute[1]).click()
+    const arrival = game.mission.nextWaveTurn
+    get('#end-turn').click()
+    await until(() => ready() && game.turn === 0 && game.playerTurn === arrival, 'première arrivée malgré escorte immobile')
+    check(game.mission.escortRouteIndex === 1 && blocker.health === before - 2 && game.map[blocked.row][blocked.column].unit === blocker, 'escorte : attente sans report et blocage individuel avec coût existant')
+    for (const { position, unitID } of announced.slice(1)) check(game.map[position.row][position.column].unit?.unitID === unitID, 'escorte : les autres renforts arrivent aux cases annoncées')
+    check(game.waveReport.length === waves && !get('#wave-report').hidden && !game.mission.spawns.length && get('#wave-announcement').hidden && game.mission.nextWaveTurn === arrival + interval, 'escorte : arrivée résolue et prochaine vague à la bonne fréquence')
+    while (game.playerTurn < arrival + interval - 1) {
+      for (const row of game.map) for (const tile of row) if (tile.unit?.teamID === 1) tile.unit = null
+      const turn = game.playerTurn
+      get('#end-turn').click()
+      await until(() => ready() && game.turn === 0 && game.playerTurn === turn + 1, 'vague récurrente escorte bloquée')
+    }
+    check(game.mission.spawns.length === waves && get('.spawn-marker') && !get('#wave-announcement').hidden && game.mission.escortRouteIndex === 1, 'escorte : deuxième vague annoncée à T−1 malgré le blocage')
+    report(`Escorte ${label} : paramètres, dégâts, accessibilité, dialogue, T−1, arrivée bloquée et cadence`)
+    if (level < 3) {
+      openPicker()
+      check(escortCard.dataset.difficulty === '1', 'escorte : nouvelle préparation en Facile')
+    }
+  }
+  const extractionRoute = game.mission.escortRoute
+  const escortUnit = game.map[extractionRoute[1].row][extractionRoute[1].column].unit
+  game.map[extractionRoute[1].row][extractionRoute[1].column].unit = null
+  const penultimate = extractionRoute.at(-2), extraction = extractionRoute.at(-1)
+  game.map[penultimate.row][penultimate.column].unit = escortUnit
+  game.map[extraction.row][extraction.column].unit = null
+  game.mission.escortRouteIndex = extractionRoute.length - 2
+  cell(penultimate).click()
+  get('#end-turn').click()
+  await until(() => game.winner === 0 && !get('#battle-result').hidden, 'extraction escorte avant les attaques et renforts')
+  check(game.resultReason === 'objective' && game.mission.nextWaveTurn === null && !game.mission.spawns.length && get('#wave-announcement').hidden, 'escorte : extraction prioritaire et annulation de la vague annoncée')
+  report('Escorte : extraction réelle avant les attaques et annulation des renforts annoncés')
+  get('#new-match').click()
+  escortCard.click()
+  check(escortCard.dataset.difficulty === '2', 'escorte : brouillon Moyen')
+  get('#choose-objective').click()
+  get('#team-back').click()
+  get('#objective-back').click()
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => ready() && win.fixtureGame !== game, 'redémarrage escorte après annulation')
+  game = win.fixtureGame
+  check(game.mission.objective === 'escort' && game.mission.difficulty === 3 && game.map.flat().find(tile => tile.unit?.unitID === 6).unit.health === 5 && game.mission.nextWaveTurn === null && !game.mission.spawns.length, 'escorte : annuler Moyen conserve Difficile, redémarrer rétablit PV et calendrier inactif')
+  get('.settings > summary').click()
+  get('#open-game-options').click()
+  get('#open-size').click()
+  get('#rows').value = '12'
+  get('#columns').value = '14'
+  get('#size-form').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await until(() => ready() && win.fixtureGame !== game, 'redimensionnement escorte')
+  game = win.fixtureGame
+  check(game.mission.difficulty === 3 && game.map.length === 12 && game.map[0].length === 14 && game.map.flat().find(tile => tile.unit?.unitID === 6).unit.maxHealth === 5 && game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 8 && game.mission.nextWaveTurn === null, 'escorte : redimensionnement conserve difficulté, PV, effectif et calendrier inactif')
+  report('Escorte : annulation, redémarrage et redimensionnement conservent la difficulté active')
+  frame.style.width = '360px'
+  await new Promise(requestAnimationFrame)
+  const escortHud = get('.mission-panel').getBoundingClientRect()
+  check(escortHud.left >= 0 && escortHud.right <= 360 && get('#mission-status').textContent.includes('Difficile') && get('#mission-objective').textContent.includes('5/5 PV'), 'escorte : HUD lisible à 360 px')
+  check(win.getComputedStyle(get('#map-table')).transform.startsWith('matrix(') && win.getComputedStyle(get('.mission-panel')).transform === 'none', 'escorte : carte isométrique et HUD plat à 360 px')
+  openPicker()
+  escortCard.click()
+  escortCard.click()
+  escortCard.scrollIntoView({ block: 'nearest', inline: 'center' })
+  await new Promise(requestAnimationFrame)
+  const escortBounds = escortCard.getBoundingClientRect()
+  check(escortBounds.left >= 0 && escortBounds.right <= 360 && escortBounds.width <= 360 && escortCard.textContent.includes('Difficile'), 'escorte : vignette Difficile entièrement visible à 360 px')
+  check(!win.fixtureErrors.length, `escorte : aucune erreur navigateur : ${win.fixtureErrors.join(', ')}`)
+  report('Escorte : vignette et HUD mobiles, vue isométrique, HUD plat et aucune erreur navigateur')
   status.textContent = `${results.children.length} contrôles de difficulté réussis`
   document.body.dataset.state = 'passed'
 } catch (error) {

@@ -5,7 +5,7 @@ export const OBJECTIVES = [
   { id: 'defend-civilians-unlimited', title: 'Protéger les civils', mode: 'Sans limite', description: 'Sauvez au moins un civil et éliminez tous les ennemis. Aucun renfort. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Détruisez le mini-boss pour gagner, même si ses gardes survivent. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge dans la zone ennemie pour gagner. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
-  { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Son trajet fixe vers l’extraction est visible dès le départ. Parlez au civil pour démarrer l’escorte. Il pousse les ennemis bloquants. Renforts un tour après son premier pas, puis tous les 5 tours. Gardez au moins un soldat vivant.' },
+  { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Parlez au civil, puis protégez-le sur son trajet fixe jusqu’à l’extraction. Gardez au moins un soldat vivant. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
 ] as const
 
 export type ObjectiveID = typeof OBJECTIVES[number]['id']
@@ -46,4 +46,10 @@ export const DESTROY_BUILDING_DIFFICULTIES = [
   { id: 1, label: 'Facile', health: 10, enemies: [3, 5], waveSize: [2, 3], waveInterval: 5 },
   { id: 2, label: 'Moyen', health: 15, enemies: [4, 6], waveSize: [3, 4], waveInterval: 4 },
   { id: 3, label: 'Difficile', health: 20, enemies: [5, 7], waveSize: [4, 5], waveInterval: 4 },
+] as const
+
+export const ESCORT_DIFFICULTIES = [
+  { id: 1, label: 'Facile', health: 10, enemies: [3, 4], waveSize: [2, 3], waveInterval: 5 },
+  { id: 2, label: 'Moyen', health: 7, enemies: [4, 5], waveSize: [3, 4], waveInterval: 5 },
+  { id: 3, label: 'Difficile', health: 5, enemies: [6, 8], waveSize: [4, 5], waveInterval: 4 },
 ] as const

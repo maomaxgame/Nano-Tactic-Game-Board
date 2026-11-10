@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
+import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
   { name: 'Cutter', health: 5, movement: 5, damage: 4, range: 1, pushes: true },
@@ -201,8 +201,9 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     : objective === 'defend-civilians-unlimited' ? UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES[difficulty - 1] : null
   const bossDifficulty = objective === 'mini-boss' ? MINI_BOSS_DIFFICULTIES[difficulty - 1] : null
   const assault = objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES[difficulty - 1] : null
+  const escortDifficulty = objective === 'escort' ? ESCORT_DIFFICULTIES[difficulty - 1] : null
   game.mission = { kind: timed ? 'survival' : 'elimination', objective, turnLimit: timed ? 15 : null, nextWaveTurn: null, spawns: [] }
-  if (defense || civilianDefense || bossDifficulty || assault) game.mission.difficulty = difficulty
+  if (defense || civilianDefense || bossDifficulty || assault || escortDifficulty) game.mission.difficulty = difficulty
   if (assault) game.mission.targetBuildingMaxHealth = assault.health
   if (civilianDefense && 'rounds' in civilianDefense) game.mission.turnLimit = civilianDefense.rounds
   if (defense) {
@@ -272,6 +273,9 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     }
     if (!route || route.length < 2) throw new RangeError('No reachable escort route')
     put(route[0], 6, 0)
+    const escort = game.map[route[0].row][route[0].column].unit!
+    escort.health = escortDifficulty!.health
+    escort.maxHealth = escortDifficulty!.health
     game.mission.extraction = { ...route[route.length - 1] }
     game.mission.escortRoute = route
     game.mission.escortRouteIndex = 0
@@ -294,7 +298,7 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     const guards = free().filter(position => distance(boss, position) <= 3)
     for (let index = 0; index < count; index++) put(take(guards), Math.floor(random() * 5) as UnitID, 1, true)
   }
-  const army = defense ?? civilianDefense ?? assault
+  const army = defense ?? civilianDefense ?? assault ?? escortDifficulty
   if (army) {
     for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
     const candidates = free().filter(position => position.column >= Math.ceil(game.map[0].length / 4))
@@ -418,7 +422,7 @@ function* advanceReinforcements(game: Game, random: () => number): Generator<Ene
       updateResult(game)
     }
     if (game.winner === null) {
-      if (mission.objective === 'escort') mission.nextWaveTurn += 5
+      if (mission.objective === 'escort') mission.nextWaveTurn += ESCORT_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveInterval
       else scheduleWave(game, random)
     }
   }
@@ -433,7 +437,8 @@ function generateWave(game: Game, random: () => number) {
     : mission.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES : null
   const [minimum, maximum] = mission.objective === 'mini-boss' ? [3, 3]
     : mission.objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveSize
-      : levels?.[(mission.difficulty ?? 1) - 1].waveSize ?? [1, 3]
+      : mission.objective === 'escort' ? ESCORT_DIFFICULTIES[(mission.difficulty ?? 1) - 1].waveSize
+        : levels?.[(mission.difficulty ?? 1) - 1].waveSize ?? [1, 3]
   const count = minimum + Math.floor(random() * (maximum - minimum + 1))
   const candidates = game.map.flatMap((row, r) => row.flatMap((_, c) => spawnable(game, { row: r, column: c }) ? [{ row: r, column: c }] : []))
   mission.spawns = []

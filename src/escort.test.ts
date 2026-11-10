@@ -1,5 +1,7 @@
-import { attackOutcome as awaitAttack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, escortMovementPreview, talkToEscort, type Game, type GameUnit, type Position, UNIT_STATS } from './game.js'
-import type { Cell, UnitID, TeamID } from './map.js'
+import { attackOutcome as awaitAttack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, escortMovementPreview, talkToEscort, unitMaxHealth, type Game, type GameUnit, type Position, UNIT_STATS } from './game.js'
+import { createScenario, type Cell, type UnitID, type TeamID } from './map.js'
+import type { Difficulty } from './objectives.js'
+import { missionCountdowns, missionObjective } from './interaction.js'
 let failures = 0
 function test(name: string, run: () => void) {
   try { run(); console.log(`✓ ${name}`) } catch (error) { failures++; console.error(`✗ ${name}: ${String(error)}`) }
@@ -11,19 +13,19 @@ const assert = {
 }
 
 const p = (row: number, column: number) => ({ row, column })
-function game(): Game {
+function game(difficulty: Difficulty = 1, random = () => 0): Game {
   const map: Cell[][] = Array.from({ length: 8 }, () => Array.from({ length: 12 }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
   map[0][0].unit = { unitID: 0, teamID: 0 }
   map[7][11].unit = { unitID: 1, teamID: 1 }
-  return createGame(map, () => 0, false, 'escort')
+  return createGame(map, random, false, 'escort', difficulty)
 }
 function put(g: Game, at: Position, id: UnitID, team: TeamID): GameUnit {
   const unit = { unitID: id, teamID: team, health: UNIT_STATS[id].health, moved: false, attacked: false }
   g.map[at.row][at.column].unit = unit
   return unit
 }
-function setup() {
-  const g = game()
+function setup(difficulty: Difficulty = 1) {
+  const g = game(difficulty)
   const escort = g.map.flat().find(c => c.unit?.unitID === 6)!.unit!
   for (const row of g.map) for (const cell of row) cell.unit = null
   g.map[3][8].unit = escort
@@ -194,7 +196,7 @@ test('first effective step grants a full warning turn before arrival and five-tu
     tick(g, () => 0)
   }
   assert.equal(g.playerTurn, T + 12)
-  assert.equal(g.waveReport.length, 1)
+  assert.equal(g.waveReport.length, 2)
   assert.ok(g.waveReport[0].includes('Cutter'))
   assert.equal(g.mission.nextWaveTurn, T + 17)
   assert.equal(Array.from(enemyTurnActions(g, () => { throw new Error('unexpected random') })).length, 0)
@@ -211,7 +213,7 @@ test('interrupting the first escort movement preserves its schedule and full war
   assert.equal(g.playerTurn, 2)
   assert.equal(g.mission.escortRouteIndex, 1, 'resumption must not move the escort twice')
   assert.equal(g.mission.nextWaveTurn, 3)
-  assert.equal(g.mission.spawns.length, 1, 'the ensuing player turn retains its warning marker')
+  assert.equal(g.mission.spawns.length, 2, 'the ensuing player turn retains its warning markers')
   assert.equal(g.waveReport.length, 0)
 })
 
@@ -308,7 +310,7 @@ test('inactive escort is protected from collision damage caused by an enemy', ()
   put(g, p(3, 2), 3, 1)
   g.turn = 1
   assert.ok(awaitAttack(g, p(3, 2), p(3, 3)))
-  assert.equal(escort.health, 5)
+  assert.equal(escort.health, 10)
 })
 
 test('escort immunity does not protect other civilians or block allied pushes', () => {
@@ -320,7 +322,7 @@ test('escort immunity does not protect other civilians or block allied pushes', 
   put(g, p(3, 3), 2, 1)
   g.turn = 1
   assert.ok(awaitAttack(g, p(3, 3), p(3, 5)))
-  assert.equal(escort.health, 5)
+  assert.equal(escort.health, 10)
   assert.equal(civilian.health, 3)
   g.map[3][3].unit = null
   g.map[3][5].unit = null
@@ -385,6 +387,173 @@ test('building defenders hold near their objective but intercept approaching pla
   tick(g)
   position = g.map.flatMap((row, r) => row.flatMap((c, column) => c.unit === enemy ? [p(r, column)] : []))[0]
   assert.ok(Math.abs(position.row - 6) + Math.abs(position.column - 16) > 1 && Math.abs(position.row - 6) + Math.abs(position.column - 11) < 6, `defender leaves building to intercept: ${JSON.stringify(position)}`)
+})
+
+test('escort levels initialize inclusive armies and instance HP without changing ordinary roles', () => {
+  for (const [difficulty, health, low, high] of [[1, 10, 3, 4], [2, 7, 4, 5], [3, 5, 6, 8]] as const) {
+    for (const [roll, count] of [[0, low], [.999999, high]]) {
+      const g = game(difficulty, () => roll)
+      const escort = g.map.flat().find(cell => cell.unit?.unitID === 6)!.unit!
+      const enemies = g.map.flat().flatMap(cell => cell.unit?.teamID === 1 ? [cell.unit] : [])
+      assert.equal(g.mission.difficulty, difficulty)
+      assert.equal(escort.health, health)
+      assert.equal(unitMaxHealth(escort), health)
+      assert.equal(enemies.length, count)
+      assert.ok(enemies.every(unit => unit.unitID === Math.floor(roll * 5) && unit.health === UNIT_STATS[unit.unitID].health))
+      assert.ok(g.map.every(row => row.slice(0, 3).every(cell => cell.unit?.teamID !== 1)))
+      assert.equal(g.mission.turnLimit, null)
+      assert.equal(g.mission.nextWaveTurn, null)
+    }
+    for (const role of [0, 1, 2, 3, 4]) {
+      const g = game(difficulty, () => (role + .1) / 5)
+      const enemies = g.map.flat().flatMap(cell => cell.unit?.teamID === 1 ? [cell.unit] : [])
+      assert.ok(enemies.length > 0 && enemies.every(unit => unit.unitID === role))
+      if (role === 4) assert.ok(enemies.every(unit => unit.darts === 3))
+    }
+  }
+})
+
+test('escort generated maps fit all high-bound armies and preserve reusable scenarios and deployment', () => {
+  for (const [difficulty, count] of [[1, 4], [2, 5], [3, 8]] as const) for (let seed = 1; seed <= 8; seed++) {
+    let state = seed
+    const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296)
+    const map = createScenario(10, 12, null, random), before = JSON.stringify(map)
+    const g = createGame(map, () => .999999, true, 'escort', difficulty)
+    assert.equal(g.map.flat().filter(cell => cell.unit?.teamID === 1).length, count)
+    assert.equal(g.winner, null)
+    assert.ok(g.pendingDeployment.length > 0)
+    assert.ok(g.mission.escortRoute!.length > 1)
+    assert.equal(JSON.stringify(map), before)
+  }
+})
+
+test('escort levels show T-1 after the first step and resolve recurring waves while waiting beyond turn 25', () => {
+  for (const [difficulty, interval, low, high] of [[1, 5, 2, 3], [2, 5, 3, 4], [3, 4, 4, 5]] as const) for (const [roll, count, role] of [[0, low, 0], [.999999, high, 4]]) {
+    const g = setup(difficulty)
+    put(g, p(3, 7), 0, 0)
+    for (let wait = 0; wait < 3; wait++) {
+      tick(g, () => roll)
+      assert.equal(g.mission.nextWaveTurn, null)
+      assert.equal(g.mission.spawns.length, 0)
+    }
+    g.map[3][7].unit = null
+    tick(g, () => roll)
+    const firstArrival = g.playerTurn + 1
+    assert.equal(g.mission.spawns.length, count)
+    assert.equal(g.waveReport.length, 0)
+    put(g, p(3, 6), 0, 0)
+    for (let turn = firstArrival - 1; turn <= 31; turn++) {
+      const next = firstArrival + (Math.floor((turn - firstArrival) / interval) + 1) * interval
+      assert.equal(g.playerTurn, turn)
+      assert.equal(g.mission.nextWaveTurn, next)
+      const announced = structuredClone(g.mission.spawns)
+      assert.equal(announced.length, turn + 1 === next ? count : 0)
+      assert.ok(announced.every(spawn => spawn.unitID === role))
+      for (const cell of g.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+      tick(g, () => roll)
+      assert.equal(g.map.flat().filter(cell => cell.unit?.teamID === 1).length, announced.length)
+      for (const { position, unitID } of announced) assert.equal(g.map[position.row][position.column].unit?.unitID, unitID)
+      assert.equal(g.mission.escortRouteIndex, 1, 'waiting cannot postpone a wave or advance the fixed route')
+      assert.equal(g.winner, null, 'zero enemies alone never wins an escort mission')
+    }
+  }
+})
+
+test('escort wave capacity and occupied markers retain cancellation, damage and cadence at every level', () => {
+  for (const [difficulty, interval] of [[1, 5], [2, 5], [3, 4]] as const) {
+    for (const capacity of [0, 1]) {
+      const g = setup(difficulty)
+      for (const row of g.map) for (const cell of row) cell.groundTypeID = 4
+      g.map[3][7].groundTypeID = 2
+      if (capacity) g.map[2][2].groundTypeID = 2
+      tick(g, () => .999999)
+      assert.equal(g.mission.spawns.length, capacity)
+      const arrival = g.mission.nextWaveTurn!
+      tick(g)
+      assert.equal(g.waveReport.length, capacity)
+      assert.equal(g.mission.nextWaveTurn, arrival + interval)
+    }
+    const g = setup(difficulty)
+    tick(g, () => .999999)
+    const announced = structuredClone(g.mission.spawns)
+    const first = announced[0].position
+    const blocker = put(g, first, 3, 0)
+    const arrival = g.mission.nextWaveTurn!
+    put(g, p(3, 6), 0, 0)
+    const actions = tick(g)
+    assert.equal(blocker.health, 8)
+    assert.equal(actions.filter(action => action.kind === 'spawn-block').length, 1)
+    assert.equal(g.map[first.row][first.column].unit, blocker)
+    for (const { position, unitID } of announced.slice(1)) assert.equal(g.map[position.row][position.column].unit?.unitID, unitID)
+    assert.equal(g.mission.nextWaveTurn, arrival + interval)
+  }
+})
+
+test('escort difficulty maxima clamp real Medic healing and dialogue keeps its action requirements', () => {
+  for (const [difficulty, health] of [[1, 10], [2, 7], [3, 5]] as const) {
+    const g = setup(difficulty)
+    g.mission.escortActive = false
+    const hero = g.map[4][8].unit!
+    hero.attacked = false
+    hero.moved = false
+    assert.equal(talkToEscort(g, p(4, 8), p(3, 8)), false)
+    hero.moved = true
+    hero.attacked = true
+    assert.equal(talkToEscort(g, p(4, 8), p(3, 8)), false)
+    hero.attacked = false
+    assert.equal(talkToEscort(g, p(4, 8), p(3, 8)), true)
+    assert.equal(hero.attacked, true)
+    const medic = put(g, p(4, 8), 4, 0)
+    medic.moved = true
+    g.map[3][8].unit!.health = health - 1
+    const healed = awaitAttack(g, p(4, 8), p(3, 8))
+    assert.equal(healed?.effects[0].healing, 1)
+    assert.equal(g.map[3][8].unit!.health, health)
+  }
+})
+
+test('escort losses cancel announced waves before and after dialogue and extraction wins before attacks', () => {
+  for (const difficulty of [1, 2, 3] as const) {
+    for (const active of [false, true]) for (const loss of ['escort', 'soldiers']) {
+      const g = setup(difficulty)
+      if (active) tick(g)
+      else g.mission.escortActive = false
+      for (const cell of g.map.flat()) if (cell.unit?.teamID === 0 && (loss === 'escort' ? cell.unit.unitID === 6 : cell.unit.unitID <= 4)) cell.unit = null
+      tick(g)
+      assert.equal(g.winner, 1)
+      assert.equal(g.mission.nextWaveTurn, null)
+      assert.equal(g.mission.spawns.length, 0)
+      assert.equal(g.waveReport.length, 0)
+    }
+    const g = setup(difficulty)
+    const escort = g.map[3][8].unit!
+    g.map[3][8].unit = null
+    g.map[3][3].unit = escort
+    g.mission.escortRouteIndex = 5
+    g.map[4][8].unit!.health = 1
+    put(g, p(4, 7), 0, 1)
+    const actions = tick(g)
+    assert.equal(g.winner, 0)
+    assert.equal(g.resultReason, 'objective')
+    assert.equal(actions.filter(action => action.kind === 'attack').length, 0)
+    assert.equal(g.map[4][8].unit!.health, 1)
+    assert.equal(g.mission.nextWaveTurn, null)
+  }
+})
+
+test('escort HUD retains each instance maximum after damage and death and reports its actual cadence', () => {
+  for (const [difficulty, health, interval] of [[1, 10, 5], [2, 7, 5], [3, 5, 4]] as const) {
+    const g = setup(difficulty)
+    for (const active of [false, true]) {
+      g.mission.escortActive = active
+      assert.ok(missionObjective(g).includes(`${health}/${health} PV`))
+    }
+    assert.ok(missionCountdowns(g)!.end.includes(`tous les ${interval} tours`))
+    g.map[3][8].unit!.health -= 2
+    assert.ok(missionObjective(g).includes(`${health - 2}/${health} PV`))
+    g.map[3][8].unit = null
+    assert.ok(missionObjective(g).includes(`0/${health} PV`))
+  }
 })
 
 if (failures) throw new Error(`${failures} escort checks failed`)
