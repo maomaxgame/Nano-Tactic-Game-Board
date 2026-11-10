@@ -85,5 +85,5 @@ The following inputs receive focused coverage:
 
 - [x] Obtain a fresh whole-branch review against the recorded base and resolve material findings with focused regression tests.
 - [x] Merge latest local `main` into this exact plan branch. Review the full change against the base and repeat affected checks if integration changes source.
-- [ ] After all criteria and checks pass, switch to clean local `main`, squash merge this branch and commit `feat: add destroy-building difficulties`.
-- [ ] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build` and the affected Chrome fixtures. Report final squash SHA, validation and limitations. Keep the plan branch.
+- [x] After all criteria and checks pass, switch to clean local `main`, squash merge this branch and commit `feat: add destroy-building difficulties`.
+- [x] Verify resulting `main` with `pnpm test`, `pnpm lint`, `pnpm build` and the affected Chrome fixtures. Report final squash SHA, validation and limitations. Keep the plan branch.

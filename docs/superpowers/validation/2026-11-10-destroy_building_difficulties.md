@@ -43,9 +43,9 @@ Real Google Chrome against `pnpm test:browser` at `http://127.0.0.1:5174`:
 
 Screenshots:
 
-- [Desktop picker](../../screenshots/destroy-building-picker-desktop.png)
-- [360-pixel picker](../../screenshots/destroy-building-picker-mobile.png)
-- [360-pixel HUD and red target](../../screenshots/destroy-building-hud-mobile.png)
+- [Desktop picker](../../screenshots/destroy-building-picker-desktop.jpg)
+- [360-pixel picker](../../screenshots/destroy-building-picker-mobile.jpg)
+- [360-pixel HUD and red target](../../screenshots/destroy-building-hud-mobile.jpg)
 
 ## Independent review and integration
 
@@ -53,7 +53,9 @@ Fresh whole-branch review of `4ddf3600b9ddb4e863ab99c383972f7e611807df..73b427df
 
 Fixture decision: recreate the two authored assault guards in `src/escort.test.ts` using its existing `put()` helper after random army initialization. This preserves the original AI positioning assertions without changing gameplay. If the fixture assumptions change later, only those test setups need adjustment.
 
-Latest local `main` was integrated on the plan branch (`Already up to date`); its base remained `4ddf3600b9ddb4e863ab99c383972f7e611807df`. Final verification of squash-merged `main` is reported separately after execution.
+Latest local `main` was integrated on the plan branch (`Already up to date`); its base remained `4ddf3600b9ddb4e863ab99c383972f7e611807df`. Squash commit `fa6c3cb3d917409e26ccd28d437a71ed3a98eefd` was verified on `main`: `pnpm test` (45 pass, zero failures, one baseline optional skip), `pnpm lint`, `pnpm build`, and real Chrome terminal results 41 difficulty / 19 objective / 5 visibility controls. Main and the reviewed plan branch had identical tracked trees.
+
+Final artifact audit identified JPEG screenshots saved with `.png` extensions. Renaming them to `.jpg` preserves the exact captured bytes; links and file signatures were checked. The correction changes only screenshots and this documentation, not game source or tests.
 
 ## Limits
 
