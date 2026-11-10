@@ -135,7 +135,7 @@ export function missionObjective(game: Game): string {
     const maximum = escort ? unitMaxHealth(escort) : ESCORT_DIFFICULTIES[(game.mission.difficulty ?? 1) - 1].health
     if (!game.mission.escortActive) return `Parler à la cible adjacente : 1 action · ${escort?.health ?? 0}/${maximum} PV · Garder au moins un soldat`
     const next = escortMovementPreview(game)
-    return `Extraction indiquée · ${escort?.health ?? 0}/${maximum} PV · Trajet fixe · ${next ? `Prochain pas indiqué${next.push ? ' · Poussée ennemie' : ''}` : 'Escorte en attente'} · Garder au moins un soldat`
+    return `Extraction indiquée · ${escort?.health ?? 0}/${maximum} PV · Trajet fixe · ${next ? 'Prochain pas indiqué' : 'Escorte en attente'} · Garder au moins un soldat`
   }
   const goal = game.mission.kind === 'elimination' ? 'Détruire tous les ennemis' : 'Survivre au dernier tour ou éliminer tous les ennemis'
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`

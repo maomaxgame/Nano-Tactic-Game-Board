@@ -1,4 +1,4 @@
-import { attackOutcome as awaitAttack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, escortMovementPreview, talkToEscort, unitMaxHealth, type Game, type GameUnit, type Position, UNIT_STATS } from './game.js'
+import { attackOutcome as awaitAttack, createGame, endTurn, enemyAttackPreviews, enemyTurnActions, escortMovementPreview, moveUnit, talkToEscort, unitMaxHealth, type Game, type GameUnit, type Position, UNIT_STATS } from './game.js'
 import { createScenario, type Cell, type UnitID, type TeamID } from './map.js'
 import type { Difficulty } from './objectives.js'
 import { missionCountdowns, missionObjective } from './interaction.js'
@@ -61,19 +61,32 @@ test('escort route is valid on a single-column map with overlapping zones', () =
   assert.ok((g.mission.escortRoute?.length ?? 0) >= 2)
 })
 
-test('enemy blocker is pushed once and escort advances on the fixed route', () => {
-  const g = setup(), blocker = put(g, p(3, 7), 1, 1)
-  const route = JSON.stringify(Reflect.get(g.mission, 'escortRoute'))
-  const before = JSON.stringify(g)
-  const preview = escortMovementPreview(g)
-  assert.deepEqual(preview?.to, p(3, 7))
-  assert.deepEqual(Reflect.get(preview!, 'push'), { from: p(3, 7), to: p(3, 6) })
-  enemyAttackPreviews(g)
-  assert.equal(JSON.stringify(g), before)
-  tick(g)
-  assert.equal(g.map[3][7].unit?.unitID, 6)
-  assert.equal(g.map[3][6].unit, blocker)
-  assert.equal(JSON.stringify(Reflect.get(g.mission, 'escortRoute')), route)
+test('escort waits without pushing enemies until a player pushes or destroys the blocker', () => {
+  for (const clear of ['push', 'destroy']) {
+    const g = setup(), blocker = put(g, p(3, 7), 1, 1)
+    if (clear === 'destroy') blocker.health = 1
+    const health = blocker.health
+    const route = JSON.stringify(g.mission.escortRoute)
+    const before = JSON.stringify(g)
+    assert.equal(escortMovementPreview(g), null)
+    enemyAttackPreviews(g)
+    assert.equal(JSON.stringify(g), before)
+    tick(g)
+    assert.equal(g.map[3][8].unit?.unitID, 6)
+    assert.equal(g.map[3][7].unit, blocker)
+    assert.equal(blocker.health, health)
+    assert.equal(g.mission.nextWaveTurn, null)
+    put(g, p(4, 7), clear === 'push' ? 3 : 0, 0)
+    assert.equal(moveUnit(g, p(4, 7), p(4, 7)), true)
+    assert.ok(awaitAttack(g, p(4, 7), p(3, 7)))
+    assert.equal(g.map[3][7].unit, null)
+    if (clear === 'push') assert.equal(g.map[2][7].unit, blocker)
+    else assert.equal(blocker.health, 0)
+    assert.deepEqual(escortMovementPreview(g)?.to, p(3, 7))
+    tick(g)
+    assert.equal(g.map[3][7].unit?.unitID, 6)
+    assert.equal(JSON.stringify(g.mission.escortRoute), route)
+  }
 })
 
 test('escort returns to its waypoint after allied or enemy displacement without changing its route', () => {
@@ -115,29 +128,36 @@ test('escort returns to its waypoint after allied or enemy displacement without 
   }
 })
 
-test('pushed enemy and escort take their own fire damage in order', () => {
+test('player-pushed enemy burns first then escort burns when the cleared tile is entered', () => {
   for (const lethal of [false, true]) {
     const g = setup()
     const blocker = put(g, p(3, 7), 1, 1)
     blocker.health = lethal ? 1 : 3
-    g.map[3][6].fireUntilRound = 5
+    g.map[2][7].fireUntilRound = 5
     g.map[3][7].fireUntilRound = 5
     const escort = g.map[3][8].unit!
     escort.health = lethal ? 1 : 3
+    put(g, p(4, 7), 3, 0).moved = true
+    const pushed = awaitAttack(g, p(4, 7), p(3, 7))
+    assert.deepEqual(pushed?.effects.map(effect => [effect.unit?.unitID, effect.position, effect.remainingHealth]), [
+      [1, p(2, 7), lethal ? 0 : 2],
+    ])
+    // Isolate the two fire entries from the surviving enemy's following attack.
+    g.enemyIntents = []
     const movement = tick(g)[0]
     assert.ok(movement.kind === 'move')
     if (movement.kind !== 'move') throw new Error('expected move')
     assert.deepEqual(movement.effects?.map(effect => [effect.unit?.unitID, effect.position, effect.remainingHealth]), [
-      [1, p(3, 6), lethal ? 0 : 2], [6, p(3, 7), lethal ? 0 : 2],
+      [6, p(3, 7), lethal ? 0 : 2],
     ])
-    assert.equal(g.map[3][6].unit, lethal ? null : blocker)
+    assert.equal(g.map[2][7].unit, lethal ? null : blocker)
     assert.equal(g.map[3][7].unit, lethal ? null : escort)
     assert.equal(g.winner, lethal ? 1 : null)
   }
 })
 
-test('ally and illegal enemy push destinations make escort wait and resume', () => {
-  for (const obstacle of ['ally', 'occupied', 'water', 'mountain', 'building', 'edge']) {
+test('all allied and enemy blockers make escort wait regardless of the tile behind them', () => {
+  for (const obstacle of ['ally', 'free', 'occupied', 'water', 'mountain', 'building', 'edge']) {
     const g = setup()
     if (obstacle === 'edge') {
       const e = g.map[3][8].unit; g.map[3][8].unit = null; g.map[3][1].unit = e
@@ -554,6 +574,82 @@ test('escort HUD retains each instance maximum after damage and death and report
     g.map[3][8].unit = null
     assert.ok(missionObjective(g).includes(`0/${health} PV`))
   }
+})
+
+// Finish an empty opening to plan real intents after arranging the fixture, without moving the escort.
+function planEscortFixture(g: Game) {
+  g.phase = 'opening'
+  g.turn = 1
+  g.enemyIntents = []
+  Array.from(enemyTurnActions(g, () => 0))
+}
+
+for (const role of [0, 1, 2, 3, 4] as const) test(`${UNIT_STATS[role].name} prioritizes the returning escort over a vulnerable soldier in preview and live combat`, () => {
+  for (const difficulty of [1, 2, 3] as const) for (const blocked of [false, true]) {
+    const g = setup(difficulty)
+    const column = blocked ? 8 : 7
+    if (blocked) g.map[3][7].groundTypeID = 4
+    const from = role === 1 ? p(3, 11) : role === 2 ? p(1, column) : p(2, column)
+    const alternative = role === 1 ? p(2, 11) : p(from.row, from.column - 1)
+    const hero = g.map[4][8].unit!
+    g.map[4][8].unit = null
+    g.map[alternative.row][alternative.column].unit = hero
+    hero.health = 1
+    hero.moved = false
+    hero.attacked = false
+    if (role === 3) g.map[alternative.row][alternative.column - 1].groundTypeID = 1
+    put(g, from, role, 1)
+    planEscortFixture(g)
+    const before = JSON.stringify(g)
+    const forecast = enemyAttackPreviews(g).find(action => action.from.row === from.row && action.from.column === from.column)
+    assert.ok(forecast?.outcome?.effects.some(effect => effect.unit?.unitID === 6)
+      || forecast?.outcome?.push?.from.row === 3 && forecast.outcome.push.from.column === column, 'announced attack must affect the escort, not eliminate the soldier')
+    assert.equal(JSON.stringify(g), before)
+    const attacks = tick(g).filter(action => action.kind === 'attack')
+    assert.equal(attacks.length, 1)
+    const attack = attacks[0]
+    if (attack.kind !== 'attack') throw new Error('expected attack')
+    assert.ok(attack.outcome.effects.some(effect => effect.unit?.unitID === 6)
+      || attack.outcome.push?.from.row === 3 && attack.outcome.push.from.column === column, 'live attack matches escort priority')
+    assert.equal(hero.health, 1)
+  }
+})
+
+test('enemy movement prefers a firing position against the escort over staying to eliminate the soldier', () => {
+  const g = setup()
+  g.map[3][7].groundTypeID = 4
+  const hero = g.map[4][8].unit!
+  g.map[4][8].unit = null
+  g.map[7][10].unit = hero
+  hero.health = 1
+  hero.moved = false
+  hero.attacked = false
+  const enemy = put(g, p(6, 10), 1, 1)
+  planEscortFixture(g)
+  for (const intent of g.enemyIntents) intent.offset = null
+  assert.ok(tick(g).some(action => action.kind === 'move' && action.from.row === 6 && action.from.column === 10))
+  const position = g.map.flatMap((row, r) => row.flatMap((cell, column) => cell.unit === enemy ? [p(r, column)] : []))[0]
+  const forecast = enemyAttackPreviews(g).find(action => action.from.row === position.row && action.from.column === position.column)
+  assert.ok(forecast?.outcome?.effects.some(effect => effect.unit?.unitID === 6))
+  assert.equal(hero.health, 1)
+})
+
+test('enemy still attacks a legal soldier when the returning escort is behind blocked line of sight', () => {
+  const g = setup()
+  g.map[3][7].groundTypeID = 4
+  g.map[3][10].groundTypeID = 4
+  const hero = g.map[4][8].unit!
+  g.map[4][8].unit = null
+  g.map[2][11].unit = hero
+  hero.health = 1
+  hero.moved = false
+  hero.attacked = false
+  put(g, p(3, 11), 1, 1)
+  planEscortFixture(g)
+  assert.ok(enemyAttackPreviews(g).some(action => action.outcome?.effects.some(effect => effect.unit?.unitID === 0)), JSON.stringify(enemyAttackPreviews(g)))
+  tick(g)
+  assert.equal(hero.health, 0)
+  assert.equal(g.map[3][8].unit?.health, 10)
 })
 
 if (failures) throw new Error(`${failures} escort checks failed`)

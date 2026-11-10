@@ -694,8 +694,8 @@ test('all objective instructions omit grid coordinates without losing progress o
     const text = missionObjective(game)
     assert(!/\d+\s*,\s*\d+/.test(text), `active escort (${obstacle}) must describe extraction and next step without coordinates`)
     assert(text.includes('Extraction') && text.includes('10/10 PV') && text.includes('Trajet fixe') && text.includes('Garder au moins un soldat'), 'keep destination, health, route and survival rule')
-    assert(text.includes(obstacle === 'ally' ? 'attente' : 'Prochain pas'), 'keep movement or blocked-step guidance')
-    assert(text.includes('Poussée ennemie') === (obstacle === 'enemy'), 'only announce an actual enemy push')
+    assert(text.includes(obstacle === 'none' ? 'Prochain pas' : 'attente'), 'keep movement or blocked-step guidance for both camps')
+    assert(!text.includes('Poussée ennemie'), 'escort cannot announce a push against either camp')
   }
 })
 

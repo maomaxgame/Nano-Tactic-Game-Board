@@ -899,7 +899,10 @@ function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { ta
     if (unit.unitID >= 7 && !harmedPlayers.length) continue
     const priority = unit.unitID >= 7 ? -Math.min(...harmedPlayers.map(effect => effect.unit!.health)) : drownings
     const proximity = unit.unitID >= 7 ? -Math.min(...harmedPlayers.filter(effect => effect.unit!.health === -priority).map(effect => distance(from, effect.position))) : 0
-    const score = [projected.game.winner === 1 ? 1 : 0, priority, proximity, damage + protection - friendlyDamage * 2 - friendlyLosses * 4, eliminations, buildingDamage, push]
+    const escortPriority = game.mission.objective === 'escort' && game.mission.escortActive
+      && (victim.unit?.teamID === 0 && victim.unit.unitID === 6 || projected.outcome.effects.some(effect => effect.team === 0 && effect.unit?.unitID === 6)) ? 2 : 0
+    // Escort targeting outranks victory from eliminating the squad; retain the existing score positions.
+    const score = [escortPriority + (projected.game.winner === 1 ? 1 : 0), priority, proximity, damage + protection - friendlyDamage * 2 - friendlyLosses * 4, eliminations, buildingDamage, push]
     if (unit.unitID >= 7 && !best || betterScore(score, best?.score ?? [0, 0, 0, 0, 0, 0, 0])) best = { target: weapon === 1 ? impact : target, score }
   }
   return best
@@ -1032,12 +1035,8 @@ export function escortMovementPreview(game: Game): Extract<EnemyAction, { kind: 
   const destination = game.map[to.row]?.[to.column]
   if (!destination || liveBuilding(destination) || destination.groundTypeID === 4
     || destination.groundTypeID === 1 && destination.buildingID !== 3) return null
-  const blocker = destination.unit
-  if (!blocker) return { kind: 'move', from, to, path: [to] }
-  if (blocker.teamID !== 1) return null
-  const behind = { row: to.row + to.row - from.row, column: to.column + to.column - from.column }
-  if (!spawnable(game, behind)) return null
-  return { kind: 'move', from, to, path: [to], push: { from: to, to: behind } }
+  if (destination.unit) return null
+  return { kind: 'move', from, to, path: [to] }
 }
 
 function* escortTurnActions(game: Game): Generator<EnemyAction, void> {
@@ -1048,13 +1047,6 @@ function* escortTurnActions(game: Game): Generator<EnemyAction, void> {
   const unit = game.map[movement.from.row][movement.from.column].unit!
   const effects: StrikeEffect[] = []
   const destination = game.map[movement.to.row][movement.to.column]
-  if (movement.push) {
-    const pushed = destination.unit!
-    const behind = game.map[movement.push.to.row][movement.push.to.column]
-    destination.unit = null
-    behind.unit = pushed
-    if (behind.fireUntilRound !== undefined) burnUnit(game, pushed, movement.push.to, effects)
-  }
   if (destination.fireUntilRound !== undefined) burnUnit(game, unit, movement.to, effects)
   game.map[movement.from.row][movement.from.column].unit = null
   if (unit.health > 0) destination.unit = unit
