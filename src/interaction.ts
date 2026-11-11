@@ -106,15 +106,20 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   }
 }
 
-export function missionText(game: Game): string {
-  if (game.mission.objective) {
-    const choice = OBJECTIVES.find(objective => objective.id === game.mission.objective)!
-    const difficulty = game.mission.difficulty ? `${BUILDING_DEFENSE_DIFFICULTIES[game.mission.difficulty - 1].label} · ` : ''
-    return `${choice.title} — ${difficulty}${game.mission.turnLimit === null ? 'Sans limite de tours · ' : ''}Tour ${game.playerTurn}${game.mission.turnLimit === null ? '' : ` / ${game.mission.turnLimit}`}`
+export function missionHeading(game: Game) {
+  const choice = OBJECTIVES.find(objective => objective.id === game.mission.objective)
+  const unlimited = game.mission.turnLimit === null
+  return {
+    title: choice?.title ?? (game.mission.kind === 'elimination' ? 'Élimination' : 'Survie'),
+    difficulty: choice && game.mission.difficulty ? BUILDING_DEFENSE_DIFFICULTIES[game.mission.difficulty - 1].label : null,
+    unlimited,
+    turn: `Tour ${game.playerTurn}${unlimited ? '' : ` / ${game.mission.turnLimit}`}`,
   }
-  return game.mission.kind === 'elimination'
-    ? `Élimination — Sans limite de tours · Tour ${game.playerTurn}`
-    : `Survie — Tour ${game.playerTurn} / ${game.mission.turnLimit}`
+}
+
+export function missionText(game: Game): string {
+  const info = missionHeading(game)
+  return `${info.title} — ${info.difficulty ? `${info.difficulty} · ` : ''}${info.unlimited ? 'Sans limite de tours · ' : ''}${info.turn}`
 }
 
 export function missionObjective(game: Game): string {
@@ -149,7 +154,7 @@ export function secondaryObjectiveInfo(game: Game) {
   const objective = SECONDARY_OBJECTIVES.find(({ id }) => id === game.secondaryObjective.id)!
   const state = game.secondaryObjective.failed ? 'failed' : game.winner === 0 ? 'complete' : game.winner === 1 ? 'incomplete' : 'active'
   const status = { failed: 'Échoué', complete: 'Réussi', incomplete: 'Non accompli', active: 'En cours' }[state]
-  return { state, text: `Secondaire : ${objective.label} · ${status}` }
+  return { state, label: objective.label, status, text: `Secondaire : ${objective.label} · ${status}` }
 }
 
 export function missionCountdowns(game: Game) {

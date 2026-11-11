@@ -93,7 +93,7 @@ try {
   check(get('#world-coins').textContent === '24' && api.offers !== oldOffers, 'continuer conserve le solde et propose de nouvelles missions')
   await launch()
   api.finish(1)
-  check(coins() === 24 && get('#result-rewards').textContent.includes('0 pièce'), 'défaite sans gain ni perte du solde')
+  check(coins() === 24 && !get('#result-earned') && !get('#result-rewards dl') && get('#result-balance').textContent === '24 pièces', 'défaite sans gains affichés ni perte du solde')
   get('#new-match').click()
   await until(() => !get('#world-map-host').hidden, 'continuer après défaite')
   check(get('#world-coins').textContent === '24', 'défaite mène aux nouvelles missions avec solde conservé')

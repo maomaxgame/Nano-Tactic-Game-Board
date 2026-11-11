@@ -1,7 +1,7 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
 import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionText, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
@@ -105,8 +105,8 @@ app.innerHTML = `
         <div class="battle-result-panel">
           <span class="result-index">COMMANDEMENT / RAPPORT DE MISSION</span>
           <div role="status" aria-live="polite" aria-atomic="true"><h1 id="result-label"></h1><p id="result-detail"></p></div>
-          <p id="result-secondary" lang="fr"></p>
-          <p id="result-rewards" lang="fr"></p>
+          <div id="result-secondary" lang="fr"></div>
+          <div id="result-rewards" lang="fr"></div>
           <p id="result-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
           <button class="button button--primary" id="new-match" type="button">Continuer <span aria-hidden="true">↗</span></button>
         </div>
@@ -872,7 +872,8 @@ function renderMap(focus?: Position) {
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })
 
-  missionStatus.textContent = missionText(displayedGame)
+  const heading = missionHeading(displayedGame)
+  missionStatus.innerHTML = `<span class="mission-title">${heading.title}<span class="sr-only"> — </span></span><span class="mission-meta">${heading.difficulty ? `<span class="mission-difficulty"><span class="mission-difficulty-label">Difficulté </span>${heading.difficulty}</span><span class="sr-only"> · </span>` : ''}${heading.unlimited ? '<span class="mission-mode">Sans limite de tours</span><span class="sr-only"> · </span>' : ''}</span><span class="mission-turn">${heading.turn}</span>`
   document.querySelector<HTMLElement>('#mission-objective')!.textContent = missionObjective(displayedGame)
   const secondary = secondaryObjectiveInfo(displayedGame)
   const secondaryStatus = document.querySelector<HTMLElement>('#secondary-objective')!
@@ -920,11 +921,22 @@ function renderMap(focus?: Position) {
     resultPanel.dataset.outcome = game.winner === 0 ? 'victory' : 'defeat'
     resultLabel.textContent = outcome.label
     resultDetail.textContent = outcome.detail
-    document.querySelector<HTMLElement>('#result-secondary')!.textContent = secondary.text
+    const secondaryResult = document.querySelector<HTMLElement>('#result-secondary')!
+    secondaryResult.dataset.state = secondary.state
+    secondaryResult.innerHTML = `<span class="result-secondary-mark" aria-hidden="true">${{ complete: '✓', failed: '×', incomplete: '−', active: '◇' }[secondary.state]}</span>
+      <div class="result-secondary-copy"><span class="result-caption">Objectif secondaire</span><p class="result-secondary-name">${secondary.label}</p></div>
+      <strong class="result-secondary-status">${secondary.status}</strong>`
     const earned = missionEarnings(game, campaignMode ? missionTeam.length : 0)
-    document.querySelector<HTMLElement>('#result-rewards')!.textContent = campaignMode
-      ? `Gains : +${earned.total} pièces · Principal : ${earned.primary} · Bonus secondaire : ${earned.secondary} · Bâtiments sauvés : ${earned.savedBuildings} (+${earned.buildings} pièces) · Groupe réduit : +${earned.squad} pièces. Solde : ${playerProgress.coins} pièces.`
-      : 'Mode Test : aucun gain ni changement de votre partie en cours.'
+    document.querySelector<HTMLElement>('#result-rewards')!.innerHTML = campaignMode
+      ? `${game.winner === 0 ? `<div class="result-earnings"><span class="result-coin" aria-hidden="true">◈</span><div><span class="result-caption">Gains de mission</span><strong id="result-earned">+${earned.total} pièces</strong></div></div>
+        <dl class="result-breakdown">
+          <div><dt>Principal</dt><dd>+${earned.primary}<span class="sr-only"> pièces</span></dd></div>
+          <div><dt>Bonus secondaire</dt><dd>+${earned.secondary}<span class="sr-only"> pièces</span></dd></div>
+          <div><dt>Bâtiments sauvés <span class="result-building-count">${earned.savedBuildings}</span></dt><dd>+${earned.buildings}<span class="sr-only"> pièces</span></dd></div>
+          <div><dt>Groupe réduit</dt><dd>+${earned.squad}<span class="sr-only"> pièces</span></dd></div>
+        </dl>` : ''}
+        <p class="result-wallet"><span>Solde total</span><strong id="result-balance">${playerProgress.coins} pièces</strong></p>`
+      : '<p class="result-test-note">Mode Test : aucun gain ni changement de votre partie en cours.</p>'
     document.querySelector<HTMLElement>('#result-save-warning')!.hidden = !campaignMode || playerProgress.persistent
     if (campaignMode && playerProgress.gameOver) showMainMenu('Défaite : toutes vos unités ont été perdues. Partie terminée. Commencez une nouvelle partie.')
     else newMatchButton.focus({ preventScroll: true })
@@ -1415,7 +1427,10 @@ function openTeamSelection() {
     button.type = 'button'
     button.className = 'team-choice'
     button.dataset.teamUnit = unit.id
-    button.innerHTML = `<span class="tile-piece army-piece team-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[unit.unitID].name}</strong><span>${unit.health} / ${UNIT_STATS[unit.unitID].health} PV · Déplacement ${UNIT_STATS[unit.unitID].movement}</span><span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
+    const stats = UNIT_STATS[unit.unitID]
+    button.innerHTML = `<span class="tile-piece army-piece team-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><strong>${stats.name}</strong>
+      <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health} / ${stats.health} PV</span>
+      <span>Déplacement ${stats.movement}</span><span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
     return button
   }))
   teamButtons = Array.from(teamChoices.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))

@@ -627,6 +627,24 @@ test('escort HUD explains the delayed first reinforcements and recurring waves w
   assert(interactionExports.missionCountdowns(game) === null, 'terminal escort hides reinforcement countdown')
 })
 
+test('mission heading separates difficulty and complete turn values for timed and unlimited missions', () => {
+  const heading = (interactionExports as unknown as { missionHeading?: (game: Game) => { title: string, difficulty: string | null, unlimited: boolean, turn: string } }).missionHeading
+  assert(typeof heading === 'function', 'mission heading must expose structured fields without parsing its text')
+  const game = match(3)
+  Object.assign(game.mission, { objective: 'defend-civilians-unlimited', turnLimit: null })
+  game.playerTurn = 103
+  for (const [difficulty, label] of [[1, 'Facile'], [2, 'Moyen'], [3, 'Difficile']] as const) {
+    game.mission.difficulty = difficulty
+    const info = heading(game)
+    assert(info.title === 'Protéger les civils' && info.difficulty === label && info.unlimited && info.turn === 'Tour 103', 'unlimited civilian mission must retain title, real difficulty and unbroken turn')
+  }
+  Object.assign(game.mission, { objective: 'defend-building-timed', difficulty: 1, turnLimit: 15 })
+  game.playerTurn = 7
+  assert(!heading(game).unlimited && heading(game).turn === 'Tour 7 / 15', 'timed mission keeps its exact turn limit')
+  game.mission = { kind: 'elimination', turnLimit: null, nextWaveTurn: null, spawns: [] }
+  assert(heading(game).title === 'Élimination' && heading(game).difficulty === null && heading(game).turn === 'Tour 7', 'legacy Test mission has no invented difficulty')
+})
+
 test('elimination HUD shows unlimited objective/current turn with no survival countdowns', () => {
   const game = match(3)
   game.mission = { kind: 'elimination', turnLimit: null, nextWaveTurn: null, spawns: [] }
