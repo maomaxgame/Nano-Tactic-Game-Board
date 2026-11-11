@@ -19,6 +19,8 @@
 .world-header h1 { margin: 10px 0; font-size: clamp(28px, 4vw, 42px); font-weight: 650; }
 .world-header h1 span { color: #a0b2ad; font-size: .45em; font-weight: 400; }
 .world-instructions { margin-block: 10px 14px; color: #bdcbc3; font-size: 13px; line-height: 1.6; }
+.world-guidance { position: relative; display: flow-root; flex-shrink: 0; width: 100%; max-width: 1120px; margin-inline: auto; }
+.world-service-notice:not(.sr-only) { position: absolute; inset: 3px 0; z-index: 2; display: flex; align-items: center; margin: 0; padding: 6px 12px; border-left: 3px solid #f4df9b; border-radius: 4px; background: #233b40; color: #f6efd7; font-size: 13px; line-height: 1.5; pointer-events: none; }
 .world-viewport { display: grid; place-items: center; container-type: size; flex: 1; min-height: 0; overflow: hidden; border: 1px solid #536f73; border-radius: 4px; background: #142128; user-select: none; }
 /* Crop empty ocean only: source 1280 × 800, visible rows 48–744. */
 .world-map-frame { position: relative; width: min(100cqw, calc(100cqh * 1280 / 696)); max-width: 100%; aspect-ratio: 1280 / 696; overflow: hidden; }
@@ -47,6 +49,9 @@
 .world-capital:hover:not(:disabled)::before, .world-capital[aria-expanded='true']::before { border-color: #fffed4; box-shadow: 0 0 18px #e6efa7a6; }
 .world-capital:focus-visible { outline-offset: 2px; }
 .world-clinic, .world-barracks { cursor: pointer; }
+.world-barracks .world-region-name { left: calc(50% + var(--point-radius, 14px) + 6px); transform: none; }
+.world-service-revealing::after { position: absolute; z-index: -1; width: calc(2 * var(--point-radius, 14px) + 10px); height: calc(2 * var(--point-radius, 14px) + 10px); border: 2px solid #f4df9b; border-radius: 50%; box-shadow: 0 0 16px #f4df9b90; content: ''; pointer-events: none; }
+.world-service-revealing .world-region-name { color: #fff4bd; }
 .world-barracks .barracks-symbol { width: calc(var(--point-radius, 14px) * 1.66); height: calc(var(--point-radius, 14px) * 1.1); }
 .world-barracks:hover .barracks-symbol, .world-barracks:focus-visible .barracks-symbol { filter: drop-shadow(0 0 2px #ffffd4); }
 .world-clinic .clinic-symbol { box-sizing: border-box; width: calc(var(--point-radius, 14px) * 1.41421356); height: calc(var(--point-radius, 14px) * 1.41421356); border: 2px solid #22383c; }
@@ -109,12 +114,16 @@
 .world-card dd { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
 .world-card .button { width: 100%; min-height: 44px; }
 .world-card-hint { margin: 10px 0 0; color: #afc2b8; font-size: 10px; text-align: center; }
+@media (max-height: 450px) {
+  .world-barracks .world-region-name, .world-clinic .world-region-name { padding-inline: 4px; font-size: 10px; }
+}
 @media (max-width: 600px) {
   .world-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
   .world-header-actions { display: contents; }
   .world-wallet { grid-column: 2; grid-row: 1; margin-top: 10px; font-size: 14px; }
   .world-header .button { grid-column: 1 / -1; width: fit-content; min-height: 40px; }
   .world-instructions { margin-block: 14px; font-size: 12px; }
+  .world-service-notice:not(.sr-only) { font-size: 12px; }
   .world-region-name { top: 35px; font-size: 9px; padding: 2px 4px; }
   .world-legend { gap: 14px; font-size: 10px; }
   .world-legend span:last-child { width: 100%; margin-left: 0; }

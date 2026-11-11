@@ -34,14 +34,16 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         </div>
       </header>
       <p class="world-save-warning" id="world-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
-      <p class="sr-only" id="world-service-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      <p class="world-instructions" id="world-instructions"></p>
+      <div class="world-guidance">
+        <p class="world-instructions" id="world-instructions"></p>
+        <p class="world-service-notice sr-only" id="world-service-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      </div>
       <div class="world-viewport" id="world-map-viewport" role="region" aria-label="Carte du monde d’Élyra" aria-describedby="world-instructions">
         <div class="world-map-frame">
           <div class="world-stage" aria-label="Régions d’Élyra">
             <img id="world-map-image" class="world-image" src="${worldMapUrl}" width="1280" height="800" alt="Six régions insulaires du monde imaginaire d’Élyra, séparées par un océan." decoding="async" draggable="false">
             ${WORLD_REGIONS.map(region => `<button class="world-capital" type="button" data-region="${region.id}" data-mission="false" style="left:${region.x}%;top:${region.y}%" disabled><span class="world-dot" aria-hidden="true"></span><span class="world-region-name">${region.name}</span></button>`).join('')}
-            <button class="world-barracks" id="world-barracks" type="button" style="left:86%;top:31%" aria-label="Caserne" aria-haspopup="dialog" aria-controls="barracks-dialog" hidden><img class="barracks-symbol" src="${barracksMarkerUrl}" alt="" aria-hidden="true"><span class="world-region-name">Caserne</span></button>
+            <button class="world-barracks" id="world-barracks" type="button" style="left:15%;top:16%" aria-label="Caserne" aria-haspopup="dialog" aria-controls="barracks-dialog" hidden><img class="barracks-symbol" src="${barracksMarkerUrl}" alt="" aria-hidden="true"><span class="world-region-name">Caserne</span></button>
             <button class="world-clinic" id="world-clinic" type="button" style="left:13%;top:31%" aria-label="Clinique" aria-haspopup="dialog" aria-controls="clinic-dialog" hidden><span class="clinic-symbol" aria-hidden="true"></span><span class="world-region-name">Clinique</span></button>
           </div>
         </div>
@@ -89,11 +91,27 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   const barracks = createBarracksPanel(screen, () => currentProgress, changed)
   let revealSerial = 0
   let revealAnimations: Animation[] = []
+  let revealTimer: ReturnType<typeof setTimeout> | undefined
+  const serviceStatus = host.querySelector<HTMLElement>('#world-service-status')!
 
   function stopServiceReveal() {
     revealSerial++
+    clearTimeout(revealTimer)
+    revealTimer = undefined
     revealAnimations.forEach(animation => animation.cancel())
     revealAnimations = []
+    barracksButton.classList.remove('world-service-revealing')
+    clinicButton.classList.remove('world-service-revealing')
+    serviceStatus.classList.add('sr-only')
+    serviceStatus.textContent = ''
+    const locked = !currentProgress?.servicesUnlocked
+    barracksButton.hidden = clinicButton.hidden = barracksLegend.hidden = clinicLegend.hidden = locked
+    positionMarkers()
+  }
+
+  function showServiceNotice(message: string) {
+    serviceStatus.classList.remove('sr-only')
+    serviceStatus.textContent = message
   }
 
   async function revealServices() {
@@ -103,31 +121,42 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     text('#world-service-status', '')
     if (!unlocked || currentProgress!.servicesRevealed) return
     currentProgress!.markServicesRevealed()
+    const serial = revealSerial
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      text('#world-service-status', 'Caserne et clinique disponibles.')
+      showServiceNotice('Caserne et clinique disponibles sur la carte.')
+      revealTimer = setTimeout(() => { if (serial === revealSerial) stopServiceReveal() }, 4800)
       return
     }
     clinicButton.hidden = clinicLegend.hidden = true
-    const serial = revealSerial
     const frames = [
-      { opacity: 0, transform: 'translate(-50%, -50%) scale(.7)' },
-      { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
+      { opacity: 0, transform: 'translate(-50%, -50%) scale(.75)', offset: 0 },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1.08)', offset: .18 },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: .4 },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1.08)', offset: .65 },
+      { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: 1 },
     ]
+    const reveal = async (button: HTMLButtonElement, message: string) => {
+      button.classList.add('world-service-revealing')
+      showServiceNotice(message)
+      const animation = button.animate(frames, { duration: 1600, easing: 'ease-out' })
+      revealAnimations.push(animation)
+      await animation.finished
+      button.classList.remove('world-service-revealing')
+    }
     try {
       positionMarkers()
-      text('#world-service-status', 'Caserne disponible.')
-      const first = barracksButton.animate(frames, { duration: 360, easing: 'ease-out' })
-      revealAnimations.push(first)
-      await first.finished
+      await reveal(barracksButton, 'Caserne découverte — recrutez de nouvelles unités.')
       if (serial !== revealSerial || host.hidden) return
       clinicButton.hidden = clinicLegend.hidden = false
       positionMarkers()
-      text('#world-service-status', 'Caserne et clinique disponibles.')
-      const second = clinicButton.animate(frames, { duration: 360, easing: 'ease-out' })
-      revealAnimations.push(second)
-      await second.finished
+      await reveal(clinicButton, 'Clinique découverte — soignez vos unités blessées.')
+      if (serial !== revealSerial || host.hidden) return
+      showServiceNotice('Caserne et clinique disponibles sur la carte.')
+      const summary = serviceStatus.animate([{ opacity: 1 }, { opacity: 1 }], { duration: 1600 })
+      revealAnimations.push(summary)
+      await summary.finished
     } catch { /* Closing the map cancels an introduction without replaying it. */ }
-    finally { if (serial === revealSerial) revealAnimations = [] }
+    finally { if (serial === revealSerial) stopServiceReveal() }
   }
 
   function positionMarkers() {
@@ -148,7 +177,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
       const label = point.querySelector<HTMLElement>('.world-region-name')!
       const labelBounds = label.getBoundingClientRect()
       const center = centers[index]
-      let top = center.y + radius + 8
+      let top = point === barracksButton ? center.y - labelBounds.height / 2 : center.y + radius + 8
       for (const obstacle of [...obstacles].sort((a, b) => a.top - b.top)) {
         if (labelBounds.left < obstacle.right && labelBounds.right > obstacle.left && top < obstacle.bottom && top + labelBounds.height > obstacle.top) top = obstacle.bottom + 6
       }
@@ -166,6 +195,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     const top = innerWidth <= 600 ? innerHeight - height - 12 : bounds.top - 24
     card.style.left = `${Math.max(12, Math.min(left, innerWidth - width - 12))}px`
     card.style.top = `${Math.max(12, Math.min(top, innerHeight - height - 12))}px`
+    if (!serviceStatus.classList.contains('sr-only')) {
+      const notice = serviceStatus.getBoundingClientRect(), panel = card.getBoundingClientRect()
+      if (notice.left < panel.right && notice.right > panel.left && notice.top < panel.bottom && notice.bottom > panel.top) stopServiceReveal()
+    }
   }
 
   function closeCard(restoreFocus = false) {
@@ -204,8 +237,8 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
 
   for (const point of points) {
     point.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showCard(point) })
-    point.addEventListener('focus', () => showCard(point))
-    point.addEventListener('click', () => showCard(point))
+    point.addEventListener('focus', () => { stopServiceReveal(); showCard(point) })
+    point.addEventListener('click', () => { stopServiceReveal(); showCard(point) })
     point.addEventListener('keydown', event => {
       if (event.key !== 'ArrowDown' && (event.key !== 'Tab' || event.shiftKey)) return
       event.preventDefault()
@@ -218,12 +251,14 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   host.querySelector('#world-back')!.addEventListener('click', back)
   barracksButton.addEventListener('click', () => {
     if (barracksButton.hidden) return
+    stopServiceReveal()
     closeCard()
     clinic.close(false)
     barracks.open(barracksButton)
   })
   clinicButton.addEventListener('click', () => {
     if (clinicButton.hidden) return
+    stopServiceReveal()
     closeCard()
     barracks.close(false)
     clinic.open(clinicButton)
