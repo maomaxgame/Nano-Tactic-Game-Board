@@ -35,7 +35,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
       </header>
       <p class="world-save-warning" id="world-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
       <p class="sr-only" id="world-service-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      <p class="world-instructions" id="world-instructions">Trois missions disponibles. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.</p>
+      <p class="world-instructions" id="world-instructions"></p>
       <div class="world-viewport" id="world-map-viewport" role="region" aria-label="Carte du monde d’Élyra" aria-describedby="world-instructions">
         <div class="world-map-frame">
           <div class="world-stage" aria-label="Régions d’Élyra">
@@ -47,7 +47,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         </div>
       </div>
       <p class="world-image-error" role="status" hidden>Le fond de carte n’a pas pu être chargé. Les capitales et les missions restent accessibles.</p>
-      <footer class="world-legend"><span><i aria-hidden="true"></i> Capitale régionale</span><span><i class="world-legend-active" aria-hidden="true"></i> Mission disponible</span><span id="world-barracks-legend" hidden><img class="barracks-symbol" src="${barracksMarkerUrl}" alt="" aria-hidden="true"> Caserne</span><span id="world-clinic-legend" hidden><b class="clinic-symbol" aria-hidden="true"></b> Clinique</span><span>3 missions · Choix aléatoire</span></footer>
+      <footer class="world-legend"><span><i aria-hidden="true"></i> Capitale régionale</span><span><i class="world-legend-active" aria-hidden="true"></i> Mission disponible</span><span id="world-barracks-legend" hidden><img class="barracks-symbol" src="${barracksMarkerUrl}" alt="" aria-hidden="true"> Caserne</span><span id="world-clinic-legend" hidden><b class="clinic-symbol" aria-hidden="true"></b> Clinique</span><span id="world-mission-count"></span></footer>
       <section class="world-card" id="world-mission-card" aria-labelledby="world-card-title" hidden>
         <div class="world-card-top">
           <div><p class="world-transmission"><span class="world-signal" aria-hidden="true"><i></i><i></i><i></i></span>QG / TRANSMISSION</p><p class="world-card-region" id="world-card-region"></p></div>
@@ -267,6 +267,8 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
       currentProgress = nextProgress
       currentProgress?.refresh()
       missions = offers
+      text('#world-mission-count', `${missions.length} missions · Choix aléatoire`)
+      text('#world-instructions', `${missions.length} missions disponibles. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.`)
       text('#world-coins', (currentProgress?.coins ?? coins).toLocaleString('fr'))
       host.querySelector<HTMLElement>('#world-save-warning')!.hidden = currentProgress?.persistent ?? persistent
       host.hidden = false

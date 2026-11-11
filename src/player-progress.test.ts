@@ -259,6 +259,9 @@ for (const units of [
   [{ ...clinicUnits[4], inClinic: true }, ...clinicUnits.slice(0, 3)],
   clinicUnits.map((unit, index) => index < 4 ? { ...unit, inClinic: true } : unit),
   clinicUnits.slice(0, 3).map(unit => ({ ...unit, inClinic: true })),
+  [{ ...clinicUnits[0], inClinic: true, clinicAdmissionId: '' }, ...clinicUnits.slice(1)],
+  [{ ...clinicUnits[0], inClinic: true, clinicAdmissionId: 123 }, ...clinicUnits.slice(1)],
+  [{ ...clinicUnits[0], clinicAdmissionId: 'orphan' }, ...clinicUnits.slice(1)],
 ]) {
   const invalid = clinicFixture(100, units)
   assert(invalid.care.corrupt && !invalid.care.hasGame, 'malformed, healthy, over-capacity or all-patient save cannot bypass admission rules')
@@ -299,6 +302,78 @@ assert(quotaCare.admitToClinic('pusher') !== null && quotaCare.coins === 70, 'un
 const quotaBattle = quotaCare.startMission(source, ['rifle'])
 quotaCare.completeMission(quotaBattle.id, finish(quotaBattle.game, 1))
 assert(quotaCare.units[0].health === 10 && !quotaCare.units[0].inClinic && quotaCare.coins === 70, 'quota failure still permits the next combat to finish care exactly once')
+
+function withdraw(care: PlayerProgress, id: string) {
+  return care.withdrawFromClinic(id, care.units.find(unit => unit.id === id)?.clinicAdmissionId)
+}
+const refund = clinicFixture(30)
+refund.care.admitToClinic('pusher')
+const staleRefund = new PlayerProgress(refund.storage)
+assert(withdraw(refund.care, 'pusher') === null && refund.care.coins === 30, 'zero-balance patient withdrawal refunds all thirty paid coins')
+assert(JSON.stringify(refund.care.units) === JSON.stringify(clinicUnits), 'withdrawal preserves every unit identity and wound and removes only patient status')
+assert(refund.care.availableUnits.length === 5 && !refund.care.units.some(unit => unit.inClinic), 'withdrawal frees the bed and restores deployable roster')
+const refundedSave = refund.storage.getItem(PLAYER_SAVE_KEY)
+for (const care of [refund.care, staleRefund, new PlayerProgress(refund.storage)]) {
+  for (const id of ['pusher', 'foreign', 'reserve']) assert(withdraw(care, id) !== null, 'repeated, stale, unknown and non-patient withdrawals are refused')
+  assert(care.coins === 30 && refund.storage.getItem(PLAYER_SAVE_KEY) === refundedSave, 'refused withdrawal never writes or pays twice')
+}
+const cancelledBattle = refund.care.startMission(source, ['pusher'])
+assert(cancelledBattle.game.pendingDeployment[0].health === 4, 'withdrawn patient deploys with unchanged wounds')
+refund.care.completeMission(cancelledBattle.id, finish(cancelledBattle.game, 1))
+assert(refund.care.units[0].health === 4 && refund.care.coins === 30, 'next combat does not heal or charge a cancelled patient')
+assert(refund.care.admitToClinic('pusher') === null && Number(refund.care.coins) === 0, 'readmission charges normal price again')
+assert(withdraw(refund.care, 'pusher') === null && refund.care.coins === 30, 'new admission can be refunded once independently')
+
+const lockedRefund = clinicFixture(100)
+lockedRefund.care.admitToClinic('pusher')
+const lockedBattle = lockedRefund.care.startMission(source, ['rifle'])
+const lockedBefore = lockedRefund.storage.getItem(PLAYER_SAVE_KEY)
+assert(withdraw(lockedRefund.care, 'pusher')?.includes('mission en cours'), 'active mission blocks withdrawal through model')
+assert(lockedRefund.storage.getItem(PLAYER_SAVE_KEY) === lockedBefore, 'mission lock preserves coins, patient and mission snapshot')
+const beforeHealing = new PlayerProgress(lockedRefund.storage)
+lockedRefund.care.completeMission(lockedBattle.id, finish(lockedBattle.game, 1))
+const afterHealing = lockedRefund.storage.getItem(PLAYER_SAVE_KEY)
+assert(withdraw(beforeHealing, 'pusher') !== null && lockedRefund.storage.getItem(PLAYER_SAVE_KEY) === afterHealing, 'stale withdrawal cannot refund finished care')
+const noCampaign = new PlayerProgress(null)
+assert(withdraw(noCampaign, 'pusher') !== null, 'no campaign cannot withdraw patients')
+noCampaign.reset(() => 0)
+assert(withdraw(noCampaign, noCampaign.units[0].id) !== null, 'locked clinic cannot process withdrawals')
+
+for (const brokenStorage of [null, { getItem() { throw new Error('denied') }, setItem() { throw new Error('quota') } }]) {
+  const memoryRefund = new PlayerProgress(brokenStorage)
+  memoryRefund.reset(() => 0)
+  const [patient, reserve] = memoryRefund.units
+  const battle = memoryRefund.startMission(source, memoryRefund.units.map(unit => unit.id))
+  const result = finish(battle.game)
+  result.map.flat().find(cell => cell.unit?.rosterId === patient.id)!.unit!.health = 7
+  memoryRefund.completeMission(battle.id, result)
+  assert(memoryRefund.admitToClinic(patient.id) === null, 'memory-only patient pays admission normally')
+  assert(withdraw(memoryRefund, patient.id) === null && memoryRefund.coins === 24 && memoryRefund.units[0].health === 7, 'memory-only cancellation restores exact balance and wounds')
+  assert(withdraw(memoryRefund, patient.id) !== null && memoryRefund.coins === 24, 'storage failure cannot repeat a refund')
+  assert(memoryRefund.startMission(source, [reserve.id]).game.pendingDeployment.length === 1, 'memory-only withdrawal preserves usable campaign')
+}
+const quotaRefundSource = clinicFixture(30)
+quotaRefundSource.care.admitToClinic('pusher')
+const quotaRefund = new PlayerProgress({ getItem: key => quotaRefundSource.storage.getItem(key), setItem() { throw new Error('quota') } })
+assert(withdraw(quotaRefund, 'pusher') === null && !quotaRefund.persistent && quotaRefund.coins === 30, 'failed refund write retains cancellation and exact balance in memory')
+assert(withdraw(quotaRefund, 'pusher') !== null && quotaRefund.coins === 30 && !quotaRefund.units[0].inClinic, 'old storage cannot resurrect refunded patient after quota failure')
+console.log('✓ clinic withdrawals refund once, preserve wounds, lock active missions and survive storage failure')
+
+const readmitted = clinicFixture(30)
+readmitted.care.admitToClinic('pusher')
+const staleAdmission = new PlayerProgress(readmitted.storage)
+withdraw(readmitted.care, 'pusher')
+readmitted.care.admitToClinic('pusher')
+const readmittedSave = readmitted.storage.getItem(PLAYER_SAVE_KEY)
+assert(withdraw(staleAdmission, 'pusher') !== null && readmitted.storage.getItem(PLAYER_SAVE_KEY) === readmittedSave, 'stale view cannot withdraw a later admission of the same unit')
+assert(withdraw(readmitted.care, 'pusher') === null, 'current admission remains refundable after refusing stale view')
+
+const cappedRefund = clinicFixture(Number.MAX_SAFE_INTEGER - 10, clinicUnits.map((unit, index) => index === 0 ? { ...unit, inClinic: true } : unit))
+const cappedBefore = cappedRefund.storage.getItem(PLAYER_SAVE_KEY)
+assert(withdraw(cappedRefund.care, 'pusher')?.includes('Solde maximal') && cappedRefund.storage.getItem(PLAYER_SAVE_KEY) === cappedBefore, 'insufficient numeric headroom refuses cancellation without truncating refund')
+assert(cappedRefund.care.recruit(3) === null && withdraw(cappedRefund.care, 'pusher') === null, 'spending coins permits full refund without losing patient or money')
+assert(cappedRefund.care.coins === Number.MAX_SAFE_INTEGER - 30, 'near-cap refund credits exactly thirty coins after fifty-coin purchase')
+console.log('✓ stale readmissions are protected and currency limit never truncates clinic refunds')
 
 type RecruitmentProgress = PlayerProgress & {
   completedCombats: number

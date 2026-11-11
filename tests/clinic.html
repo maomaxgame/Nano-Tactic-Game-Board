@@ -42,11 +42,13 @@ async function load(state, query = '') {
     await until(() => get('#team-dialog').open, 'équipe sans stockage')
     get('[data-team-unit]').click(); get('#start-mission').click()
     await until(() => !get('.app-shell').hidden && api.game.campaign, 'combat sans stockage')
+    api.game.pendingDeployment[0].health -= 2
     api.finish(0); get('#new-match').click()
     await until(() => !get('#world-map-host').hidden && !get('#world-clinic').hidden, 'clinique débloquée sans stockage')
   }
 }
 const buttonFor = id => all('[data-clinic-unit]').find(button => button.dataset.clinicUnit === id)
+const withdrawalFor = id => all('[data-clinic-withdraw]').find(button => button.dataset.clinicWithdraw === id)
 const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 async function choose() {
   get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
@@ -96,7 +98,8 @@ try {
   buttonFor('pusher').click()
   check(save().coins === 0 && save().units[0].inClinic && save().units[0].health === 4, 'paiement immédiat unique et guérison différée')
   check(get('#clinic-coins').textContent.includes('0') && get('#world-coins').textContent === '0' && get('#clinic-occupancy').textContent === '1 / 3', 'panneau et carte actualisés immédiatement')
-  check(!buttonFor('pusher') && get('#clinic-patients').textContent.includes('Disponible après 1 combat'), 'patient verrouillé, sans seconde admission ni retrait')
+  check(!buttonFor('pusher') && get('#clinic-patients').textContent.includes('Disponible après 1 combat'), 'patient indisponible au déploiement, sans seconde admission')
+  check(withdrawalFor('pusher')?.textContent === 'Retirer des soins' && get('#clinic-patients').textContent.includes('Remboursement intégral : 30 pièces'), 'retrait accessible et montant exact annoncé avant action')
   check(buttonFor('rifle').disabled && get('#clinic-wounded').textContent.includes('Pièces insuffisantes'), 'admission impossible expliquée')
   for (const [width, height] of [[640, 360], [320, 480]]) {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
@@ -110,6 +113,7 @@ try {
     }
     get('#clinic-patients').scrollIntoView({ block: 'nearest' })
     check(get('#clinic-patients').getBoundingClientRect().top < body.getBoundingClientRect().bottom, 'patients accessibles par défilement')
+    check(withdrawalFor('pusher').getBoundingClientRect().width > 0, 'retrait accessible dans panneau étroit')
   }
   frame.style.width = '1280px'; frame.style.height = '720px'
   dialog.dispatchEvent(new win.Event('cancel', { cancelable: true }))
@@ -121,6 +125,39 @@ try {
   get('#world-clinic').click()
   check(get('#clinic-occupancy').textContent === '1 / 3' && save().coins === 0 && save().units[0].health === 4, 'rechargement conserve soins, délai et paiement')
   report('Admission, prix exact, refus, état patient, focus, sélection antérieure et rechargement')
+
+  const withdrawal = withdrawalFor('pusher')
+  withdrawal.click()
+  check(save().coins === 30 && !save().units[0].inClinic && save().units[0].health === 4, 'retrait avec solde nul rembourse sans guérir')
+  check(get('#world-coins').textContent === '30' && get('#clinic-coins').textContent.includes('30') && get('#clinic-occupancy').textContent === '0 / 3', 'retrait actualise les deux soldes et libère la place')
+  check(buttonFor('pusher') && get('#clinic-patients').textContent.includes('Aucune unité en soins'), 'patient retrouve liste blessés')
+  check(get('#clinic-status').textContent.includes('30 pièces') && doc.activeElement === buttonFor('pusher'), 'confirmation accessible et focus conservé sur contrôle valide')
+  withdrawal.click()
+  check(save().coins === 30 && get('#clinic-status').textContent.includes('pas en soins'), 'ancien bouton refuse remboursement répété')
+  get('#clinic-close').click()
+  await choose()
+  check(get('[data-team-unit=pusher]') && get('[data-team-unit=pusher] .roster-health').getAttribute('aria-valuenow') === '4', 'unité retirée réengageable avec blessures')
+  get('#team-back').click()
+  await load()
+  get('#world-clinic').click()
+  check(save().coins === 30 && !withdrawalFor('pusher') && get('#clinic-occupancy').textContent === '0 / 3', 'rechargement conserve remboursement et annulation')
+  buttonFor('pusher').click()
+  check(save().coins === 0 && withdrawalFor('pusher'), 'nouvelle admission paie de nouveau et peut être annulée')
+  const staleReadmission = withdrawalFor('pusher'), elsewhere = new PlayerProgress(localStorage)
+  const oldAdmission = elsewhere.units[0].clinicAdmissionId
+  elsewhere.withdrawFromClinic('pusher', oldAdmission)
+  elsewhere.admitToClinic('pusher')
+  const newAdmission = save().units[0].clinicAdmissionId
+  staleReadmission.click()
+  check(newAdmission !== oldAdmission && save().coins === 0 && save().units[0].clinicAdmissionId === newAdmission && get('#clinic-status').textContent.includes('soins ont changé'), 'ancien bouton ne peut pas annuler une nouvelle admission depuis autre onglet')
+  const externallyHealed = save(), staleWithdrawal = withdrawalFor('pusher')
+  externallyHealed.units[0].health = 10
+  delete externallyHealed.units[0].inClinic
+  delete externallyHealed.units[0].clinicAdmissionId
+  localStorage.setItem(key, JSON.stringify(externallyHealed))
+  staleWithdrawal.click()
+  check(save().coins === 0 && save().units[0].health === 10 && !withdrawalFor('pusher'), 'bouton périmé ne rembourse pas des soins terminés ailleurs')
+  report('Retrait remboursé une fois, blessures, disponibilité, focus, persistance, réadmission et guérison externe')
 
   await load({ coins: 100, units: units.map((unit, index) => index < 2 ? { ...unit, inClinic: true } : unit) })
   get('#world-clinic').click()
@@ -204,6 +241,13 @@ try {
   await load({}, 'denied')
   get('#world-clinic').click()
   check(!get('#clinic-save-warning').hidden && !get('#world-save-warning').hidden, 'sauvegarde indisponible signalée dans la carte et la clinique')
+  const memoryCoins = get('#world-coins').textContent
+  const memoryCare = all('[data-clinic-unit]').find(button => !button.disabled)
+  check(memoryCare, 'unité blessée disponible en mémoire sans sauvegarde')
+  const memoryId = memoryCare.dataset.clinicUnit
+  memoryCare.click()
+  withdrawalFor(memoryId).click()
+  check(get('#world-coins').textContent === memoryCoins && get('#clinic-occupancy').textContent === '0 / 3' && !get('#clinic-save-warning').hidden, 'retrait en mémoire rembourse sans supprimer avertissement de sauvegarde')
   report('Clinique pleine, identités opaques et stockage refusé')
 
   await load({ coins: 100, units: units.map(unit => ({ ...unit, health: [5, 7, 6, 10, 4][unit.unitID] })) })

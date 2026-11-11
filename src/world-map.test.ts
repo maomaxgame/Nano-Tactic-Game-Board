@@ -9,8 +9,8 @@ function assert(condition: unknown, message: string): asserts condition {
 
 type Region = { id: string, name: string, x: number, y: number }
 const api = world as { WORLD_REGIONS?: readonly Region[], createWorldMissions?: (random?: () => number, completedCombats?: number) => { region: Region, game: Game }[], missionDifficulty?: (completedCombats: number, roll: number) => 1 | 2 | 3 }
-assert(typeof api.createWorldMissions === 'function', 'world map must prepare three mission offers before selection')
-assert(api.WORLD_REGIONS && api.WORLD_REGIONS.length >= 3, 'world needs fixed named capital regions')
+assert(typeof api.createWorldMissions === 'function', 'world map prepares mission offers before selection')
+assert(api.WORLD_REGIONS && api.WORLD_REGIONS.length === 6, 'world keeps its six fixed named capital regions')
 const createWorldMissions = api.createWorldMissions
 assert(typeof api.missionDifficulty === 'function', 'campaign difficulty uses explicit weighted boundaries')
 for (const count of [0, 2]) for (const [roll, expected] of [[0, 1], [.749999, 1], [.75, 2], [.999999, 2]]) {
@@ -32,12 +32,13 @@ function seeded(seed: number) {
   }
 }
 
+const choiceTiers = [[0, 3], [2, 3], [3, 3], [4, 3], [5, 4], [7, 4], [8, 4], [9, 4], [10, 5], [14, 5], [15, 5], [16, 6], [50, 6]] as const
 for (let seed = 1; seed <= 70; seed++) {
-  const completedCombats = seed % 3 === 0 ? 8 : seed % 3 === 1 ? 0 : 3
+  const [completedCombats, expectedChoices] = choiceTiers[(seed - 1) % choiceTiers.length]
   const offers = createWorldMissions(seeded(seed), completedCombats)
-  assert(offers.length === 3, 'exactly three offers')
-  assert(new Set(offers.map(offer => offer.region.id)).size === 3, 'missions occupy distinct capitals')
-  assert(new Set(offers.map(offer => offer.game.mission.objective)).size === 3, 'no duplicate objective configurations')
+  assert(offers.length === expectedChoices, `exactly ${expectedChoices} offers after ${completedCombats} completed missions`)
+  assert(new Set(offers.map(offer => offer.region.id)).size === expectedChoices, 'all missions occupy distinct capitals')
+  assert(new Set(offers.map(offer => offer.game.mission.objective)).size === expectedChoices, 'no duplicate objective configurations')
   assert(JSON.stringify(offers) === JSON.stringify(createWorldMissions(seeded(seed), completedCombats)), 'injected randomness reproduces complete prepared missions')
   for (const { region, game } of offers) {
     assert(api.WORLD_REGIONS.some(item => item.id === region.id), 'use a known fixed region')
@@ -68,8 +69,9 @@ for (let seed = 1; seed <= 70; seed++) {
   }
 }
 assert(objectives.size === OBJECTIVES.length && difficulties.size === 3 && secondary.size === SECONDARY_OBJECTIVES.length, 'all existing objectives, levels and secondary goals remain available to random offers')
-for (const roll of [0, .999999]) {
-  assert(createWorldMissions(() => roll).length === 3, 'constant randomness terminates without duplicate retry loops')
+for (const [count, expected] of choiceTiers) for (const roll of [0, .999999]) {
+  const offers = createWorldMissions(() => roll, count)
+  assert(offers.length === expected && new Set(offers.map(offer => offer.region.id)).size === expected, 'constant randomness terminates with distinct offers at every tier')
 }
 assert(JSON.stringify(api.WORLD_REGIONS) === regions, 'generating offers preserves world geography')
-console.log('✓ three stable, distinct world offers reuse all mission systems and clone into playable deployments')
+console.log('✓ three to six stable, distinct world offers follow exact progress tiers and clone into playable deployments')

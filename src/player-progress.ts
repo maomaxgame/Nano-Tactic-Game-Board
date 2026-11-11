@@ -5,7 +5,7 @@ import { missionEarnings } from './economy.js'
 
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
 export const PLAYER_SAVE_VERSION = 3
-export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, inClinic?: true }
+export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, inClinic?: true, clinicAdmissionId?: string }
 export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
 export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
 type MissionAttempt = { id: string, game: Game }
@@ -113,7 +113,8 @@ export class PlayerProgress {
         || !save.barracksStock.every(item => item && integer(item.unitID, 0, 4) && typeof item.sold === 'boolean')
         || new Set(save.barracksStock.map(item => item.unitID)).size !== save.barracksStock.length
         || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4) && integer(unit.health, 1, UNIT_STATS[unit.unitID].health)
-          && (unit.inClinic === undefined || unit.inClinic === true && unit.health < UNIT_STATS[unit.unitID].health))
+          && (unit.inClinic === undefined || unit.inClinic === true && unit.health < UNIT_STATS[unit.unitID].health)
+          && (unit.clinicAdmissionId === undefined || unit.inClinic === true && identifier(unit.clinicAdmissionId)))
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
         || save.units.filter(unit => unit.inClinic).length > 3
         || save.status === 'active' && !save.units.some(unit => !unit.inClinic)
@@ -188,7 +189,27 @@ export class PlayerProgress {
     const offer = this.clinicOffer(id)
     if (offer.error) return offer.error
     this.state.coins -= offer.cost
-    this.state.units.find(unit => unit.id === id)!.inClinic = true
+    const unit = this.state.units.find(unit => unit.id === id)!
+    unit.inClinic = true
+    unit.clinicAdmissionId = crypto.randomUUID()
+    this.write()
+    return null
+  }
+
+  withdrawFromClinic(id: string, admissionId?: string): string | null {
+    this.refresh()
+    const unit = this.state.units.find(unit => unit.id === id)
+    const refund = unit ? (UNIT_STATS[unit.unitID].health - unit.health) * 5 : 0
+    const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
+      : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
+      : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
+      : !unit?.inClinic ? 'Cette unité n’est pas en soins.'
+      : unit.clinicAdmissionId !== admissionId ? 'Ces soins ont changé. Actualisez la clinique.'
+      : this.coins > Number.MAX_SAFE_INTEGER - refund ? 'Solde maximal atteint. Dépensez des pièces avant de retirer cette unité.' : null
+    if (error) return error
+    this.state.coins += refund
+    delete unit!.inClinic
+    delete unit!.clinicAdmissionId
     this.write()
     return null
   }
@@ -228,6 +249,7 @@ export class PlayerProgress {
       if (!owned.inClinic) return owned
       const healed = { ...owned, health: UNIT_STATS[owned.unitID].health }
       delete healed.inClinic
+      delete healed.clinicAdmissionId
       return healed
     })
     this.state.completedCombats = Math.min(Number.MAX_SAFE_INTEGER, this.state.completedCombats + 1)

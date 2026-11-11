@@ -18,7 +18,7 @@ export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerPr
       <section aria-labelledby="${idPrefix}-wounded-title"><h3 id="${idPrefix}-wounded-title">Unités blessées</h3><div id="${idPrefix}-wounded" class="clinic-list"></div></section>
       <section aria-labelledby="${idPrefix}-patients-title"><h3 id="${idPrefix}-patients-title">En soins</h3><div id="${idPrefix}-patients" class="clinic-list"></div></section>
     </div>
-    <footer class="clinic-footer"><div><p>Gardez au moins une unité disponible pour partir en mission.</p><p>Retrait impossible avant la fin des soins.</p></div><button id="${idPrefix}-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
+    <footer class="clinic-footer"><div><p>Gardez au moins une unité disponible pour partir en mission.</p><p>Annulation avant guérison : remboursement intégral, PV inchangés.</p></div><button id="${idPrefix}-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
   host.append(dialog)
   dialog.querySelector(`#${idPrefix}-back`)!.textContent = backLabel
   let trigger: HTMLElement | null = null
@@ -41,7 +41,26 @@ export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerPr
     const action = document.createElement('div')
     action.className = 'clinic-action'
     if (unit.inClinic) {
-      action.textContent = 'Disponible après 1 combat'
+      const refund = (stats.health - unit.health) * 5
+      action.innerHTML = `<span>Disponible après 1 combat</span><small>Remboursement intégral : ${refund} pièces</small>`
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'button button--secondary'
+      button.dataset.clinicWithdraw = unit.id
+      button.textContent = 'Retirer des soins'
+      button.setAttribute('aria-label', `Retirer ${stats.name} des soins, remboursement de ${refund} pièces`)
+      button.disabled = progress!.hasActiveMission
+      if (button.disabled) action.append(document.createTextNode('Terminez votre mission en cours pour accéder aux soins.'))
+      action.append(button)
+      button.addEventListener('click', () => {
+        const error = getProgress()!.withdrawFromClinic(unit.id, unit.clinicAdmissionId)
+        render()
+        status.textContent = error ?? `${stats.name} retiré des soins. ${refund} pièces remboursées, PV inchangés.`
+        changed()
+        const next = dialog.querySelector<HTMLButtonElement>('[data-clinic-unit]:not(:disabled), [data-clinic-withdraw]:not(:disabled)')
+        const focusTarget = next ?? closeButton
+        focusTarget.focus({ preventScroll: true })
+      })
     } else {
       const offer = progress!.clinicOffer(unit.id)
       const button = document.createElement('button')

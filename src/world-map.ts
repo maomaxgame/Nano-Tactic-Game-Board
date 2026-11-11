@@ -22,7 +22,8 @@ export function missionDifficulty(completedCombats: number, roll: number): Diffi
 export function createWorldMissions(random: () => number = Math.random, completedCombats = 0): WorldMission[] {
   const regions = [...WORLD_REGIONS], objectives = [...OBJECTIVES]
   const take = <T>(items: T[]) => items.splice(Math.floor(random() * items.length), 1)[0]
-  return Array.from({ length: 3 }, () => {
+  const count = completedCombats < 5 ? 3 : completedCombats < 10 ? 4 : completedCombats <= 15 ? 5 : 6
+  return Array.from({ length: count }, () => {
     const region = take(regions), objective = take(objectives)
     const difficulty = missionDifficulty(completedCombats, random())
     const map = createScenario(undefined, undefined, null, random)

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progression des choix de missions — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:720px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Progression des missions de campagne"></iframe>
+<script type="module">
+import { PlayerProgress } from '/src/player-progress.ts'
+const key = 'nano-tactic:player', original = localStorage.getItem(key)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const preview = new URLSearchParams(location.search).has('preview')
+const restore = () => { if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original) }
+if (preview) addEventListener('pagehide', restore, { once: true })
+let doc, win, api, loads = 0
+const get = selector => doc.querySelector(selector)
+const all = selector => [...doc.querySelectorAll(selector)]
+const active = () => all('.world-capital[data-mission=true]')
+const save = () => JSON.parse(localStorage.getItem(key))
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 25000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+async function world() { await until(() => !get('#world-map-host').hidden && get('#world-map-image')?.naturalWidth > 0, 'carte affichée') }
+async function load(count) {
+  if (count !== undefined) {
+    new PlayerProgress(localStorage).reset(() => 0)
+    localStorage.setItem(key, JSON.stringify({ ...save(), completedCombats: count, servicesRevealed: count > 0, barracksStock: count > 0 ? [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] : [] }))
+  }
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?progression=${++loads}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture, 'jeu chargé')
+  api = win.economyFixture
+  get('#menu-continue').click()
+  await world()
+}
+function offers(expected) {
+  check(api.offers.length === expected && active().length === expected, `${expected} choix réels et marqueurs actifs après ${save().completedCombats} missions`)
+  check(new Set(api.offers.map(offer => offer.region.id)).size === expected, 'régions distinctes')
+  check(new Set(api.offers.map(offer => offer.game.mission.objective)).size === expected, 'objectifs distincts')
+  check(get('.world-legend').textContent.includes(`${expected} missions · Choix aléatoire`), 'légende reflète offres affichées')
+  check(get('#world-instructions').textContent.startsWith(`${expected} missions disponibles.`), 'instructions accessibles reflètent offres affichées')
+}
+async function team(point = active()[0]) {
+  point.focus()
+  point.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  check(doc.activeElement === get('#world-launch'), 'clavier rejoint action de la mission sélectionnée')
+  get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'sélection d’équipe')
+}
+async function launch(point = active()[0]) {
+  await team(point)
+  all('[data-team-unit][aria-pressed=true]').forEach(button => button.click())
+  get('[data-team-unit]').click()
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'mission prête')
+}
+async function result(winner) {
+  api.finish(winner)
+  const count = save().completedCombats
+  api.render(); api.render()
+  check(save().completedCombats === count, 'résultat répété ne compte pas deux fois')
+  get('#new-match').click()
+  await world()
+}
+try {
+  for (const [count, expected] of [[0, 3], [4, 3], [5, 4], [9, 4], [10, 5], [14, 5], [15, 5], [16, 6], [50, 6]]) {
+    await load(count)
+    offers(expected)
+    check(save().completedCombats === count, 'consultation ne fait pas avancer compteur')
+  }
+  report('Nombre exact, régions, objectifs et libellés aux seuils 0, 4, 5, 9, 10, 14, 15, 16 et 50')
+
+  for (const winner of [0, 1]) for (const [before, after] of [[4, 4], [9, 5], [15, 6]]) {
+    await load(before)
+    await launch()
+    check(save().completedCombats === before, 'mission lancée ne compte pas comme terminée')
+    const id = save().activeMission.id
+    get('#restart-match').click()
+    await until(() => get('#map-table').getAttribute('aria-busy') === 'false', 'mission recommencée')
+    check(save().completedCombats === before && save().activeMission.id === id, 'recommencer conserve compteur et tentative')
+    await result(winner)
+    check(save().completedCombats === before + 1, 'victoire ou défaite ajoute exactement une mission')
+    offers(after)
+    await load()
+    offers(after)
+  }
+  report('Franchissements 4→5, 9→10 et 15→16 en victoire/défaite, recommencement, résultat unique et rechargement')
+
+  await load(16)
+  const cached = api.offers, snapshot = JSON.stringify(cached)
+  for (const [width, height] of [[1280, 720], [640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    win.dispatchEvent(new win.Event('resize'))
+    await new Promise(resolve => setTimeout(resolve, 80))
+    for (const point of active()) {
+      point.focus()
+      check(get('#world-mission-card').dataset.region === point.dataset.region, 'chaque mission a une fiche accessible au clavier')
+      const card = get('#world-mission-card').getBoundingClientRect()
+      check(card.left >= 0 && card.right <= width && card.top >= 0 && card.bottom <= height, 'fiche dans petit écran')
+      get('#world-launch').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      const next = active()[active().indexOf(point) + 1] ?? get('#world-barracks')
+      check(doc.activeElement === next, 'Tab rejoint mission suivante puis services après sixième')
+    }
+    get('#world-clinic').click(); check(get('#clinic-dialog').open, 'clinique toujours accessible avec six missions'); get('#clinic-close').click()
+    get('#world-barracks').click(); check(get('#barracks-dialog').open, 'caserne toujours accessible avec six missions'); get('#barracks-close').click()
+    await team()
+    get('#team-back').click()
+    check(api.offers === cached && JSON.stringify(api.offers) === snapshot, 'consultation, services, équipe et redimensionnement conservent six offres')
+  }
+  report('Six fiches, navigation clavier, services, conservation des offres et écrans 1280×720, 640×360 et 320×480')
+
+  for (const region of cached.map(offer => offer.region.id)) {
+    const chosen = api.offers.find(offer => offer.region.id === region)
+    await launch(active().find(point => point.dataset.region === region))
+    check(api.game.campaign && api.game.mission.objective === chosen.game.mission.objective && api.game.pendingDeployment.length === 1, 'chaque région lance mission et unité choisies')
+    await result(1)
+    offers(6)
+  }
+  report('Les six régions permettent préparation, lancement et retour après mission')
+
+  get('#world-back').click()
+  const beforePractice = localStorage.getItem(key)
+  get('#menu-test').click(); get('#choose-objective').click()
+  all('[data-team-unit]').slice(0, 4).forEach(button => button.click())
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'combat Test prêt')
+  api.finish(0)
+  check(localStorage.getItem(key) === beforePractice, 'combat Test ne modifie pas compteur ou sauvegarde de campagne')
+  get('#quit-match').click()
+  get('#menu-new').click(); get('#confirm-new-game').click()
+  await world()
+  check(save().completedCombats === 0, 'nouvelle campagne remet compteur à zéro')
+  offers(3)
+  check(win.economyErrors.length === 0, 'aucune erreur de parcours')
+  report('Combats Test isolés et nouvelle campagne ramenée à trois choix')
+
+  if (preview) {
+    await load(16)
+    if (new URLSearchParams(location.search).has('mobile')) { frame.style.width = '320px'; frame.style.height = '480px' }
+  }
+  status.textContent = `PASS — ${document.querySelector('#results').children.length} groupes progression`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally { if (!preview) restore() }
+</script>
+</html>
