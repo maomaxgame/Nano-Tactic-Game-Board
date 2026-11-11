@@ -24,7 +24,7 @@
 .world-map-frame { position: relative; width: min(100cqw, calc(100cqh * 1280 / 696)); max-width: 100%; aspect-ratio: 1280 / 696; overflow: hidden; }
 .world-stage { position: absolute; top: calc(-100% * 48 / 696); width: 100%; height: calc(100% * 800 / 696); }
 .world-image { display: block; width: 100%; height: auto; border-radius: 3px; }
-.world-capital {
+.world-capital, .world-clinic {
   position: absolute;
   z-index: 1;
   display: grid;
@@ -41,11 +41,16 @@
 .world-capital:disabled { cursor: default; }
 .world-dot { display: block; width: 7px; height: 7px; border: 1px solid #17323a; border-radius: 50%; background: #edf1db; box-shadow: 0 0 0 2px #17323a80; }
 .world-region-name { position: absolute; top: 38px; left: 50%; transform: translateX(-50%); padding: 3px 6px; border-radius: 2px; background: #10242de6; color: #e2e9d4; font-size: 11px; font-weight: 650; white-space: nowrap; }
-.world-capital[data-mission='true']::before { position: absolute; inset: 8px; border: 2px solid #edeeaa; border-radius: 50%; box-shadow: 0 0 12px #e6efa785, inset 0 0 7px #e6efa75c; content: ''; }
+.world-capital[data-mission='true']::before { position: absolute; box-sizing: border-box; width: calc(2 * var(--point-radius, 14px)); height: calc(2 * var(--point-radius, 14px)); border: 2px solid #edeeaa; border-radius: 50%; box-shadow: 0 0 12px #e6efa785, inset 0 0 7px #e6efa75c; content: ''; }
 .world-capital[data-mission='true'] .world-dot { width: 8px; height: 8px; background: #ffffd4; }
 .world-capital[data-mission='true'] .world-region-name { color: #f4f3b9; }
 .world-capital:hover:not(:disabled)::before, .world-capital[aria-expanded='true']::before { border-color: #fffed4; box-shadow: 0 0 18px #e6efa7a6; }
 .world-capital:focus-visible { outline-offset: 2px; }
+.world-clinic { cursor: pointer; }
+.world-clinic .clinic-symbol { box-sizing: border-box; width: calc(var(--point-radius, 14px) * 1.41421356); height: calc(var(--point-radius, 14px) * 1.41421356); border: 2px solid #22383c; }
+.world-clinic:hover .clinic-symbol, .world-clinic:focus-visible .clinic-symbol { border-color: #9eb8c1; box-shadow: 0 0 0 1px #9eb8c1; }
+.world-clinic:active .clinic-symbol { border-color: #142128; background: #dae6ec; box-shadow: inset 0 0 0 1px #9eb8c1; }
+.world-legend .clinic-symbol { width: 14px; height: 14px; }
 .world-legend { display: flex; flex-wrap: wrap; gap: 12px 28px; padding-block: 12px; color: #b8c8be; font-size: 11px; }
 .world-legend span { display: inline-flex; align-items: center; gap: 10px; }
 .world-legend span:last-child { margin-left: auto; }

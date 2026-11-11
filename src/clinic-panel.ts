@@ -1,0 +1,97 @@
+import './clinic-panel.css'
+import { UNIT_STATS } from './game'
+import type { PlayerProgress, RosterUnit } from './player-progress'
+
+export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | undefined, changed: () => void) {
+  const dialog = document.createElement('dialog')
+  dialog.id = 'clinic-dialog'
+  dialog.className = 'clinic-dialog'
+  dialog.lang = 'fr'
+  dialog.setAttribute('aria-labelledby', 'clinic-title')
+  dialog.innerHTML = `
+    <header class="clinic-header"><h2 id="clinic-title"><span class="clinic-symbol" aria-hidden="true"></span>Clinique</h2><button id="clinic-close" type="button" aria-label="Fermer la clinique" autofocus>×</button></header>
+    <dl class="clinic-summary"><div><dt>Solde</dt><dd id="clinic-coins"></dd></div><div><dt>Places occupées</dt><dd id="clinic-occupancy"></dd></div></dl>
+    <div class="clinic-body" tabindex="0" role="region" aria-label="Unités blessées et patients">
+      <p class="clinic-rules">5 pièces par PV manquant · Paiement à l’admission<br>Guérison après 1 combat terminé, victoire ou défaite.</p>
+      <p id="clinic-save-warning" class="clinic-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
+      <p id="clinic-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      <section aria-labelledby="clinic-wounded-title"><h3 id="clinic-wounded-title">Unités blessées</h3><div id="clinic-wounded" class="clinic-list"></div></section>
+      <section aria-labelledby="clinic-patients-title"><h3 id="clinic-patients-title">En soins</h3><div id="clinic-patients" class="clinic-list"></div></section>
+    </div>
+    <footer class="clinic-footer"><div><p>Gardez au moins une unité disponible pour partir en mission.</p><p>Retrait impossible avant la fin des soins.</p></div><button id="clinic-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
+  host.append(dialog)
+  let trigger: HTMLElement | null = null
+  const closeButton = dialog.querySelector<HTMLButtonElement>('#clinic-close')!
+  const status = dialog.querySelector<HTMLElement>('#clinic-status')!
+
+  function close(restoreFocus = true) {
+    if (!dialog.open) return
+    dialog.close()
+    if (restoreFocus) trigger?.focus({ preventScroll: true })
+  }
+
+  function row(unit: RosterUnit, index: number) {
+    const stats = UNIT_STATS[unit.unitID]
+    const item = document.createElement('div')
+    item.className = 'clinic-unit'
+    item.innerHTML = `<span class="tile-piece army-piece team-portrait clinic-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
+      <div class="clinic-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health} / ${stats.health} PV</span><small>${unit.inClinic ? `Soins payés · ${(stats.health - unit.health) * 5} pièces` : `${stats.health - unit.health} PV à récupérer`}</small></div>`
+    const action = document.createElement('div')
+    action.className = 'clinic-action'
+    if (unit.inClinic) {
+      action.textContent = 'Disponible après 1 combat'
+    } else {
+      const offer = progress!.clinicOffer(unit.id)
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'button button--primary'
+      button.dataset.clinicUnit = unit.id
+      button.textContent = `Soigner pour ${offer.cost} pièces`
+      button.disabled = Boolean(offer.error)
+      if (offer.error) {
+        const reason = document.createElement('small')
+        reason.id = `clinic-reason-${index}`
+        reason.textContent = offer.error
+        button.setAttribute('aria-describedby', reason.id)
+        action.append(button, reason)
+      } else action.append(button)
+      button.addEventListener('click', () => {
+        const error = progress!.admitToClinic(unit.id)
+        render()
+        status.textContent = error ?? `${stats.name} admis en soins. Disponible après 1 combat.`
+        changed()
+        const next = dialog.querySelector<HTMLButtonElement>('[data-clinic-unit]:not(:disabled)')
+        const focusTarget = next ?? closeButton
+        focusTarget.focus({ preventScroll: true })
+      })
+    }
+    item.append(action)
+    return item
+  }
+
+  function render() {
+    const units = progress?.units ?? []
+    dialog.querySelector('#clinic-coins')!.textContent = `${(progress?.coins ?? 0).toLocaleString('fr')} pièces`
+    dialog.querySelector('#clinic-occupancy')!.textContent = `${units.filter(unit => unit.inClinic).length} / 3`
+    dialog.querySelector<HTMLElement>('#clinic-save-warning')!.hidden = !progress || progress.persistent
+    status.textContent = progress?.hasGame ? '' : 'Commencez une partie pour utiliser la clinique.'
+    for (const [selector, entries, empty] of [
+      ['#clinic-wounded', units.filter(unit => !unit.inClinic && unit.health < UNIT_STATS[unit.unitID].health), 'Aucune unité blessée.'],
+      ['#clinic-patients', units.filter(unit => unit.inClinic), 'Aucune unité en soins.'],
+    ] as const) {
+      const list = dialog.querySelector<HTMLElement>(selector)!
+      list.replaceChildren(...entries.map(row))
+      if (!entries.length) list.textContent = empty
+    }
+  }
+
+  closeButton.addEventListener('click', () => close())
+  dialog.querySelector('#clinic-back')!.addEventListener('click', () => close())
+  dialog.addEventListener('cancel', event => { event.preventDefault(); event.stopPropagation(); close() })
+  dialog.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); close() })
+  return {
+    open(source: HTMLElement) { trigger = source; progress?.refresh(); changed(); render(); if (!dialog.open) dialog.showModal(); closeButton.focus() },
+    close,
+    get isOpen() { return dialog.open },
+  }
+}

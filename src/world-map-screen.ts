@@ -5,6 +5,8 @@ import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives'
 import { SECONDARY_OBJECTIVES } from './game'
 import { missionObjective } from './interaction'
 import { getMissionRewards } from './economy'
+import { createClinicPanel } from './clinic-panel'
+import type { PlayerProgress } from './player-progress'
 
 const buildingEmblem = '<path d="m16 3 11 4v9c0 6-5 10-11 13C10 26 5 22 5 16V7Z"/><path d="M11 21V12h10v9m-7 0v-5h4v5"/>'
 const civiliansEmblem = '<circle cx="12" cy="10" r="4"/><circle cx="24" cy="13" r="3"/><path d="M4 27v-5c0-7 16-7 16 0v5m3-8c4 0 6 2 6 6v2"/>'
@@ -18,7 +20,7 @@ const objectiveEmblems = {
   escort: '<circle cx="8" cy="8" r="3"/><path d="M2 21v-4c0-6 12-6 12 0v4M7 27h7c7 0 7-15 12-15h4m-4-4 4 4-4 4"/>',
 }
 
-export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldMission) => void, back: () => void) {
+export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldMission) => void, back: () => void, progress?: PlayerProgress) {
   host.innerHTML = `
     <main class="world-screen" id="world-map-screen" lang="fr" aria-labelledby="world-title">
       <header class="world-header">
@@ -35,11 +37,12 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
           <div class="world-stage" aria-label="Régions d’Élyra">
             <img id="world-map-image" class="world-image" src="${worldMapUrl}" width="1280" height="800" alt="Six régions insulaires du monde imaginaire d’Élyra, séparées par un océan." decoding="async" draggable="false">
             ${WORLD_REGIONS.map(region => `<button class="world-capital" type="button" data-region="${region.id}" data-mission="false" style="left:${region.x}%;top:${region.y}%" disabled><span class="world-dot" aria-hidden="true"></span><span class="world-region-name">${region.name}</span></button>`).join('')}
+            <button class="world-clinic" id="world-clinic" type="button" style="left:13%;top:31%" aria-label="Clinique" aria-haspopup="dialog" aria-controls="clinic-dialog"><span class="clinic-symbol" aria-hidden="true"></span><span class="world-region-name">Clinique</span></button>
           </div>
         </div>
       </div>
       <p class="world-image-error" role="status" hidden>Le fond de carte n’a pas pu être chargé. Les capitales et les missions restent accessibles.</p>
-      <footer class="world-legend"><span><i aria-hidden="true"></i> Capitale régionale</span><span><i class="world-legend-active" aria-hidden="true"></i> Mission disponible</span><span>3 missions · Choix aléatoire</span></footer>
+      <footer class="world-legend"><span><i aria-hidden="true"></i> Capitale régionale</span><span><i class="world-legend-active" aria-hidden="true"></i> Mission disponible</span><span><b class="clinic-symbol" aria-hidden="true"></b> Clinique</span><span>3 missions · Choix aléatoire</span></footer>
       <section class="world-card" id="world-mission-card" aria-labelledby="world-card-title" hidden>
         <div class="world-card-top">
           <div><p class="world-transmission"><span class="world-signal" aria-hidden="true"><i></i><i></i><i></i></span>QG / TRANSMISSION</p><p class="world-card-region" id="world-card-region"></p></div>
@@ -62,10 +65,45 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   const card = host.querySelector<HTMLElement>('#world-mission-card')!
   const points = Array.from(host.querySelectorAll<HTMLButtonElement>('.world-capital'))
   const image = host.querySelector<HTMLImageElement>('#world-map-image')!
+  const clinicButton = host.querySelector<HTMLButtonElement>('#world-clinic')!
+  const markers = [...points, clinicButton]
+  const stage = host.querySelector<HTMLElement>('.world-stage')!
+  const frame = host.querySelector<HTMLElement>('.world-map-frame')!
   let missions: WorldMission[] = []
   let selected: WorldMission | null = null
   let anchor: HTMLButtonElement | null = null
   const text = (id: string, value: string) => { host.querySelector<HTMLElement>(id)!.textContent = value }
+  const clinic = createClinicPanel(screen, progress, () => {
+    text('#world-coins', (progress?.coins ?? 0).toLocaleString('fr'))
+    host.querySelector<HTMLElement>('#world-save-warning')!.hidden = !progress || progress.persistent
+    positionMarkers()
+  })
+
+  function positionMarkers() {
+    const bounds = stage.getBoundingClientRect()
+    if (!bounds.width) return
+    const centers = markers.map(point => ({ x: bounds.left + bounds.width * parseFloat(point.style.left) / 100, y: bounds.top + bounds.height * parseFloat(point.style.top) / 100 }))
+    let distance = Infinity
+    for (const [index, point] of centers.entries()) for (const other of centers.slice(index + 1)) distance = Math.min(distance, Math.hypot(point.x - other.x, point.y - other.y))
+    const radius = Math.min(14, distance / 3 - .5)
+    const hitSize = Math.max(24, Math.min(44, distance - 2))
+    for (const point of markers) {
+      point.style.setProperty('--point-radius', `${radius}px`)
+      point.style.width = point.style.height = `${hitSize}px`
+    }
+    const obstacles = centers.map(({ x, y }) => ({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }))
+    for (const [index, point] of markers.entries()) {
+      const label = point.querySelector<HTMLElement>('.world-region-name')!
+      const labelBounds = label.getBoundingClientRect()
+      const center = centers[index]
+      let top = center.y + radius + 8
+      for (const obstacle of [...obstacles].sort((a, b) => a.top - b.top)) {
+        if (labelBounds.left < obstacle.right && labelBounds.right > obstacle.left && top < obstacle.bottom && top + labelBounds.height > obstacle.top) top = obstacle.bottom + 6
+      }
+      label.style.top = `${top - center.y + hitSize / 2}px`
+      obstacles.push({ left: labelBounds.left, right: labelBounds.right, top, bottom: top + labelBounds.height })
+    }
+  }
 
   function positionCard() {
     if (card.hidden || !anchor) return
@@ -126,7 +164,9 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   host.querySelector('#world-card-close')!.addEventListener('click', () => closeCard(true))
   host.querySelector('#world-launch')!.addEventListener('click', () => { if (selected) choose(selected) })
   host.querySelector('#world-back')!.addEventListener('click', back)
+  clinicButton.addEventListener('click', () => { closeCard(); clinic.open(clinicButton) })
   screen.addEventListener('keydown', event => {
+    if (clinic.isOpen) return
     if (event.key === 'Tab' && anchor) {
       if (event.shiftKey && event.target === host.querySelector('#world-card-close')) {
         event.preventDefault()
@@ -139,7 +179,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
           showCard(next)
         } else {
           closeCard()
-          host.querySelector<HTMLButtonElement>('#world-back')!.focus()
+          clinicButton.focus()
         }
       }
     }
@@ -149,17 +189,21 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     if (!card.hidden) closeCard(true)
     else back()
   })
-  image.addEventListener('load', positionCard)
+  const position = () => { positionMarkers(); positionCard() }
+  image.addEventListener('load', position)
   image.addEventListener('error', () => { host.querySelector<HTMLElement>('.world-image-error')!.hidden = false })
-  window.addEventListener('resize', positionCard)
+  window.addEventListener('resize', position)
   window.addEventListener('scroll', positionCard, true)
+  new ResizeObserver(position).observe(frame)
 
   return {
     open(offers: WorldMission[], coins = 0, persistent = true) {
+      progress?.refresh()
       missions = offers
-      text('#world-coins', coins.toLocaleString('fr'))
-      host.querySelector<HTMLElement>('#world-save-warning')!.hidden = persistent
+      text('#world-coins', (progress?.coins ?? coins).toLocaleString('fr'))
+      host.querySelector<HTMLElement>('#world-save-warning')!.hidden = progress?.persistent ?? persistent
       host.hidden = false
+      positionMarkers()
       for (const point of points) {
         const mission = missions.find(item => item.region.id === point.dataset.region)
         point.disabled = !mission
@@ -183,6 +227,6 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         host.querySelector<HTMLButtonElement>('#world-back')!.focus({ preventScroll: true })
       }
     },
-    close() { host.hidden = true },
+    close() { clinic.close(false); host.hidden = true },
   }
 }

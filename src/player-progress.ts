@@ -4,7 +4,7 @@ import { OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
 
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
-export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number }
+export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, inClinic?: true }
 type MissionAttempt = { id: string, game: Game }
 type PlayerStorage = Pick<Storage, 'getItem' | 'setItem'>
 type PlayerSave = { version: 2, status: 'none' | 'active' | 'lost', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null }
@@ -56,7 +56,7 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   }
   return Array.isArray(game.pendingDeployment) && integer(game.pendingDeployment.length, 1, 4)
     && new Set(game.pendingDeployment.map(unit => unit?.rosterId)).size === game.pendingDeployment.length
-    && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health))
+    && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && !owned.inClinic))
 }
 
 export class PlayerProgress {
@@ -70,15 +70,16 @@ export class PlayerProgress {
       this.storage = storage === undefined ? globalThis.localStorage : storage
       this.persistent = Boolean(this.storage)
     } catch { /* Storage may be denied by browser privacy settings. */ }
-    this.read()
+    this.refresh()
   }
 
   get coins() { return this.state.coins }
   get units(): RosterUnit[] { return structuredClone(this.state.units) }
+  get availableUnits() { return this.units.filter(unit => !unit.inClinic) }
   get hasGame() { return this.state.status === 'active' }
   get gameOver() { return this.state.status === 'lost' }
 
-  private read() {
+  refresh() {
     if (!this.persistent || !this.storage) return
     let raw: string | null
     try { raw = this.storage.getItem(PLAYER_SAVE_KEY) }
@@ -91,8 +92,11 @@ export class PlayerProgress {
         return
       }
       if (!save || save.version !== 2 || !integer(save.coins, 0) || !['none', 'active', 'lost'].includes(save.status)
-        || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4) && integer(unit.health, 1, UNIT_STATS[unit.unitID].health))
+        || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4) && integer(unit.health, 1, UNIT_STATS[unit.unitID].health)
+          && (unit.inClinic === undefined || unit.inClinic === true && unit.health < UNIT_STATS[unit.unitID].health))
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
+        || save.units.filter(unit => unit.inClinic).length > 3
+        || save.status === 'active' && !save.units.some(unit => !unit.inClinic)
         || (save.status === 'active' ? save.units.length === 0 : save.units.length !== 0)
         || save.status === 'none' && save.coins !== 0
         || save.activeMission !== null && (save.status !== 'active' || !identifier(save.activeMission?.id) || !validInitialGame(save.activeMission.game, save.units))) {
@@ -113,10 +117,34 @@ export class PlayerProgress {
     } catch { this.persistent = false }
   }
 
+  clinicOffer(id: string): { cost: number, error: string | null } {
+    const unit = this.state.units.find(unit => unit.id === id)
+    const cost = unit ? (UNIT_STATS[unit.unitID].health - unit.health) * 5 : 0
+    const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
+      : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
+      : !unit ? 'Unité indisponible.'
+      : unit.inClinic ? 'Unité déjà en soins.'
+      : cost === 0 ? 'Cette unité est déjà à pleine santé.'
+      : this.state.units.filter(unit => unit.inClinic).length >= 3 ? 'Clinique pleine.'
+      : this.availableUnits.length <= 1 ? 'Gardez au moins une unité disponible pour partir en mission.'
+      : this.coins < cost ? 'Pièces insuffisantes.' : null
+    return { cost, error }
+  }
+
+  admitToClinic(id: string): string | null {
+    this.refresh()
+    const offer = this.clinicOffer(id)
+    if (offer.error) return offer.error
+    this.state.coins -= offer.cost
+    this.state.units.find(unit => unit.id === id)!.inClinic = true
+    this.write()
+    return null
+  }
+
   startMission(prepared: Game, unitIds: readonly string[]): MissionAttempt {
-    this.read()
+    this.refresh()
     if (!this.hasGame || this.state.activeMission || unitIds.length < 1 || unitIds.length > 4
-      || new Set(unitIds).size !== unitIds.length || unitIds.some(id => !this.state.units.some(unit => unit.id === id))
+      || new Set(unitIds).size !== unitIds.length || unitIds.some(id => !this.state.units.some(unit => unit.id === id && !unit.inClinic))
       || prepared.phase !== 'deployment' || prepared.winner !== null) throw new RangeError('Invalid campaign mission selection')
     const game = structuredClone(prepared)
     game.campaign = true
@@ -144,13 +172,18 @@ export class PlayerProgress {
   }
 
   completeMission(id: string | null, game: Game): void {
-    if (id === null || game.winner === null) return
-    this.read()
+    if (id === null || game.winner === null || game.campaign !== true) return
+    this.refresh()
     const attempt = this.state.activeMission
     if (!this.hasGame || !attempt || attempt.id !== id) return
     const engaged = new Set(attempt.game.pendingDeployment.map(unit => unit.rosterId))
     const survivors = [...game.pendingDeployment, ...game.map.flat().flatMap(cell => cell.unit?.teamID === 0 ? [cell.unit] : [])]
     this.state.units = this.state.units.flatMap(owned => {
+      if (owned.inClinic) {
+        const healed = { ...owned, health: UNIT_STATS[owned.unitID].health }
+        delete healed.inClinic
+        return [healed]
+      }
       if (!engaged.has(owned.id)) return [owned]
       const survivor = survivors.find(unit => unit.rosterId === owned.id && unit.unitID === owned.unitID && unit.health > 0)
       return survivor ? [{ ...owned, health: Math.min(survivor.health, UNIT_STATS[owned.unitID].health) }] : []

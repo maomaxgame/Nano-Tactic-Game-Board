@@ -174,3 +174,125 @@ const final = limit.startMission(source, limit.units.map(unit => unit.id))
 limit.completeMission(final.id, finish(final.game))
 assert(limit.coins === Number.MAX_SAFE_INTEGER, 'balance stays a safe exact nonnegative integer at representation limit')
 console.log('✓ campaign ownership, JSON restart, wounds/losses, reserves, game over, bonuses, stale results, reset and storage boundaries')
+
+const clinicUnits = [
+  { id: 'pusher', unitID: 3, health: 4 },
+  { id: 'rifle', unitID: 1, health: 3 },
+  { id: 'cutter', unitID: 0, health: 2 },
+  { id: 'medic', unitID: 4, health: 1 },
+  { id: 'reserve', unitID: 2, health: 6 },
+]
+function clinicFixture(coins: number, units = clinicUnits) {
+  const storage = new MemoryStorage()
+  storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ version: 2, status: 'active', coins, units, activeMission: null }))
+  return { storage, care: new PlayerProgress(storage) }
+}
+const poor = clinicFixture(29)
+const poorBefore = poor.storage.getItem(PLAYER_SAVE_KEY)
+assert(poor.care.clinicOffer('pusher').cost === 30, 'six missing Pusher HP cost exactly thirty coins')
+assert(poor.care.admitToClinic('pusher') === 'Pièces insuffisantes.', 'twenty-nine coins cannot pay a thirty-coin admission')
+assert(poor.storage.getItem(PLAYER_SAVE_KEY) === poorBefore, 'unaffordable care leaves every saved field untouched')
+const exact = clinicFixture(30)
+const staleCare = new PlayerProgress(exact.storage)
+assert(exact.care.admitToClinic('pusher') === null && exact.care.coins === 0, 'exact balance pays in full at admission')
+assert(exact.care.units.find(unit => unit.id === 'pusher')?.inClinic === true && exact.care.availableUnits.length === 4, 'patient keeps identity and wounds but leaves deployable roster')
+assert(exact.care.units.find(unit => unit.id === 'pusher')?.health === 4, 'admission does not heal early')
+const paidSave = exact.storage.getItem(PLAYER_SAVE_KEY)
+assert(exact.care.admitToClinic('pusher') !== null && staleCare.admitToClinic('pusher') !== null, 'double clicks and stale instances cannot admit a patient twice')
+assert(exact.storage.getItem(PLAYER_SAVE_KEY) === paidSave, 'duplicate admissions never write or charge again')
+const patientReload = new PlayerProgress(exact.storage)
+assert(patientReload.coins === 0 && patientReload.availableUnits.length === 4 && patientReload.units[0].inClinic, 'reload preserves payment, patient and remaining combat wait')
+const detachedPatient = patientReload.units[0]
+delete detachedPatient.inClinic
+assert(patientReload.units[0].inClinic, 'returned patient records cannot mutate saved state')
+throws(() => patientReload.startMission(source, ['pusher']), 'model blocks hospitalized unit even from an earlier selection')
+const unavailableBefore = exact.storage.getItem(PLAYER_SAVE_KEY)
+for (const id of ['foreign', 'reserve']) assert(patientReload.admitToClinic(id) !== null, 'unknown and full-health units cannot be admitted')
+assert(exact.storage.getItem(PLAYER_SAVE_KEY) === unavailableBefore, 'invalid admission preserves state')
+
+const capacity = clinicFixture(100)
+for (const id of ['pusher', 'rifle', 'cutter']) assert(capacity.care.admitToClinic(id) === null, 'three patients fit when reserve and funds remain')
+const fullBefore = capacity.storage.getItem(PLAYER_SAVE_KEY)
+assert(capacity.care.admitToClinic('medic') === 'Clinique pleine.' && capacity.storage.getItem(PLAYER_SAVE_KEY) === fullBefore, 'fourth patient refused without debit')
+const lastAvailable = clinicFixture(100, clinicUnits.slice(0, 3))
+assert(lastAvailable.care.admitToClinic('pusher') === null && lastAvailable.care.admitToClinic('rifle') === null, 'initial-size roster can hospitalize two units')
+const lastBefore = lastAvailable.storage.getItem(PLAYER_SAVE_KEY)
+assert(lastAvailable.care.admitToClinic('cutter')?.includes('au moins une unité') && lastAvailable.storage.getItem(PLAYER_SAVE_KEY) === lastBefore, 'last deployable unit stays available despite free bed and money')
+const active = lastAvailable.care.startMission(source, ['cutter'])
+assert(lastAvailable.care.admitToClinic('cutter') !== null && lastAvailable.care.resumeMission()?.id === active.id, 'admission cannot change active mission snapshot')
+lastAvailable.care.completeMission(active.id, active.game)
+assert(lastAvailable.care.units.filter(unit => unit.inClinic).length === 2, 'unfinished mission does not advance care')
+const testResult = finish(active.game)
+testResult.campaign = false
+lastAvailable.care.completeMission(active.id, testResult)
+assert(lastAvailable.care.units.filter(unit => unit.inClinic).length === 2, 'test result cannot advance campaign care even with reused token')
+const wipe = finish(active.game, 1)
+kill(wipe, 'cutter')
+lastAvailable.care.completeMission(active.id, wipe)
+assert(lastAvailable.care.hasGame && lastAvailable.care.units.length === 2 && !lastAvailable.care.gameOver, 'patients survive total deployed loss and prevent campaign game over')
+assert(lastAvailable.care.units.every(unit => !unit.inClinic && unit.health === UNIT_STATS[unit.unitID].health), 'defeat fully heals patients before evaluating total losses')
+assert(lastAvailable.care.startMission(source, ['pusher', 'rifle']).game.pendingDeployment.length === 2, 'healed patients can launch next mission')
+
+for (const winner of [0, 1] as const) {
+  const cycle = clinicFixture(100)
+  cycle.care.admitToClinic('pusher')
+  const battle = cycle.care.startMission(source, ['rifle'])
+  const result = finish(battle.game, winner)
+  cycle.care.completeMission(battle.id, result)
+  assert(cycle.care.units[0].health === 10 && !cycle.care.units[0].inClinic, 'victory and defeat both finish full care')
+  const completed = cycle.storage.getItem(PLAYER_SAVE_KEY)
+  cycle.care.completeMission(battle.id, result)
+  new PlayerProgress(cycle.storage).completeMission(battle.id, result)
+  assert(cycle.storage.getItem(PLAYER_SAVE_KEY) === completed, 'result re-render and reload cannot finish or pay twice')
+  assert(cycle.care.units[1].health === 3, 'care does not heal injured units that were not admitted')
+}
+
+const legacyClinic = clinicFixture(87)
+assert(legacyClinic.care.coins === 87 && JSON.stringify(legacyClinic.care.units) === JSON.stringify(clinicUnits), 'old version-two save keeps all units, wounds and coins without patients')
+for (const units of [
+  [{ ...clinicUnits[0], inClinic: false }, ...clinicUnits.slice(1)],
+  [{ ...clinicUnits[0], inClinic: 'yes' }, ...clinicUnits.slice(1)],
+  [{ ...clinicUnits[0], inClinic: null }, ...clinicUnits.slice(1)],
+  [{ ...clinicUnits[4], inClinic: true }, ...clinicUnits.slice(0, 3)],
+  clinicUnits.map((unit, index) => index < 4 ? { ...unit, inClinic: true } : unit),
+  clinicUnits.slice(0, 3).map(unit => ({ ...unit, inClinic: true })),
+]) {
+  const invalid = clinicFixture(100, units)
+  assert(invalid.care.corrupt && !invalid.care.hasGame, 'malformed, healthy, over-capacity or all-patient save cannot bypass admission rules')
+}
+const snapshot = clinicFixture(100)
+snapshot.care.startMission(source, ['pusher'])
+const savedSnapshot = JSON.parse(snapshot.storage.getItem(PLAYER_SAVE_KEY)!) as { units: Array<{ inClinic?: true }> }
+savedSnapshot.units[0].inClinic = true
+snapshot.storage.setItem(PLAYER_SAVE_KEY, JSON.stringify(savedSnapshot))
+assert(new PlayerProgress(snapshot.storage).corrupt, 'saved mission cannot include a hospitalized unit')
+const resetClinic = clinicFixture(100)
+resetClinic.care.admitToClinic('pusher')
+resetClinic.care.reset(() => 0)
+assert(resetClinic.care.coins === 0 && resetClinic.care.units.every(unit => !unit.inClinic), 'new campaign clears all old care and payments')
+for (const storage of [null, { getItem() { throw new Error('denied') }, setItem() { throw new Error('quota') } }]) {
+  const memory = new PlayerProgress(storage)
+  memory.reset(() => 0)
+  const ids = memory.units.map(unit => unit.id)
+  const earning = memory.startMission(source, ids)
+  const result = finish(earning.game)
+  result.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 2
+  memory.completeMission(earning.id, result)
+  assert(memory.admitToClinic(ids[0]) === null && memory.coins === 9, 'memory-only campaign pays clinic once without storage')
+  const recovery = memory.startMission(source, [ids[1]])
+  memory.completeMission(recovery.id, finish(recovery.game, 1))
+  memory.completeMission(recovery.id, finish(recovery.game, 1))
+  assert(!memory.persistent && memory.units[0].health === 5 && !memory.units[0].inClinic && memory.coins === 9, 'denied storage still heals once after combat and retains balance')
+}
+console.log('✓ clinic prices, payment, capacity, reserves, locks, reload, migration, validation, defeats and exactly-once healing')
+
+const quotaSource = clinicFixture(100)
+const quotaCare = new PlayerProgress({
+  getItem(key) { return quotaSource.storage.getItem(key) },
+  setItem() { throw new Error('quota') },
+})
+assert(quotaCare.admitToClinic('pusher') === null && !quotaCare.persistent && quotaCare.coins === 70, 'quota failure after a valid read preserves paid admission in memory')
+assert(quotaCare.admitToClinic('pusher') !== null && quotaCare.coins === 70, 'unwritten storage cannot resurrect an already paid admission')
+const quotaBattle = quotaCare.startMission(source, ['rifle'])
+quotaCare.completeMission(quotaBattle.id, finish(quotaBattle.game, 1))
+assert(quotaCare.units[0].health === 10 && !quotaCare.units[0].inClinic && quotaCare.coins === 70, 'quota failure still permits the next combat to finish care exactly once')

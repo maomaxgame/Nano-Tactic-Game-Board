@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinique — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:720px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Clinique du joueur"></iframe>
+<script type="module">
+import { PlayerProgress } from '/src/player-progress.ts'
+const key = 'nano-tactic:player', original = localStorage.getItem(key)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const preview = new URLSearchParams(location.search).has('preview')
+function restore() { if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original) }
+if (preview) window.addEventListener('pagehide', restore, { once: true })
+let doc, win, api, loads = 0
+const get = selector => doc.querySelector(selector)
+const all = selector => [...doc.querySelectorAll(selector)]
+const check = (value, message) => { if (!value) throw new Error(message) }
+const save = () => JSON.parse(localStorage.getItem(key))
+const report = text => { const row = document.createElement('li'); row.textContent = `PASS: ${text}`; document.querySelector('#results').append(row) }
+const units = [
+  { id: 'pusher', unitID: 3, health: 4 },
+  { id: 'rifle', unitID: 1, health: 3 },
+  { id: 'cutter', unitID: 0, health: 2 },
+]
+async function until(predicate, message) {
+  const deadline = performance.now() + 25000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+async function load(state, query = '') {
+  if (state) localStorage.setItem(key, JSON.stringify({ version: 2, status: 'active', coins: 30, units, activeMission: null, ...state }))
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?clinic=${++loads}&${query}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture, 'jeu chargé')
+  api = win.economyFixture
+  get(get('#menu-continue').hidden ? '#menu-new' : '#menu-continue').click()
+  await until(() => get('#world-map-image')?.naturalWidth > 0, 'carte affichée')
+}
+const buttonFor = id => all('[data-clinic-unit]').find(button => button.dataset.clinicUnit === id)
+const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+async function choose() {
+  get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'sélection ouverte')
+}
+try {
+  await load({})
+  const marker = get('#world-clinic')
+  check(marker && marker.querySelector('.clinic-symbol') && marker.textContent.includes('Clinique'), 'mini-logo clinique et libellé présents')
+  check(get('.world-legend .clinic-symbol'), 'logo présent dans la légende')
+  check(win.getComputedStyle(marker).cursor === 'pointer', 'curseur main sur la clinique')
+  const offers = api.offers
+  for (const [width, height] of [[1280, 720], [1024, 600], [640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    win.dispatchEvent(new win.Event('resize'))
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const points = all('.world-capital, #world-clinic'), crop = get('.world-map-frame').getBoundingClientRect()
+    const geometry = points.map(point => {
+      const bounds = point.getBoundingClientRect(), label = point.querySelector('.world-region-name').getBoundingClientRect()
+      const x = bounds.left + bounds.width / 2, y = bounds.top + bounds.height / 2
+      const symbol = point.querySelector('.clinic-symbol')?.getBoundingClientRect()
+      const ring = win.getComputedStyle(point, '::before')
+      const dot = point.querySelector('.world-dot')?.getBoundingClientRect()
+      const radius = symbol ? Math.hypot(symbol.width, symbol.height) / 2
+        : point.dataset.mission === 'true' ? (parseFloat(ring.width) + (ring.boxSizing === 'border-box' ? 0 : 2 * parseFloat(ring.borderLeftWidth))) / 2 : dot.width / 2 + 2
+      check(label.top >= y + radius + 3, `libellé entièrement sous ${point.textContent.trim()} à ${width}×${height}`)
+      check(label.left >= crop.left && label.right <= crop.right && label.top >= crop.top && label.bottom <= crop.bottom, `libellé non coupé à ${width}×${height}`)
+      return { x, y, radius, label }
+    })
+    for (const [index, a] of geometry.entries()) for (const b of geometry.slice(index + 1)) {
+      check(Math.hypot(a.x - b.x, a.y - b.y) + .25 >= 3 * Math.max(a.radius, b.radius), `centres espacés de trois rayons à ${width}×${height}`)
+      check(!overlap(a.label, b.label), `libellés séparés à ${width}×${height}`)
+      check(!overlap(a.label, { left: b.x - b.radius, right: b.x + b.radius, top: b.y - b.radius, bottom: b.y + b.radius }) && !overlap(b.label, { left: a.x - a.radius, right: a.x + a.radius, top: a.y - a.radius, bottom: a.y + a.radius }), 'aucun libellé ne masque un autre marqueur')
+    }
+  }
+  report('Logo, légende, curseur, libellés et règle des trois rayons sur quatre formats')
+  frame.style.width = '1280px'; frame.style.height = '720px'
+  win.dispatchEvent(new win.Event('resize'))
+  await choose()
+  get('[data-team-unit=pusher]').click(); get('#team-back').click()
+  marker.click()
+  const dialog = get('#clinic-dialog')
+  check(dialog?.open && dialog.getAttribute('aria-labelledby') === 'clinic-title', 'dialogue natif nommé ouvert au clic')
+  check(get('#world-mission-card').hidden && api.offers === offers, 'clinique ferme fiche sans consommer ni renouveler missions')
+  check(get('#clinic-coins').textContent.includes('30') && get('#clinic-occupancy').textContent === '0 / 3', 'solde et places exacts')
+  check(buttonFor('pusher').textContent.includes('30') && !buttonFor('pusher').disabled, 'six PV coûtent trente pièces, solde exact accepté')
+  buttonFor('pusher').click()
+  check(save().coins === 0 && save().units[0].inClinic && save().units[0].health === 4, 'paiement immédiat unique et guérison différée')
+  check(get('#clinic-coins').textContent.includes('0') && get('#world-coins').textContent === '0' && get('#clinic-occupancy').textContent === '1 / 3', 'panneau et carte actualisés immédiatement')
+  check(!buttonFor('pusher') && get('#clinic-patients').textContent.includes('Disponible après 1 combat'), 'patient verrouillé, sans seconde admission ni retrait')
+  check(buttonFor('rifle').disabled && get('#clinic-wounded').textContent.includes('Pièces insuffisantes'), 'admission impossible expliquée')
+  for (const [width, height] of [[640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const bounds = dialog.getBoundingClientRect(), body = get('.clinic-body')
+    check(bounds.left >= 0 && bounds.right <= width && bounds.top >= 0 && bounds.bottom <= height, 'panneau entièrement dans petit écran')
+    check(body.scrollWidth <= body.clientWidth + 1 && body.clientHeight > 20, 'contenu lisible et défilable sans débordement horizontal')
+    for (const id of ['#clinic-close', '#clinic-back']) {
+      const control = get(id).getBoundingClientRect()
+      check(control.top >= bounds.top && control.bottom <= bounds.bottom, 'fermeture accessible même sur écran court')
+    }
+    get('#clinic-patients').scrollIntoView({ block: 'nearest' })
+    check(get('#clinic-patients').getBoundingClientRect().top < body.getBoundingClientRect().bottom, 'patients accessibles par défilement')
+  }
+  frame.style.width = '1280px'; frame.style.height = '720px'
+  dialog.dispatchEvent(new win.Event('cancel', { cancelable: true }))
+  check(!dialog.open && doc.activeElement === marker && !get('#world-map-host').hidden, 'Échap ferme clinique et restaure le mini-logo sans quitter carte')
+  await choose()
+  check(!get('[data-team-unit=pusher]') && all('[data-team-unit][aria-pressed=true]').length === 0 && get('#start-mission').disabled, 'patient exclu et ancienne sélection nettoyée')
+  get('#team-back').click()
+  await load()
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '1 / 3' && save().coins === 0 && save().units[0].health === 4, 'rechargement conserve soins, délai et paiement')
+  report('Admission, prix exact, refus, état patient, focus, sélection antérieure et rechargement')
+
+  await load({ coins: 100, units: units.map((unit, index) => index < 2 ? { ...unit, inClinic: true } : unit) })
+  get('#world-clinic').click()
+  check(buttonFor('cutter').disabled && get('#clinic-wounded').textContent.includes('au moins une unité'), 'dernière unité disponible protégée même si une place reste')
+  get('#clinic-close').click()
+  await choose(); get('[data-team-unit=cutter]').click(); get('#start-mission').click()
+  await until(() => get('#map-table').getAttribute('aria-busy') === 'false', 'déploiement prêt')
+  api.game.pendingDeployment = []
+  for (const row of api.game.map) for (const cell of row) if (cell.unit?.teamID === 0 && cell.unit.rosterId) cell.unit = null
+  api.finish(1)
+  check(save().status === 'active' && save().units.length === 2 && save().units.every(unit => !unit.inClinic), 'défaite totale au combat libère patients avant perte totale')
+  check(save().units[0].health === 10 && save().units[1].health === 7, 'défaite restaure tous les PV des patients')
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden, 'carte après défaite')
+  await choose()
+  check(all('[data-team-unit]').length === 2 && all('[data-team-unit] .roster-health').every(meter => meter.getAttribute('aria-valuenow') === meter.getAttribute('aria-valuemax')), 'patients guéris réengageables immédiatement')
+  report('Réserve obligatoire et poursuite de campagne après guérison sur défaite')
+
+  await load({ coins: 100 })
+  get('#world-clinic').click()
+  const stale = buttonFor('pusher'), changed = save()
+  changed.units[0].inClinic = true; changed.coins -= 30
+  localStorage.setItem(key, JSON.stringify(changed))
+  stale.click()
+  check(save().coins === 70 && get('#clinic-patients').textContent.includes('Pusher'), 'admission périmée actualise sans double débit')
+  get('#clinic-close').click()
+  await choose(); get('[data-team-unit=rifle]').click()
+  const staleTeam = save()
+  staleTeam.units[1].inClinic = true; staleTeam.coins -= 20
+  localStorage.setItem(key, JSON.stringify(staleTeam))
+  get('#start-mission').click()
+  check(get('#team-dialog').open && !get('[data-team-unit=rifle]') && get('#start-mission').disabled && !save().activeMission, 'sélection devenue invalide refuse lancement sans erreur non gérée')
+  report('Transactions et lancement périmés protégés')
+
+  await load({ coins: 15 })
+  get('#world-clinic').click()
+  check(buttonFor('pusher').disabled, 'offre initialement trop chère')
+  get('#clinic-close').click()
+  const earnedElsewhere = save()
+  earnedElsewhere.coins = 30
+  localStorage.setItem(key, JSON.stringify(earnedElsewhere))
+  get('#world-clinic').click()
+  check(!buttonFor('pusher').disabled && get('#clinic-coins').textContent.includes('30') && get('#world-coins').textContent === '30', 'rouvrir clinique actualise fonds et offre devenue payable dans un autre onglet')
+  get('#clinic-close').click()
+  earnedElsewhere.units[1].inClinic = true
+  localStorage.setItem(key, JSON.stringify(earnedElsewhere))
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '1 / 3' && !buttonFor('rifle'), 'admission dans un autre onglet visible à la réouverture')
+  get('#clinic-close').click()
+  delete earnedElsewhere.units[1].inClinic
+  earnedElsewhere.units[1].health = 7
+  localStorage.setItem(key, JSON.stringify(earnedElsewhere))
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '0 / 3' && get('#clinic-patients').textContent.includes('Aucune unité'), 'guérison dans un autre onglet visible à la réouverture')
+  report('Réouverture actualise solde, offres, admissions et guérisons externes')
+
+  await load({ coins: 100 })
+  await choose(); get('[data-team-unit=pusher]').click()
+  const otherAttempt = new PlayerProgress(localStorage).startMission(api.offers[0].game, ['rifle'])
+  get('#start-mission').click()
+  check(!get('#main-menu').hidden && !get('#team-dialog').open && !get('#menu-continue').hidden && get('#new-unavailable').textContent.includes('déjà en cours'), 'mission démarrée dans un autre onglet propose Continuer au lieu de relancer en boucle')
+  get('#menu-continue').click()
+  await until(() => !get('.app-shell').hidden && api.game.pendingDeployment.some(unit => unit.rosterId === 'rifle'), 'mission externe reprise')
+  check(save().activeMission.id === otherAttempt.id && api.game.pendingDeployment.length === 1, 'Continuer reprend le combat externe et ne crée pas un nouveau lancement')
+  await load({ coins: 100 })
+  await choose(); get('[data-team-unit=pusher]').click()
+  localStorage.setItem(key, JSON.stringify({ version: 2, status: 'lost', coins: 100, units: [], activeMission: null }))
+  get('#start-mission').click()
+  check(!get('#main-menu').hidden && !get('#team-dialog').open && get('#menu-continue').hidden && get('#new-unavailable').textContent.length > 0, 'partie perdue dans un autre onglet ramène au menu avec explication')
+  report('Lancement périmé retrouve la mission active ou le menu après perte de partie')
+
+  await load({ coins: 100, units: [...units.map(unit => ({ ...unit, inClinic: true })), { id: 'medic', unitID: 4, health: 1 }, { id: 'reserve', unitID: 2, health: 6 }] })
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '3 / 3' && buttonFor('medic').disabled && get('#clinic-wounded').textContent.includes('Clinique pleine'), 'capacité pleine et refus explicite dans le panneau')
+  const opaque = '\"><img src=x onerror=alert(1)>'
+  await load({ units: [{ ...units[0], id: opaque }, units[1]] })
+  get('#world-clinic').click()
+  check(buttonFor(opaque) && !get('#clinic-dialog img'), 'identifiant opaque traité comme donnée, jamais comme HTML')
+  buttonFor(opaque).click()
+  check(save().units[0].id === opaque && save().units[0].inClinic, 'identité opaque conservée lors du paiement')
+  await load({}, 'denied')
+  get('#world-clinic').click()
+  check(!get('#clinic-save-warning').hidden && !get('#world-save-warning').hidden, 'sauvegarde indisponible signalée dans la carte et la clinique')
+  report('Clinique pleine, identités opaques et stockage refusé')
+
+  await load({ coins: 100, units: units.map(unit => ({ ...unit, health: [5, 7, 6, 10, 4][unit.unitID] })) })
+  get('#world-clinic').click()
+  check(get('#clinic-wounded').textContent.includes('Aucune unité blessée') && get('#clinic-patients').textContent.includes('Aucune unité en soins'), 'états vides explicites')
+  check(win.economyErrors.length === 0, 'aucune erreur de parcours')
+  if (preview) {
+    await load({ coins: 15, units: [{ id: 'cutter', unitID: 0, health: 2 }, { id: 'rifle', unitID: 1, health: 3 }, { id: 'medic', unitID: 4, health: 1, inClinic: true }] })
+    if (new URLSearchParams(location.search).has('mobile')) { frame.style.width = '320px'; frame.style.height = '480px' }
+    get('#world-clinic').click()
+  }
+  status.textContent = `PASS — ${document.querySelector('#results').children.length} groupes clinique`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally {
+  if (!preview) restore()
+}
+</script>
+</html>

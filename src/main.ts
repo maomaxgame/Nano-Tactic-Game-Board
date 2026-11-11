@@ -1355,7 +1355,7 @@ async function openWorldMap(refresh = false) {
         worldScreen!.close()
         openTeamSelection()
         sounds.play('confirm')
-      }, closeWorldMap)
+      }, closeWorldMap, playerProgress)
     } catch (error) {
       document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'La carte du monde n’a pas pu être chargée. Réessayez.'
       console.error(error)
@@ -1423,7 +1423,7 @@ document.querySelector<HTMLButtonElement>('#choose-objective')!.addEventListener
 })
 
 function openTeamSelection() {
-  const units = campaignMode ? playerProgress.units : ([0, 1, 2, 3, 4] as const).map(unitID => ({ id: String(unitID), unitID, health: UNIT_STATS[unitID].health }))
+  const units = campaignMode ? playerProgress.availableUnits : ([0, 1, 2, 3, 4] as const).map(unitID => ({ id: String(unitID), unitID, health: UNIT_STATS[unitID].health }))
   selectedTeam = selectedTeam.filter(id => units.some(unit => unit.id === id))
   document.querySelector<HTMLElement>('#team-description')!.textContent = campaignMode
     ? `Choisissez de 1 à ${TEAM_SIZE} unités de votre effectif (${units.length} disponibles). Les blessés gardent leurs PV.`
@@ -1441,7 +1441,7 @@ function openTeamSelection() {
   }))
   teamButtons = Array.from(teamChoices.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))
   updateTeamSelection()
-  teamDialog.showModal()
+  if (!teamDialog.open) teamDialog.showModal()
   teamButtons[0]?.focus()
 }
 
@@ -1488,7 +1488,18 @@ startMissionButton.addEventListener('click', () => {
   let initial = prepared
   if (campaignMode) {
     if (!prepared) return
-    const attempt = playerProgress.startMission(prepared, selectedTeam)
+    let attempt
+    try { attempt = playerProgress.startMission(prepared, selectedTeam) }
+    catch (error) {
+      if (!(error instanceof RangeError)) throw error
+      if (playerProgress.resumeMission() || !playerProgress.hasGame) {
+        teamDialog.close()
+        showMainMenu(playerProgress.hasGame
+          ? 'Une mission est déjà en cours. Choisissez Continuer pour la reprendre.'
+          : 'Cette partie n’est plus disponible. Commencez une nouvelle partie.')
+      } else openTeamSelection()
+      return
+    }
     activeMissionId = attempt.id
     initial = attempt.game
   } else activeMissionId = null
