@@ -11,9 +11,12 @@
 </style>
 <h1 id="status" role="status">Contrôles en cours…</h1>
 <ol id="results"></ol>
-<iframe title="Jeu : menu principal" src="/"></iframe>
+<iframe title="Jeu : menu principal"></iframe>
 <script type="module">
 const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const campaignKey = 'nano-tactic:player', originalCampaign = localStorage.getItem(campaignKey)
+localStorage.removeItem(campaignKey)
+frame.src = '/'
 const check = (value, message) => { if (!value) throw new Error(message) }
 async function until(predicate, message) {
   const deadline = performance.now() + 20000
@@ -36,10 +39,10 @@ try {
 
   check(get('#main-menu') && !get('#main-menu').hidden, 'menu principal affiché au démarrage')
   check(get('.app-shell').hidden, 'plateau masqué et inaccessible avant une mission')
-  check(all('#main-menu-nav > button').map(button => button.textContent.trim()).join('|') === 'Nouvelle partie|Options|Test|test map-monde', 'quatre boutons principaux dans l’ordre demandé')
+  check(get('#menu-continue').hidden && all('#main-menu-nav > button:not([hidden])').map(button => button.textContent.trim()).join('|') === 'Nouvelle partie|Options|Test|test map-monde', 'quatre boutons principaux visibles dans l’ordre demandé sans partie en cours')
   frame.style.width = '320px'; frame.style.height = '480px'
   await new Promise(requestAnimationFrame)
-  check(all('#main-menu-nav > button').every(button => { const box = button.getBoundingClientRect(); return box.left >= 0 && box.right <= 320 && box.top >= 0 && box.bottom <= 480 }), 'boutons du menu visibles à 320 × 480')
+  check(all('#main-menu-nav > button:not([hidden])').every(button => { const box = button.getBoundingClientRect(); return box.left >= 0 && box.right <= 320 && box.top >= 0 && box.bottom <= 480 }), 'boutons du menu visibles à 320 × 480')
   frame.style.width = '100%'; frame.style.height = '800px'
   get('#menu-new').click()
   await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'nouvelle partie vers carte du monde')
@@ -198,6 +201,8 @@ try {
   status.textContent = `FAIL: ${error.message}`
   status.dataset.state = 'failed'
   console.error(error)
+} finally {
+  if (originalCampaign === null) localStorage.removeItem(campaignKey); else localStorage.setItem(campaignKey, originalCampaign)
 }
 </script>
 </html>

@@ -55,7 +55,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
           </section>
         </div>
         <button class="button button--primary" id="world-launch" type="button">Choisir cette mission →</button>
-        <p class="world-card-hint">Composez ensuite votre équipe de 4 classes.</p>
+        <p class="world-card-hint">Choisissez ensuite les unités à engager dans la mission.</p>
       </section>
     </main>`
   const screen = host.querySelector<HTMLElement>('#world-map-screen')!

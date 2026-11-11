@@ -1,7 +1,7 @@
 import { createGame } from './game.js'
 import { createExampleMap } from './map.js'
 import { type Difficulty, type ObjectiveID } from './objectives.js'
-import { getMissionRewards, missionEarnings } from './economy.js'
+import { getMissionRewards, missionEarnings, squadBonus } from './economy.js'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -63,3 +63,18 @@ game.winner = 0
 delete game.mission.objective
 assert(missionEarnings(game).total === 0, 'legacy unnamed combat fixtures never fabricate an economic reward')
 console.log('✓ 21 reward combinations, secondary failure, eligible buildings, zero payouts and immutable calculation')
+
+for (const [index, amounts] of [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]].entries()) {
+  const difficulty = (index + 1) as Difficulty
+  for (const [count, expected] of amounts.entries()) {
+    const victory = finished('defend-building-timed', difficulty)
+    const base = missionEarnings(victory).total
+    const result = missionEarnings(victory, count + 1)
+    assert(squadBonus(difficulty, count + 1) === expected && result.squad === expected && result.total === base + expected, 'all twelve squad bonus cases stack with unchanged base rewards')
+    for (const winner of [1, null] as const) {
+      victory.winner = winner
+      assert(missionEarnings(victory, count + 1).total === 0, 'small squad never pays for loss or interruption')
+    }
+  }
+}
+assert(squadBonus(3, 0) === 0 && squadBonus(3, 5) === 0, 'invalid squad sizes have no bonus')

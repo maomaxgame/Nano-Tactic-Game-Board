@@ -30,7 +30,7 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
 export function unitMaxHealth(unit: GameUnit): number {
   return unit.maxHealth ?? UNIT_STATS[unit.unitID].health
 }
@@ -60,6 +60,7 @@ export type AttackForecast = {
 }
 type EnemyIntent = { attacker: GameUnit, offset: Position | null, order: number, resolved: boolean }
 export type Game = {
+  campaign?: boolean
   map: GameCell[][]
   turn: TeamID
   phase: 'deployment' | 'opening' | 'battle'
@@ -137,7 +138,7 @@ function updateResult(game: Game) {
   } else if (objective === 'escort' && (!escort || !game.pendingDeployment.length && !units.some(unit => unit.teamID === 0 && unit.unitID <= 4))) {
     game.winner = 1
     game.resultReason = !escort ? 'escort' : 'elimination'
-  } else if (!game.pendingDeployment.length && !units.some(unit => unit.teamID === 0)) {
+  } else if (!game.pendingDeployment.length && !units.some(unit => unit.teamID === 0 && (!game.campaign || unit.rosterId))) {
     game.winner = 1
     game.resultReason = 'elimination'
   } else if (objective === 'destroy-building' && buildingHealth <= 0
@@ -908,7 +909,7 @@ function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { ta
   return best
 }
 
-function planEnemyAttacks(game: Game) {
+export function planEnemyAttacks(game: Game) {
   game.enemyIntents = []
   const projected = structuredClone(game)
   if (projected.phase === 'deployment') projected.phase = 'battle'

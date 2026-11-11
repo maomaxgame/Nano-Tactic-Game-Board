@@ -8,6 +8,8 @@
 <iframe title="Menu avec chargement lent"></iframe>
 <script type="module">
 const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const campaignKey = 'nano-tactic:player', originalCampaign = localStorage.getItem(campaignKey)
+localStorage.removeItem(campaignKey)
 const check = (value, message) => { if (!value) throw new Error(message) }
 async function until(predicate) {
   const deadline = performance.now() + 20000
@@ -44,6 +46,8 @@ try {
   status.textContent = `FAIL: ${error.message}`
   status.dataset.state = 'failed'
   console.error(error)
+} finally {
+  if (originalCampaign === null) localStorage.removeItem(campaignKey); else localStorage.setItem(campaignKey, originalCampaign)
 }
 </script>
 </html>

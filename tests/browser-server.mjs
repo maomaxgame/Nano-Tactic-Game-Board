@@ -309,4 +309,4 @@ const server = await createServer({
 })
 await server.listen()
 server.printUrls()
-console.log('Browser checks: /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html, /tests/terrain-edges.html, /tests/tactical-support.html')
+console.log('Browser checks: /tests/campaign.html, /tests/economy.html, /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html, /tests/terrain-edges.html, /tests/tactical-support.html')

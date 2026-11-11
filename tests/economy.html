@@ -37,7 +37,7 @@ async function load(query = '') {
 async function launch() {
   get('.world-capital[data-mission=true]').click()
   get('#world-launch').click()
-  for (const id of [0, 1, 2, 3]) if (get(`[data-team-unit="${id}"]`).getAttribute('aria-pressed') !== 'true') get(`[data-team-unit="${id}"]`).click()
+  for (const button of doc.querySelectorAll('[data-team-unit]')) if (button.getAttribute('aria-pressed') !== 'true') button.click()
   get('#start-mission').click()
   await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'arrivées terminées')
 }
@@ -45,7 +45,7 @@ try {
   localStorage.setItem(key, JSON.stringify({ version: 1, coins: 0, activeMission: null }))
   localStorage.setItem(unrelated, 'conserver')
   await load()
-  get('#menu-world-map').click()
+  get('#menu-new').click()
   await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'carte du monde')
   check(get('#world-coins')?.textContent === '0', 'solde initial accessible dans le HUD')
 
@@ -69,12 +69,12 @@ try {
   frame.style.width = '100%'; frame.style.height = '800px'
   await api.showOffers(createWorldMissions(() => 0))
   await launch()
-  const firstToken = JSON.parse(localStorage.getItem(key)).activeMission
+  const firstToken = JSON.parse(localStorage.getItem(key)).activeMission.id
   const firstGame = api.game
   get('.settings > summary').click()
   get('#restart-match').click()
   await until(() => get('#map-table').getAttribute('aria-busy') === 'false', 'mission recommencée')
-  check(coins() === 0 && JSON.parse(localStorage.getItem(key)).activeMission !== firstToken && api.game !== firstGame, 'recommencer remplace la tentative sans pièces')
+  check(coins() === 0 && JSON.parse(localStorage.getItem(key)).activeMission.id === firstToken && api.game !== firstGame, 'recommencer restaure la même mission dans une nouvelle tentative sans pièces')
   const zoomBefore = api.zoom
   get('.map-scroll').dispatchEvent(new win.WheelEvent('wheel', { deltaY: -180, bubbles: true, cancelable: true, clientX: 250, clientY: 350 }))
   await until(() => api.zoom > zoomBefore, 'zoom changé')
@@ -107,6 +107,8 @@ try {
   const save = JSON.parse(localStorage.getItem(key))
   localStorage.setItem(key, JSON.stringify({ ...save, inventory: ['future'] }))
   get('#menu-new').click()
+  check(get('#new-game-dialog').open && coins() === 24, 'avertissement avant effacement sans changement du solde')
+  get('#confirm-new-game').click()
   await until(() => !get('#world-map-host').hidden, 'nouvelle partie')
   check(get('#world-coins').textContent === '0' && coins() === 0 && !('inventory' in JSON.parse(localStorage.getItem(key))), 'nouvelle partie remet toutes les données de progression à zéro')
   check(localStorage.getItem(unrelated) === 'conserver' && api.zoom >= zoomKept, 'données étrangères et zoom conservés')
@@ -115,9 +117,9 @@ try {
   report('Nouvelle partie : progression et données futures effacées, préférences et données étrangères conservées')
   check(win.economyErrors.length === 0, `erreurs du parcours économique : ${win.economyErrors.join('; ')}`)
 
-  localStorage.setItem(key, JSON.stringify({ version: 1, coins: 24, activeMission: null }))
+  localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), coins: 24 }))
   await load('reload')
-  get('#menu-world-map').click()
+  get('#menu-continue').click()
   await until(() => get('#world-coins') && !get('#world-map-host').hidden, 'solde rechargé')
   check(get('#world-coins').textContent === '24', 'rechargement conserve exactement le solde acquis')
   api.render()

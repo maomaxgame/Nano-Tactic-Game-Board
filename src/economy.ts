@@ -17,9 +17,14 @@ export function getMissionRewards(objective: ObjectiveID, difficulty: Difficulty
   return { primary, secondary, building }
 }
 
-export function missionEarnings(game: Game) {
+export function squadBonus(difficulty: Difficulty, count: number): number {
+  if (!Number.isInteger(count) || count < 1 || count > 4) return 0
+  return [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]][difficulty - 1][count - 1]
+}
+
+export function missionEarnings(game: Game, initialUnitCount = 0) {
   const { objective, difficulty, targetBuilding } = game.mission
-  if (game.winner !== 0 || !objective) return { primary: 0, secondary: 0, buildings: 0, savedBuildings: 0, total: 0 }
+  if (game.winner !== 0 || !objective) return { primary: 0, secondary: 0, buildings: 0, savedBuildings: 0, squad: 0, total: 0 }
   const rewards = getMissionRewards(objective, difficulty ?? 1)
   let savedBuildings = 0
   for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
@@ -30,5 +35,6 @@ export function missionEarnings(game: Game) {
   }
   const secondary = game.secondaryObjective.failed ? 0 : rewards.secondary
   const buildings = savedBuildings * rewards.building
-  return { primary: rewards.primary, secondary, buildings, savedBuildings, total: rewards.primary + secondary + buildings }
+  const squad = squadBonus(difficulty ?? 1, initialUnitCount)
+  return { primary: rewards.primary, secondary, buildings, savedBuildings, squad, total: rewards.primary + secondary + buildings + squad }
 }
