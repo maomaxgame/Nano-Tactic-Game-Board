@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Complete world map viewport checks</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:1280px;height:720px;border:0}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Carte du monde entière" src="/tests/world-map-frame.html"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+async function until(predicate) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, 'Timeout: world map ready')
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+}
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  document.querySelector('#results').append(item)
+}
+try {
+  await until(() => frame.contentDocument?.querySelector('#menu-world-map'))
+  const doc = frame.contentDocument, win = frame.contentWindow
+  const get = selector => doc.querySelector(selector)
+  get('#menu-world-map').click()
+  await until(() => get('#world-map-image')?.naturalWidth > 0)
+  const calls = win.worldRandomCalls, viewport = get('#world-map-viewport')
+  const image = get('#world-map-image'), card = get('#world-mission-card')
+  const capitals = [...doc.querySelectorAll('.world-capital')]
+  for (const [width, height] of [[1280, 720], [1024, 600], [640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    win.dispatchEvent(new win.Event('resize'))
+    await new Promise(resolve => setTimeout(resolve, 40))
+    check(doc.documentElement.scrollHeight <= height + 1, `page sans défilement vertical à ${width} × ${height}`)
+    check(viewport.scrollWidth <= viewport.clientWidth + 1 && viewport.scrollHeight <= viewport.clientHeight + 1, `carte entière sans défilement interne à ${width} × ${height}`)
+    for (const selector of ['.world-header', '.world-instructions', '.world-legend']) {
+      const box = get(selector).getBoundingClientRect()
+      check(box.top >= 0 && box.bottom <= height + 1, `${selector} reste visible à ${width} × ${height}`)
+    }
+    const area = viewport.getBoundingClientRect(), rendered = image.getBoundingClientRect()
+    const crop = get('.world-map-frame').getBoundingClientRect()
+    check(crop.left >= area.left && crop.right <= area.right && crop.top >= area.top && crop.bottom <= area.bottom, 'cadre recadré entièrement visible')
+    check(Math.abs(rendered.width / rendered.height - 1280 / 800) < .01, 'continents gardent leurs proportions')
+    const scale = rendered.width / 1280
+    check(rendered.left + 35 * scale >= crop.left && rendered.left + 1254 * scale <= crop.right && rendered.top + 60 * scale >= crop.top && rendered.top + 724 * scale <= crop.bottom, 'tous les continents et îlots extérieurs restent visibles')
+    check(Math.abs((crop.top - rendered.top) / scale - 48) < 1 && Math.abs((rendered.bottom - crop.bottom) / scale - 56) < 1, 'seules bandes d’eau du haut et du bas sont recadrées')
+    for (const point of capitals) {
+      const box = point.getBoundingClientRect()
+      check(box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.bottom, 'chaque capitale reste visible sans déplacement')
+      const label = point.querySelector('.world-region-name').getBoundingClientRect()
+      check(box.left >= crop.left && box.right <= crop.right && box.top >= crop.top && box.bottom <= crop.bottom && label.left >= crop.left && label.right <= crop.right && label.top >= crop.top && label.bottom <= crop.bottom, 'points et noms des régions ne sont pas coupés par recadrage')
+      check(Math.abs(box.left + box.width / 2 - (rendered.left + rendered.width * parseFloat(point.style.left) / 100)) < 1 && Math.abs(box.top + box.height / 2 - (rendered.top + rendered.height * parseFloat(point.style.top) / 100)) < 1, 'capitales alignées sur géographie originale')
+    }
+  }
+  report('Carte entière, côtes, îlots, capitales et commandes visibles sur quatre formats')
+
+  for (const point of capitals.filter(point => !point.disabled)) {
+    point.focus()
+    point.dispatchEvent(new win.FocusEvent('focus'))
+    check(!card.hidden && card.dataset.region === point.dataset.region, 'focus clavier conserve bonne fiche')
+    card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    check(card.hidden && doc.activeElement === point, 'Échap ferme fiche sans perdre capitale')
+    point.click()
+    check(!card.hidden && card.dataset.region === point.dataset.region, 'clic/toucher rouvre fiche')
+    const box = card.getBoundingClientRect()
+    check(box.left >= 0 && box.right <= win.innerWidth && box.top >= 0 && box.bottom <= win.innerHeight, 'fiche reste dans écran')
+  }
+  report('Fiches de mission, clic/toucher, clavier et Échap conservés')
+
+  const before = image.getBoundingClientRect()
+  viewport.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', pointerId: 41, button: 0, clientX: 150, clientY: 200 }))
+  viewport.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', pointerId: 41, buttons: 1, clientX: 70, clientY: 140 }))
+  viewport.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', pointerId: 41, button: 0, clientX: 70, clientY: 140 }))
+  viewport.scrollLeft = 100; viewport.scrollTop = 100
+  const after = image.getBoundingClientRect()
+  check(viewport.scrollLeft === 0 && viewport.scrollTop === 0 && Math.abs(before.left - after.left) < 1 && Math.abs(before.top - after.top) < 1 && !card.hidden, 'glisser ne déplace plus carte et ne ferme pas fiche')
+  check(win.worldRandomCalls === calls, 'redimensionnement et consultation conservent trois offres')
+  report('Déplacement supprimé, image fixe et offres inchangées')
+  status.textContent = `PASS — ${document.querySelector('#results').children.length} groupes de contrôles carte entière`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mission card presentation fixture</title>
+<link rel="stylesheet" href="/src/style.css">
+<div id="app"><div id="card-host"></div></div>
+<script type="module">
+import { createWorldMapScreen } from '/src/world-map-screen.ts'
+import { createGame, SECONDARY_OBJECTIVES } from '/src/game.ts'
+import { createScenario } from '/src/map.ts'
+import { WORLD_REGIONS } from '/src/world-map.ts'
+import { OBJECTIVES } from '/src/objectives.ts'
+import { missionObjective } from '/src/interaction.ts'
+const screen = createWorldMapScreen(document.querySelector('#card-host'), () => {}, () => {})
+window.renderMissionCard = (id, difficulty) => {
+  const game = createGame(createScenario(undefined, undefined, null, () => .5), () => .5, true, id, difficulty)
+  game.secondaryObjective.id = 'masterpiece'
+  screen.open([{ region: WORLD_REGIONS[0], game }])
+  document.querySelector('.world-capital[data-mission="true"]').click()
+  return { objective: OBJECTIVES.find(item => item.id === id), primary: missionObjective(game), secondary: SECONDARY_OBJECTIVES.find(item => item.id === game.secondaryObjective.id).label }
+}
+</script>
+</html>
