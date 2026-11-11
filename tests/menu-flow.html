@@ -42,8 +42,11 @@ try {
   check(all('#main-menu-nav > button').every(button => { const box = button.getBoundingClientRect(); return box.left >= 0 && box.right <= 320 && box.top >= 0 && box.bottom <= 480 }), 'boutons du menu visibles à 320 × 480')
   frame.style.width = '100%'; frame.style.height = '800px'
   get('#menu-new').click()
-  check(get('#new-unavailable').textContent.includes('Pas encore disponible') && get('.app-shell').hidden, 'nouvelle partie affiche le message sans lancer le jeu')
-  report('Menu initial et message de disponibilité')
+  await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'nouvelle partie vers carte du monde')
+  check(get('#world-coins').textContent === '0' && get('.app-shell').hidden, 'nouvelle partie ouvre la carte du monde avec zéro pièce avant le choix de mission')
+  get('#world-back').click()
+  check(!get('#main-menu').hidden, 'retour au menu principal depuis la nouvelle partie')
+  report('Menu initial et nouvelle partie avec solde nul')
 
   get('#menu-options').click()
   check(get('#options-dialog')?.open, 'Options ouvre les réglages depuis le menu principal')

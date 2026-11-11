@@ -197,6 +197,8 @@ try {
       report('Assaut : seconde annonce T9 et nettoyage complet après défaite avant T10')
 
       async function cancelDraft(ids, resize = false) {
+        const completed = win.fixtureGame
+        const snapshot = JSON.stringify(completed)
         get('#new-match').click()
         card('escort').click()
         get('#choose-objective').click()
@@ -210,6 +212,17 @@ try {
         get('#team-back').click()
         get('#objective-back').click()
         check(!get('#battle-result').hidden, 'annuler la nouvelle mission revient au résultat')
+        check(win.fixtureGame === completed && JSON.stringify(completed) === snapshot, 'annuler une équipe différente ou incomplète conserve intégralement la mission terminée')
+        check(get('#restart-match').disabled && get('#open-size').disabled, 'mission terminée : aucun redémarrage ni redimensionnement')
+        get('#restart-match').click()
+        check(win.fixtureGame === completed, 'une mission terminée ne peut pas être rejouée après annulation')
+        // Continue into a fresh mission before testing its in-progress restart and resize controls.
+        get('#new-match').click()
+        card(completed.mission.objective).click()
+        get('#choose-objective').click()
+        for (const button of doc.querySelectorAll('[data-team-unit][aria-pressed="true"]')) button.click()
+        chooseTeam()
+        await until(ready, 'nouvelle mission après annulation')
         get('.settings > summary').click()
         if (resize) {
           get('#open-game-options').click()

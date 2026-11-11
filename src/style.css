@@ -141,6 +141,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .result-index { color: #adbfaf; font: 700 10px/1.4 'Courier New', monospace; letter-spacing: .08em; }
 #result-label { margin: 18px 0 10px; color: #d1eaa0; font: 900 clamp(32px, 6vw, 54px)/1 'Courier New', monospace; letter-spacing: .08em; text-transform: uppercase; animation: result-entrance 260ms ease-out both; }
 #result-detail { margin: 0 0 24px; color: #e2eadb; font-size: 13px; line-height: 1.4; }
+#result-rewards { color: #f4df9b; font-size: 12px; line-height: 1.6; }
+#result-save-warning { color: #ffb29c; font-size: 12px; }
 .battle-result #new-match { min-width: 170px; }
 .battle-result[data-outcome='defeat'] .battle-result-panel { border-color: #d18e78; box-shadow: inset 0 4px #ff9e8d, 0 12px 40px #0009; }
 .battle-result[data-outcome='defeat'] #result-label { color: #ffb29c; }

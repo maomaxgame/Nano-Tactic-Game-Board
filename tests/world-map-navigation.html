@@ -27,9 +27,13 @@ try {
     check(entry.disabled, 'premier chargement de la carte en cours')
     doc.querySelector(`#${id}`).click()
     await until(() => !entry.disabled)
-    check(doc.querySelector('#world-map-host').hidden, `${id} conserve la priorité sur le chargement de carte`)
-    if (dialog) check(doc.querySelector(`#${dialog}`).open, `${id} conserve son dialogue actif`)
-    else check(!doc.querySelector('#main-menu').hidden, 'Nouvelle partie conserve le menu principal')
+    if (dialog) {
+      check(doc.querySelector('#world-map-host').hidden, `${id} conserve la priorité sur le chargement de carte`)
+      check(doc.querySelector(`#${dialog}`).open, `${id} conserve son dialogue actif`)
+    } else {
+      await until(() => !doc.querySelector('#world-map-host').hidden)
+      check(doc.querySelector('#main-menu').hidden && doc.querySelector('#world-coins').textContent === '0', 'Nouvelle partie remplace la demande en cours avec une partie à zéro pièce')
+    }
     const item = document.createElement('li')
     item.textContent = `PASS: ${id} pendant import retardé`
     document.querySelector('#results').append(item)

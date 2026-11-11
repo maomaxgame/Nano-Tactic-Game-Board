@@ -4,6 +4,7 @@ import { WORLD_REGIONS, type WorldMission } from './world-map'
 import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives'
 import { SECONDARY_OBJECTIVES } from './game'
 import { missionObjective } from './interaction'
+import { getMissionRewards } from './economy'
 
 const buildingEmblem = '<path d="m16 3 11 4v9c0 6-5 10-11 13C10 26 5 22 5 16V7Z"/><path d="M11 21V12h10v9m-7 0v-5h4v5"/>'
 const civiliansEmblem = '<circle cx="12" cy="10" r="4"/><circle cx="24" cy="13" r="3"/><path d="M4 27v-5c0-7 16-7 16 0v5m3-8c4 0 6 2 6 6v2"/>'
@@ -22,8 +23,12 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     <main class="world-screen" id="world-map-screen" lang="fr" aria-labelledby="world-title">
       <header class="world-header">
         <div><p class="world-eyebrow">COMMANDEMENT / RECONNAISSANCE</p><h1 id="world-title">Élyra<span> / Carte du monde</span></h1></div>
-        <button class="button button--secondary" id="world-back" type="button">← Menu principal</button>
+        <div class="world-header-actions">
+          <p class="world-wallet" role="status" aria-live="polite" aria-atomic="true"><span class="sr-only">Solde : </span><span id="world-coins">0</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M14.5 8.5h-3a2 2 0 0 0 0 4h1a2 2 0 0 1 0 4h-3M12 6v12"/></svg><span class="sr-only"> pièces</span></p>
+          <button class="button button--secondary" id="world-back" type="button">← Menu principal</button>
+        </div>
       </header>
+      <p class="world-save-warning" id="world-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
       <p class="world-instructions" id="world-instructions">Trois missions disponibles. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.</p>
       <div class="world-viewport" id="world-map-viewport" role="region" aria-label="Carte du monde d’Élyra" aria-describedby="world-instructions">
         <div class="world-map-frame">
@@ -42,7 +47,13 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         </div>
         <div class="world-card-heading"><span class="world-objective-emblem" id="world-objective-emblem" aria-hidden="true"></span><div><p class="world-eyebrow" id="world-objective-mode"></p><h2 id="world-card-title"></h2></div></div>
         <p class="world-difficulty" id="world-difficulty"></p>
-        <dl><div class="world-brief world-brief--primary"><dt>Objectif principal</dt><dd id="world-primary"></dd></div><div class="world-brief"><dt>Objectif secondaire</dt><dd id="world-secondary"></dd></div></dl>
+        <div class="world-card-body" tabindex="0" role="region" aria-label="Objectifs et gains possibles">
+          <dl><div class="world-brief world-brief--primary"><dt>Objectif principal</dt><dd id="world-primary"></dd></div><div class="world-brief"><dt>Objectif secondaire</dt><dd id="world-secondary"></dd></div></dl>
+          <section class="world-rewards" aria-labelledby="world-rewards-title">
+            <h3 id="world-rewards-title">Gains possibles · en cas de victoire</h3>
+            <dl><div><dt>Objectif principal</dt><dd id="world-reward-primary"></dd></div><div><dt>Bonus secondaire</dt><dd id="world-reward-secondary"></dd></div><div><dt>Bâtiment sauvé</dt><dd id="world-reward-building"></dd></div></dl>
+          </section>
+        </div>
         <button class="button button--primary" id="world-launch" type="button">Choisir cette mission →</button>
         <p class="world-card-hint">Composez ensuite votre équipe de 4 classes.</p>
       </section>
@@ -91,6 +102,11 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     text('#world-difficulty', `Difficulté ${difficulty.id} / 3 · ${difficulty.label}`)
     text('#world-primary', missionObjective(game))
     text('#world-secondary', SECONDARY_OBJECTIVES.find(item => item.id === game.secondaryObjective.id)!.label)
+    const rewards = getMissionRewards(objective.id, difficulty.id)
+    text('#world-reward-primary', `${rewards.primary} pièces`)
+    text('#world-reward-secondary', `+${rewards.secondary} pièces`)
+    text('#world-reward-building', `+${rewards.building} pièces / bâtiment`)
+    host.querySelector<HTMLElement>('.world-card-body')!.scrollTop = 0
     points.forEach(item => item.setAttribute('aria-expanded', String(item === point)))
     card.hidden = false
     positionCard()
@@ -139,8 +155,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   window.addEventListener('scroll', positionCard, true)
 
   return {
-    open(offers: WorldMission[]) {
+    open(offers: WorldMission[], coins = 0, persistent = true) {
       missions = offers
+      text('#world-coins', coins.toLocaleString('fr'))
+      host.querySelector<HTMLElement>('#world-save-warning')!.hidden = persistent
       host.hidden = false
       for (const point of points) {
         const mission = missions.find(item => item.region.id === point.dataset.region)

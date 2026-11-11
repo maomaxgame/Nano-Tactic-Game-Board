@@ -1,0 +1,34 @@
+import type { Game } from './game.js'
+import type { Difficulty, ObjectiveID } from './objectives.js'
+
+// primary, secondary, per surviving building; source: documents/my_request/economical_system/economical_mission.md
+const missionRewards = {
+  'defend-building-timed': [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
+  'defend-building-unlimited': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
+  'defend-civilians-timed': [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
+  'defend-civilians-unlimited': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
+  'mini-boss': [[20, 10, 2], [30, 15, 3], [40, 25, 5]],
+  'destroy-building': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
+  escort: [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
+} as const
+
+export function getMissionRewards(objective: ObjectiveID, difficulty: Difficulty) {
+  const [primary, secondary, building] = missionRewards[objective][difficulty - 1]
+  return { primary, secondary, building }
+}
+
+export function missionEarnings(game: Game) {
+  const { objective, difficulty, targetBuilding } = game.mission
+  if (game.winner !== 0 || !objective) return { primary: 0, secondary: 0, buildings: 0, savedBuildings: 0, total: 0 }
+  const rewards = getMissionRewards(objective, difficulty ?? 1)
+  let savedBuildings = 0
+  for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
+    // The assault target is the only hostile building in the current map model.
+    const excludedTarget = (objective.startsWith('defend-building') || objective === 'destroy-building')
+      && targetBuilding?.row === row && targetBuilding.column === column
+    if ((cell.buildingID === 1 || cell.buildingID === 2) && cell.buildingHealth !== null && cell.buildingHealth > 0 && !excludedTarget) savedBuildings++
+  }
+  const secondary = game.secondaryObjective.failed ? 0 : rewards.secondary
+  const buildings = savedBuildings * rewards.building
+  return { primary: rewards.primary, secondary, buildings, savedBuildings, total: rewards.primary + secondary + buildings }
+}

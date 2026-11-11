@@ -7,9 +7,14 @@
   background: #142128;
   color: #e8eee7;
 }
-.world-header, .world-instructions, .world-viewport, .world-legend, .world-image-error { width: 100%; max-width: 1120px; margin-inline: auto; }
-.world-header, .world-instructions, .world-legend, .world-image-error { flex-shrink: 0; }
+.world-header, .world-instructions, .world-viewport, .world-legend, .world-image-error, .world-save-warning { width: 100%; max-width: 1120px; margin-inline: auto; }
+.world-header, .world-instructions, .world-legend, .world-image-error, .world-save-warning { flex-shrink: 0; }
 .world-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.world-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.world-wallet { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin: 0; color: #f4df9b; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.world-wallet svg { flex: 0 0 23px; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+#world-coins { overflow-wrap: anywhere; }
+.world-save-warning { color: #f2ccaa; font-size: 12px; }
 .world-eyebrow { margin: 0; color: #b5c4b9; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
 .world-header h1 { margin: 10px 0; font-size: clamp(28px, 4vw, 42px); font-weight: 650; }
 .world-header h1 span { color: #a0b2ad; font-size: .45em; font-weight: 400; }
@@ -49,6 +54,8 @@
 .world-image-error { color: #f2ccaa; font-size: 13px; }
 .world-card {
   position: fixed;
+  display: flex;
+  flex-direction: column;
   z-index: 50;
   width: min(360px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -61,6 +68,15 @@
   color: #e8eee7;
   box-shadow: 0 16px 40px #06111390;
 }
+.world-card > * { flex-shrink: 0; }
+.world-card .world-card-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: 14px; }
+.world-card-body:focus-visible { outline-offset: -2px; }
+.world-rewards { padding-top: 10px; border-top: 1px solid #526b6b; }
+.world-rewards h3 { margin: 0 0 8px; color: #afc2b8; font-size: 10px; font-weight: 600; }
+.world-card .world-rewards dl { gap: 5px; margin: 0; }
+.world-rewards dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.world-card .world-rewards dt { font-size: 9px; letter-spacing: 0; text-transform: none; }
+.world-card .world-rewards dd { flex-shrink: 0; margin: 0; color: #f4df9b; font-size: 11px; font-variant-numeric: tabular-nums; }
 .world-card[data-difficulty='1'] { --difficulty-color: #83cf91; }
 .world-card[data-difficulty='2'] { --difficulty-color: #eeae51; }
 .world-card[data-difficulty='3'] { --difficulty-color: #eb7e75; }
@@ -86,8 +102,10 @@
 .world-card .button { width: 100%; min-height: 44px; }
 .world-card-hint { margin: 10px 0 0; color: #afc2b8; font-size: 10px; text-align: center; }
 @media (max-width: 600px) {
-  .world-header { align-items: flex-start; flex-direction: column; gap: 8px; }
-  .world-header .button { min-height: 40px; }
+  .world-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+  .world-header-actions { display: contents; }
+  .world-wallet { grid-column: 2; grid-row: 1; margin-top: 10px; font-size: 14px; }
+  .world-header .button { grid-column: 1 / -1; width: fit-content; min-height: 40px; }
   .world-instructions { margin-block: 14px; font-size: 12px; }
   .world-region-name { top: 35px; font-size: 9px; padding: 2px 4px; }
   .world-legend { gap: 14px; font-size: 10px; }

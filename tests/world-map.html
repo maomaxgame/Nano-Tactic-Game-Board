@@ -50,6 +50,7 @@ try {
   const calls = win.worldRandomCalls
   active[0].dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
   check(!card.hidden && card.dataset.region === active[0].dataset.region, 'survol affiche la bonne fiche')
+  check(get('#world-coins') && ['primary', 'secondary', 'building'].every(kind => get(`#world-reward-${kind}`).textContent.includes('pièces')), 'solde et trois gains possibles accessibles dans la fiche')
   const firstPreview = card.textContent
   card.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
   check(!card.hidden, 'fiche reste consultable quand le curseur la rejoint')

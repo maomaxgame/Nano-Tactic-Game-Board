@@ -23,6 +23,8 @@ import fireArtworkUrl from './assets/fire-frames.svg'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
 import { createWorldMissions, type WorldMission } from './world-map'
+import { missionEarnings } from './economy'
+import { PlayerProgress } from './player-progress'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const TEAM_SIZE = 4
@@ -103,7 +105,9 @@ app.innerHTML = `
           <span class="result-index">COMMANDEMENT / RAPPORT DE MISSION</span>
           <div role="status" aria-live="polite" aria-atomic="true"><h1 id="result-label"></h1><p id="result-detail"></p></div>
           <p id="result-secondary" lang="fr"></p>
-          <button class="button button--primary" id="new-match" type="button">Nouvelle partie <span aria-hidden="true">↗</span></button>
+          <p id="result-rewards" lang="fr"></p>
+          <p id="result-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
+          <button class="button button--primary" id="new-match" type="button">Continuer <span aria-hidden="true">↗</span></button>
         </div>
       </section>
     </main>
@@ -246,6 +250,8 @@ let selectedWorldMission: WorldMission | null = null
 let missionFromWorld = false
 let worldScreenLoading = false
 let worldOpenRequested = false
+const playerProgress = new PlayerProgress()
+let activeMissionId: string | null = null
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
@@ -882,9 +888,12 @@ function renderMap(focus?: Position) {
     : 'Déploiement terminé. Ajustez ou confirmez : les ennemis se déplacent et annoncent leurs actions.'
   startBattleButton.hidden = !deploying
   startBattleButton.disabled = !canStartBattle(game) || playback.busy
+  document.querySelector<HTMLButtonElement>('#restart-match')!.disabled = game.winner !== null && !playback.busy
+  document.querySelector<HTMLButtonElement>('#open-size')!.disabled = game.winner !== null && !playback.busy
   endTurnButton.innerHTML = game.turn === 1 && displayedGame.winner === null ? 'Tour ennemi…' : 'Fin du tour <span aria-hidden="true">↗</span>'
   const outcome = battleResult(game, playback.busy)
   const enteringResult = resultPanel.hidden && outcome !== null
+  if (outcome !== null) playerProgress.completeMission(activeMissionId, game)
   resultPanel.hidden = outcome === null
   syncMusic()
   mapScroll.inert = outcome !== null
@@ -895,6 +904,9 @@ function renderMap(focus?: Position) {
     resultLabel.textContent = outcome.label
     resultDetail.textContent = outcome.detail
     document.querySelector<HTMLElement>('#result-secondary')!.textContent = secondary.text
+    const earned = missionEarnings(game)
+    document.querySelector<HTMLElement>('#result-rewards')!.textContent = `Gains : +${earned.total} pièces · Principal : ${earned.primary} · Bonus secondaire : ${earned.secondary} · Bâtiments sauvés : ${earned.savedBuildings} (+${earned.buildings} pièces). Solde : ${playerProgress.coins} pièces.`
+    document.querySelector<HTMLElement>('#result-save-warning')!.hidden = playerProgress.persistent
     newMatchButton.focus({ preventScroll: true })
   }
   const stageMessage = arrivingTeam !== null ? `Arrivée des unités ${arrivingTeam === 0 ? 'alliées' : 'ennemies'}.` : visual?.kind === 'attack' && strikeStage
@@ -1114,6 +1126,7 @@ function startMatch(map: Cell[][], message: string, prepared?: import('./game').
   setupMap = map
   game = prepared ? structuredClone(prepared) : createGame(setupMap, Math.random, true, selectedObjective, selectedDifficulty)
   if (missionTeam.length === TEAM_SIZE) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
+  activeMissionId = playerProgress.startMission()
   selected = null
   aiming = false
   hoveredCell = null
@@ -1206,7 +1219,16 @@ function closeObjectivePicker() {
 }
 
 document.querySelector<HTMLButtonElement>('#menu-new')!.addEventListener('click', () => {
-  document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Pas encore disponible'
+  clearTimers()
+  finishPan()
+  playerProgress.reset()
+  activeMissionId = null
+  selectedTeam = []
+  missionTeam = []
+  missionFromWorld = false
+  updateTeamSelection()
+  document.querySelector<HTMLElement>('#new-unavailable')!.textContent = ''
+  void openWorldMap(true)
   sounds.play('confirm')
 })
 menuTest.addEventListener('click', () => {
@@ -1223,12 +1245,12 @@ function closeWorldMap() {
 }
 
 async function openWorldMap(refresh = false) {
-  if (worldScreenLoading) return
   worldOpenRequested = true
   if (refresh) {
     worldMissions = null
     selectedWorldMission = null
   }
+  if (worldScreenLoading) return
   if (!worldScreen) {
     worldScreenLoading = true
     menuWorldMap.disabled = true
@@ -1254,13 +1276,13 @@ async function openWorldMap(refresh = false) {
   worldMissions ??= createWorldMissions()
   mainMenu.hidden = true
   appShell.hidden = true
-  worldScreen.open(worldMissions)
+  worldScreen.open(worldMissions, playerProgress.coins, playerProgress.persistent)
   syncMusic()
 }
 menuWorldMap.addEventListener('click', () => { void openWorldMap() })
 mainMenu.addEventListener('click', event => {
   const button = (event.target as Element).closest('button')
-  if (button && button !== menuWorldMap) worldOpenRequested = false
+  if (button && button !== menuWorldMap && button.id !== 'menu-new') worldOpenRequested = false
 })
 function openOptions(fromGame: boolean) {
   optionsFromGame = fromGame
@@ -1497,6 +1519,7 @@ app.addEventListener('click', (event) => {
 
 form.addEventListener('submit', (event) => {
   event.preventDefault()
+  if (game.winner !== null && !playback.busy) return
   const rows = rowsInput.valueAsNumber
   const columns = columnsInput.valueAsNumber
   if (!isValidDimensions(rows, columns)) {
@@ -1748,6 +1771,7 @@ function returnToWorld() {
 }
 newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => {
+  if (game.winner !== null && !playback.busy) return
   const prepared = missionFromWorld ? selectedWorldMission?.game : undefined
   startMatch(prepared?.map ?? createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Mission recommencée. Placez vos soldats puis confirmez le déploiement.', prepared)
 })

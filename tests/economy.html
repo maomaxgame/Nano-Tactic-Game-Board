@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contrôles du système économique</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:800px;border:1px solid #82998e}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : économie"></iframe>
+<script type="module">
+import { createGame } from '/src/game.ts'
+import { createScenario } from '/src/map.ts'
+import { OBJECTIVES } from '/src/objectives.ts'
+import { WORLD_REGIONS, createWorldMissions } from '/src/world-map.ts'
+
+const key = 'nano-tactic:player', unrelated = 'economy-test:unrelated'
+const original = localStorage.getItem(key), otherOriginal = localStorage.getItem(unrelated)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+let doc, win, api
+const get = selector => doc.querySelector(selector)
+const coins = () => JSON.parse(localStorage.getItem(key)).coins
+async function load(query = '') {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?${query}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture, 'jeu chargé')
+  api = win.economyFixture
+  win.focus()
+}
+async function launch() {
+  get('.world-capital[data-mission=true]').click()
+  get('#world-launch').click()
+  for (const id of [0, 1, 2, 3]) if (get(`[data-team-unit="${id}"]`).getAttribute('aria-pressed') !== 'true') get(`[data-team-unit="${id}"]`).click()
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'arrivées terminées')
+}
+try {
+  localStorage.setItem(key, JSON.stringify({ version: 1, coins: 0, activeMission: null }))
+  localStorage.setItem(unrelated, 'conserver')
+  await load()
+  get('#menu-world-map').click()
+  await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'carte du monde')
+  check(get('#world-coins')?.textContent === '0', 'solde initial accessible dans le HUD')
+
+  const primary = [[15,25,35],[10,20,30],[15,25,35],[10,20,30],[20,30,40],[10,20,30],[15,25,35]]
+  const secondary = [[5,10,20],[5,10,20],[5,10,20],[5,10,20],[10,15,25],[5,10,20],[5,10,20]]
+  for (const [index, objective] of OBJECTIVES.entries()) for (const difficulty of [1, 2, 3]) {
+    const offer = { region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, objective.id, difficulty) }
+    await api.showOffers([offer])
+    get('.world-capital[data-mission=true]').click()
+    check(get('#world-reward-primary').textContent === `${primary[index][difficulty - 1]} pièces`, `${objective.id}/${difficulty}: récompense principale`)
+    check(get('#world-reward-secondary').textContent === `+${secondary[index][difficulty - 1]} pièces`, `${objective.id}/${difficulty}: bonus secondaire`)
+    check(get('#world-reward-building').textContent === `+${[2,3,5][difficulty - 1]} pièces / bâtiment`, `${objective.id}/${difficulty}: bonus par bâtiment`)
+    check(coins() === 0, 'consulter une fiche ne crédite aucune pièce')
+    frame.style.width = '320px'; frame.style.height = '480px'
+    win.dispatchEvent(new win.Event('resize'))
+    await new Promise(requestAnimationFrame)
+    const card = get('#world-mission-card').getBoundingClientRect(), launch = get('#world-launch').getBoundingClientRect()
+    check(card.left >= 0 && card.right <= 320 && card.top >= 0 && card.bottom <= 480 && launch.top >= 0 && launch.bottom <= 480, `${objective.id}/${difficulty}: fiche et choix visibles à 320 × 480`)
+  }
+  report('21 combinaisons : gains exacts, consultation sans crédit et fiches mobiles avec lancement visible')
+  frame.style.width = '100%'; frame.style.height = '800px'
+  await api.showOffers(createWorldMissions(() => 0))
+  await launch()
+  const firstToken = JSON.parse(localStorage.getItem(key)).activeMission
+  const firstGame = api.game
+  get('.settings > summary').click()
+  get('#restart-match').click()
+  await until(() => get('#map-table').getAttribute('aria-busy') === 'false', 'mission recommencée')
+  check(coins() === 0 && JSON.parse(localStorage.getItem(key)).activeMission !== firstToken && api.game !== firstGame, 'recommencer remplace la tentative sans pièces')
+  const zoomBefore = api.zoom
+  get('.map-scroll').dispatchEvent(new win.WheelEvent('wheel', { deltaY: -180, bubbles: true, cancelable: true, clientX: 250, clientY: 350 }))
+  await until(() => api.zoom > zoomBefore, 'zoom changé')
+  const zoomKept = api.zoom
+  api.finish(0)
+  check(coins() === 24 && get('#result-rewards').textContent.includes('24 pièces'), 'victoire : 15 + 5 + 2 × 2 pièces, rapport affiché')
+  const completedGame = api.game
+  check(get('#restart-match').disabled, 'recommencer désactivé après résultat')
+  get('#restart-match').click()
+  check(api.game === completedGame, 'recommencer ne peut pas relancer une mission terminée')
+  api.render(); api.render()
+  check(coins() === 24, 'plusieurs rendus ne doublent pas la récompense')
+  const oldOffers = api.offers
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden, 'continuer après victoire')
+  check(get('#world-coins').textContent === '24' && api.offers !== oldOffers, 'continuer conserve le solde et propose de nouvelles missions')
+  await launch()
+  api.finish(1)
+  check(coins() === 24 && get('#result-rewards').textContent.includes('0 pièce'), 'défaite sans gain ni perte du solde')
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden, 'continuer après défaite')
+  check(get('#world-coins').textContent === '24', 'défaite mène aux nouvelles missions avec solde conservé')
+  report('Tentative recommencée, victoire, crédit unique, défaite et continuation avec nouvelles missions')
+
+  get('#world-back').click()
+  get('#menu-options').click()
+  get('#audio-volume').value = '37'
+  get('#audio-volume').dispatchEvent(new win.Event('input', { bubbles: true }))
+  get('#music-toggle').click(); get('#sfx-toggle').click(); get('#options-back').click()
+  const save = JSON.parse(localStorage.getItem(key))
+  localStorage.setItem(key, JSON.stringify({ ...save, inventory: ['future'] }))
+  get('#menu-new').click()
+  await until(() => !get('#world-map-host').hidden, 'nouvelle partie')
+  check(get('#world-coins').textContent === '0' && coins() === 0 && !('inventory' in JSON.parse(localStorage.getItem(key))), 'nouvelle partie remet toutes les données de progression à zéro')
+  check(localStorage.getItem(unrelated) === 'conserver' && api.zoom >= zoomKept, 'données étrangères et zoom conservés')
+  get('#world-back').click(); get('#menu-options').click()
+  check(get('#audio-volume').value === '37' && get('#music-toggle').getAttribute('aria-pressed') === 'false' && get('#sfx-toggle').getAttribute('aria-pressed') === 'false', 'nouvelle partie conserve volume, musique et bruitages')
+  report('Nouvelle partie : progression et données futures effacées, préférences et données étrangères conservées')
+  check(win.economyErrors.length === 0, `erreurs du parcours économique : ${win.economyErrors.join('; ')}`)
+
+  localStorage.setItem(key, JSON.stringify({ version: 1, coins: 24, activeMission: null }))
+  await load('reload')
+  get('#menu-world-map').click()
+  await until(() => get('#world-coins') && !get('#world-map-host').hidden, 'solde rechargé')
+  check(get('#world-coins').textContent === '24', 'rechargement conserve exactement le solde acquis')
+  api.render()
+  check(coins() === 24, 'rechargement et rendu ne recréditent aucun ancien résultat')
+  await load('denied')
+  get('#menu-new').click()
+  await until(() => get('#world-coins') && !get('#world-map-host').hidden, 'stockage refusé')
+  check(get('#world-coins').textContent === '0' && !get('#world-save-warning').hidden, 'stockage refusé : jeu accessible, avertissement visible')
+  await launch()
+  api.finish(0)
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden, 'solde en mémoire')
+  check(get('#world-coins').textContent === '24', 'stockage refusé : victoire conserve les pièces en mémoire')
+  check(win.economyErrors.length === 0, `erreurs sans stockage : ${win.economyErrors.join('; ')}`)
+  report('Rechargement sans double crédit et jeu utilisable avec sauvegarde refusée')
+  status.textContent = `PASS — ${results.children.length} groupes de contrôles économiques`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original)
+  if (otherOriginal === null) localStorage.removeItem(unrelated); else localStorage.setItem(unrelated, otherOriginal)
+}
+</script>
+</html>

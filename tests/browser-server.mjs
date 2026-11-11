@@ -10,12 +10,26 @@ const server = await createServer({
   plugins: [{
     name: 'browser-test-fixtures',
     resolveId(id) {
-      if (/^\/tests\/(game-main|map-fixture|game-fixture|world-main|slow-world-map)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
+      if (/^\/tests\/(game-main|map-fixture|game-fixture|world-main|slow-world-map|economy-main)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
     },
     async load(id) {
       if (!id.startsWith(fixturePrefix)) return
       const [path, query] = id.split('?')
       const mode = new URLSearchParams(query).get('fixture') ?? 'authored'
+      if (path.endsWith('/economy-main.ts')) {
+        this.addWatchFile(`${root}src/main.ts`)
+        return (await readFile(`${root}src/main.ts`, 'utf8'))
+          .replaceAll("from './", "from '/src/")
+          .replaceAll("import('./", "import('/src/")
+          .replace("import './style.css'", "import '/src/style.css'") + `
+            window.economyFixture = {
+              get game() { return game }, get zoom() { return zoom }, get offers() { return worldMissions },
+              render() { renderMap() },
+              finish(winner) { game.winner = winner; renderMap() },
+              async showOffers(offers) { worldMissions = offers; await openWorldMap() },
+            }
+          `
+      }
       if (path.endsWith('/slow-world-map.ts')) return `
         await new Promise(resolve => setTimeout(resolve, 600))
         export { createWorldMapScreen } from '/src/world-map-screen.ts'

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Économie — jeu de contrôle</title>
+<div id="app"></div>
+<script>
+Math.random = () => 0
+window.economyErrors = []
+window.addEventListener('error', event => window.economyErrors.push(event.message))
+window.addEventListener('unhandledrejection', event => window.economyErrors.push(String(event.reason)))
+if (new URLSearchParams(location.search).has('denied')) {
+  Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError') } })
+}
+</script>
+<script type="module" src="/tests/economy-main.ts"></script>
+</html>
