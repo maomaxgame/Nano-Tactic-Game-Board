@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contrôles map-monde</title>
+<style>
+body { margin: 16px; color: #e4e9df; background: #172a28; font: 14px system-ui; }
+iframe { width: 100%; height: 800px; border: 1px solid #82998e; }
+li { margin-block: 8px; }
+[data-state='failed'] { color: #ffaaa0; }
+</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : map-monde" src="/tests/world-map-frame.html"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    check(performance.now() < deadline, `Timeout: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+function report(message) {
+  const item = document.createElement('li')
+  item.textContent = `PASS: ${message}`
+  results.append(item)
+}
+try {
+  await until(() => frame.contentDocument?.querySelector('#menu-test'), 'chargement du jeu')
+  const doc = frame.contentDocument, win = frame.contentWindow
+  win.focus()
+  const get = selector => doc.querySelector(selector)
+  const all = selector => [...doc.querySelectorAll(selector)]
+  const worldResources = () => win.performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'img' && /world-map[^/]*\.(webp|png)/.test(entry.name))
+  const entry = get('#menu-world-map')
+  check(entry && entry.textContent === 'test map-monde' && get('#menu-test').nextElementSibling === entry, 'bouton map-monde immédiatement après Test')
+  check(worldResources().length === 0, 'fond absent des ressources du menu initial')
+  entry.click()
+  await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'ouverture map-monde')
+  const image = get('#world-map-image'), card = get('#world-mission-card')
+  await until(() => image.complete && image.naturalWidth > 0, 'image stockée chargée')
+  const capitals = all('.world-capital'), active = all('.world-capital[data-mission="true"]')
+  check(capitals.length === 6 && active.length === 3, 'six capitales visibles, trois missions distinctes')
+  check(new Set(active.map(point => point.dataset.region)).size === 3, 'une mission par région')
+  check(capitals.every(point => point.getBoundingClientRect().width >= 24), 'points disposent de cibles utilisables')
+  report('Menu dédié, chargement différé, monde fixe et trois capitales actives')
+
+  const calls = win.worldRandomCalls
+  active[0].dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  check(!card.hidden && card.dataset.region === active[0].dataset.region, 'survol affiche la bonne fiche')
+  const firstPreview = card.textContent
+  card.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  check(!card.hidden, 'fiche reste consultable quand le curseur la rejoint')
+  get('#world-card-close').click()
+  check(card.hidden, 'fermeture explicite de la fiche')
+  active[1].focus()
+  active[1].dispatchEvent(new win.FocusEvent('focus'))
+  check(!card.hidden && card.dataset.region === active[1].dataset.region, `focus clavier affiche la fiche : attendu ${active[1].dataset.region}, reçu ${card.dataset.region}, focus ${doc.activeElement?.dataset.region}, document actif ${doc.hasFocus()}`)
+  card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  check(card.hidden && doc.activeElement === active[1], 'Échap ferme la fiche et restaure le focus sans la rouvrir')
+  active[0].click()
+  check(card.textContent === firstPreview, 'toucher/clic retrouve la même offre')
+  check(win.worldRandomCalls === calls, 'consulter les offres ne tire aucun nouveau paramètre')
+  report('Survol, transition vers fiche, clavier, Échap et activation tactile sans nouveau tirage')
+
+  for (const point of active) {
+    point.focus()
+    point.dispatchEvent(new win.FocusEvent('focus'))
+    point.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    check(doc.activeElement === get('#world-card-close') && card.dataset.region === point.dataset.region, 'Tab rejoint la fiche de chaque mission sans changer de capitale')
+    get('#world-card-close').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    check(doc.activeElement === point, 'Maj+Tab retourne à la capitale associée')
+  }
+  report('Navigation Tab et Maj+Tab conserve chacune des trois missions')
+
+  frame.style.width = '320px'; frame.style.height = '480px'
+  win.dispatchEvent(new win.Event('resize'))
+  await new Promise(requestAnimationFrame)
+  for (const point of active) {
+    point.click()
+    const box = card.getBoundingClientRect(), launch = get('#world-launch').getBoundingClientRect()
+    check(box.left >= 0 && box.right <= 320 && box.top >= 0 && box.bottom <= 480, 'fiche contenue dans écran 320 × 480')
+    check(launch.top >= 0 && launch.bottom <= 480, 'bouton de lancement visible sur petit écran')
+  }
+  check(win.worldRandomCalls === calls, 'redimensionner ne change pas les missions')
+  frame.style.width = '100%'; frame.style.height = '800px'
+  win.dispatchEvent(new win.Event('resize'))
+  active[0].click()
+  const expected = { objective: card.dataset.objective, difficulty: card.dataset.difficulty, secondary: get('#world-secondary').textContent, primary: get('#world-primary').textContent }
+  get('#world-launch').click()
+  check(get('#team-dialog').open && get('#world-map-host').hidden, 'mission choisie ouvre composition équipe existante')
+  get('#team-back').click()
+  await until(() => !get('#world-map-host').hidden, 'retour équipe vers carte')
+  check(win.worldRandomCalls === calls && card.dataset.objective === expected.objective, 'retour équipe conserve les trois offres')
+  get('#world-launch').click()
+  for (const id of [0, 1, 3, 4]) get(`[data-team-unit="${id}"]`).click()
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'déploiement de mission choisie')
+  check(win.worldRandomCalls === calls, 'lancement utilise la mission préparée sans nouveau tirage')
+  check(get('#mission-objective').textContent === expected.primary, 'objectif principal préparé conservé exactement')
+  check(get('#secondary-objective').textContent.includes(expected.secondary), 'objectif secondaire annoncé conservé exactement')
+  check(get('#mission-status').textContent.includes(['Facile', 'Moyen', 'Difficile'][Number(expected.difficulty) - 1]), 'difficulté annoncée conservée')
+  check(all('#unit-roster [data-unit-id]').map(point => point.dataset.unitId).filter(id => Number(id) <= 4).sort().join(',') === '0,1,3,4', 'choix des quatre classes conservé')
+  report('Fiches mobiles, choix équipe, retour sans tirage et lancement conforme aux objectifs annoncés')
+
+  const beforeRestart = get('#mission-objective').textContent
+  get('.settings > summary').click(); get('#restart-match').click()
+  check(get('#mission-objective').textContent === beforeRestart && get('#secondary-objective').textContent.includes(expected.secondary), 'recommencer conserve mission préparée et objectif secondaire')
+  get('.settings > summary').click(); get('#quit-match').click()
+  await until(() => !get('#world-map-host').hidden, 'quitter mission vers carte')
+  check(win.worldRandomCalls > calls && all('.world-capital[data-mission="true"]').length === 3, 'retour mission génère trois nouvelles offres')
+  check(all('.world-capital').map(point => point.dataset.region).join(',') === capitals.map(point => point.dataset.region).join(','), 'monde et capitales restent identiques')
+  check(worldResources().length === 1, 'même image réutilisée sans nouveau chargement')
+  get('#world-back').click()
+  check(!get('#main-menu').hidden && doc.activeElement === entry, 'retour menu et focus restauré')
+  get('#menu-test').click()
+  check(get('#objective-dialog').open, 'Test conserve le choix manuel des objectifs et difficultés')
+  report('Redémarrage, retour avec nouvelles offres, image réutilisée et Test manuel préservé')
+  status.textContent = `PASS — ${results.children.length} groupes de contrôles map-monde`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

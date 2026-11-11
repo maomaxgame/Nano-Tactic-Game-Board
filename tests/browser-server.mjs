@@ -10,12 +10,23 @@ const server = await createServer({
   plugins: [{
     name: 'browser-test-fixtures',
     resolveId(id) {
-      if (/^\/tests\/(game-main|map-fixture|game-fixture)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
+      if (/^\/tests\/(game-main|map-fixture|game-fixture|world-main|slow-world-map)\.ts(?:\?|$)/.test(id)) return `${root}${id.slice(1)}`
     },
     async load(id) {
       if (!id.startsWith(fixturePrefix)) return
       const [path, query] = id.split('?')
       const mode = new URLSearchParams(query).get('fixture') ?? 'authored'
+      if (path.endsWith('/slow-world-map.ts')) return `
+        await new Promise(resolve => setTimeout(resolve, 600))
+        export { createWorldMapScreen } from '/src/world-map-screen.ts'
+      `
+      if (path.endsWith('/world-main.ts')) {
+        this.addWatchFile(`${root}src/main.ts`)
+        return (await readFile(`${root}src/main.ts`, 'utf8'))
+          .replaceAll("from './", "from '/src/")
+          .replace("import './style.css'", "import '/src/style.css'")
+          .replaceAll("import('./world-map-screen')", "import('/tests/slow-world-map.ts')")
+      }
       if (path.endsWith('/game-main.ts')) {
         this.addWatchFile(`${root}src/main.ts`)
         const source = await readFile(`${root}src/main.ts`, 'utf8') + `
@@ -42,6 +53,7 @@ const server = await createServer({
           }
         `
         return source.replaceAll("from './", "from '/src/")
+          .replaceAll("import('./", "import('/src/")
           .replace("import './style.css'", "import '/src/style.css'")
           .replace("from '/src/map'", `from '/tests/map-fixture.ts?fixture=${encodeURIComponent(mode)}'`)
           .replace("from '/src/game'", `from '/tests/game-fixture.ts?fixture=${encodeURIComponent(mode)}'`)

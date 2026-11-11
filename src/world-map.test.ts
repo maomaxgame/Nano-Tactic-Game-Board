@@ -1,0 +1,62 @@
+import * as world from './world-map.js'
+import { SECONDARY_OBJECTIVES, deploymentCells, deployUnit, canStartBattle, type Game } from './game.js'
+import { EXAMPLE_MAP_SIZE } from './map.js'
+import { OBJECTIVES } from './objectives.js'
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+type Region = { id: string, name: string, x: number, y: number }
+const api = world as { WORLD_REGIONS?: readonly Region[], createWorldMissions?: (random?: () => number) => { region: Region, game: Game }[] }
+assert(typeof api.createWorldMissions === 'function', 'world map must prepare three mission offers before selection')
+assert(api.WORLD_REGIONS && api.WORLD_REGIONS.length >= 3, 'world needs fixed named capital regions')
+const createWorldMissions = api.createWorldMissions
+const regions = JSON.stringify(api.WORLD_REGIONS)
+const objectives = new Set<string>(), difficulties = new Set<number>(), secondary = new Set<string>()
+
+function seeded(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+for (let seed = 1; seed <= 70; seed++) {
+  const offers = createWorldMissions(seeded(seed))
+  assert(offers.length === 3, 'exactly three offers')
+  assert(new Set(offers.map(offer => offer.region.id)).size === 3, 'missions occupy distinct capitals')
+  assert(new Set(offers.map(offer => offer.game.mission.objective)).size === 3, 'no duplicate objective configurations')
+  assert(JSON.stringify(offers) === JSON.stringify(createWorldMissions(seeded(seed))), 'injected randomness reproduces complete prepared missions')
+  for (const { region, game } of offers) {
+    assert(api.WORLD_REGIONS.some(item => item.id === region.id), 'use a known fixed region')
+    assert(region.x > 0 && region.x < 100 && region.y > 0 && region.y < 100, 'capital positions fit the image')
+    assert(OBJECTIVES.some(item => item.id === game.mission.objective), 'reuse supported objective')
+    assert([1, 2, 3].includes(game.mission.difficulty!), 'reuse supported difficulty')
+    assert(SECONDARY_OBJECTIVES.some(item => item.id === game.secondaryObjective.id), 'secondary goal is selected before launch')
+    assert(game.phase === 'deployment' && game.winner === null, 'offer starts as playable deployment')
+    assert(game.map.length === EXAMPLE_MAP_SIZE.rows && game.map.every(row => row.length === EXAMPLE_MAP_SIZE.columns), 'reuse tactical dimensions')
+    objectives.add(game.mission.objective!)
+    difficulties.add(game.mission.difficulty!)
+    secondary.add(game.secondaryObjective.id)
+    const clone = structuredClone(game)
+    assert(clone !== game && clone.map !== game.map, 'launch copy does not share mutable offer state')
+    assert(clone.enemyIntents.every(intent => clone.map.some(row => row.some(cell => cell.unit === intent.attacker))), 'cloning retains enemy-intent identity')
+    while (clone.pendingDeployment.length) {
+      const position = deploymentCells(clone).find(at => !clone.map[at.row][at.column].unit)
+      assert(position && deployUnit(clone, null, position), 'complete army has valid deployment positions')
+    }
+    assert(canStartBattle(clone), 'prepared mission can enter battle')
+    assert(game.pendingDeployment.length === 5, 'testing launch never changes the advertised offer')
+    if (game.mission.objective === 'escort') {
+      const route = game.mission.escortRoute!
+      assert(route.length > 1 && route.every(at => game.map[at.row][at.column].groundTypeID !== 4), 'escort has a traversable precomputed route')
+    }
+  }
+}
+assert(objectives.size === OBJECTIVES.length && difficulties.size === 3 && secondary.size === SECONDARY_OBJECTIVES.length, 'all existing objectives, levels and secondary goals remain available to random offers')
+for (const roll of [0, .999999]) {
+  assert(createWorldMissions(() => roll).length === 3, 'constant randomness terminates without duplicate retry loops')
+}
+assert(JSON.stringify(api.WORLD_REGIONS) === regions, 'generating offers preserves world geography')
+console.log('✓ three stable, distinct world offers reuse all mission systems and clone into playable deployments')

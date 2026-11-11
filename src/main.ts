@@ -22,6 +22,7 @@ import pusherArtworkUrl from './assets/pusher-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
+import { createWorldMissions, type WorldMission } from './world-map'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const TEAM_SIZE = 4
@@ -35,10 +36,12 @@ app.innerHTML = `
         <button class="button button--primary" id="menu-new" type="button">Nouvelle partie</button>
         <button class="button button--secondary" id="menu-options" type="button">Options</button>
         <button class="button button--secondary" id="menu-test" type="button">Test</button>
+        <button class="button button--secondary" id="menu-world-map" type="button">test map-monde</button>
       </nav>
       <p class="main-menu-message" id="new-unavailable" role="status" aria-live="polite"></p>
     </section>
   </main>
+  <div id="world-map-host" hidden></div>
   <div class="app-shell" hidden>
     <section class="mission-panel" aria-label="Mission" lang="fr">
       <p class="mission-status" id="mission-status"></p>
@@ -164,6 +167,8 @@ app.innerHTML = `
 const mainMenu = document.querySelector<HTMLElement>('#main-menu')!
 const appShell = document.querySelector<HTMLElement>('.app-shell')!
 const menuTest = document.querySelector<HTMLButtonElement>('#menu-test')!
+const menuWorldMap = document.querySelector<HTMLButtonElement>('#menu-world-map')!
+const worldMapHost = document.querySelector<HTMLElement>('#world-map-host')!
 const menuOptions = document.querySelector<HTMLButtonElement>('#menu-options')!
 const table = document.querySelector<HTMLTableElement>('#map-table')!
 const intentPaths = document.querySelector<SVGSVGElement>('#intent-paths')!
@@ -235,6 +240,12 @@ let objectiveFromMainMenu = false
 let optionsFromGame = false
 let sizeFromOptions = false
 let objectiveIndex = 0
+let worldScreen: ReturnType<typeof import('./world-map-screen').createWorldMapScreen> | null = null
+let worldMissions: WorldMission[] | null = null
+let selectedWorldMission: WorldMission | null = null
+let missionFromWorld = false
+let worldScreenLoading = false
+let worldOpenRequested = false
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
@@ -1096,12 +1107,12 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
   return true
 }
 
-function startMatch(map: Cell[][], message: string) {
+function startMatch(map: Cell[][], message: string, prepared?: import('./game').Game) {
   clearTimers()
   finishPan()
   dragged = false
   setupMap = map
-  game = createGame(setupMap, Math.random, true, selectedObjective, selectedDifficulty)
+  game = prepared ? structuredClone(prepared) : createGame(setupMap, Math.random, true, selectedObjective, selectedDifficulty)
   if (missionTeam.length === TEAM_SIZE) game.pendingDeployment = game.pendingDeployment.filter(unit => missionTeam.includes(unit.unitID))
   selected = null
   aiming = false
@@ -1198,7 +1209,59 @@ document.querySelector<HTMLButtonElement>('#menu-new')!.addEventListener('click'
   document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Pas encore disponible'
   sounds.play('confirm')
 })
-menuTest.addEventListener('click', () => openObjectivePicker(true))
+menuTest.addEventListener('click', () => {
+  selectedWorldMission = null
+  openObjectivePicker(true)
+})
+
+function closeWorldMap() {
+  worldOpenRequested = false
+  worldScreen?.close()
+  mainMenu.hidden = false
+  menuWorldMap.focus()
+  sounds.play('back')
+}
+
+async function openWorldMap(refresh = false) {
+  if (worldScreenLoading) return
+  worldOpenRequested = true
+  if (refresh) {
+    worldMissions = null
+    selectedWorldMission = null
+  }
+  if (!worldScreen) {
+    worldScreenLoading = true
+    menuWorldMap.disabled = true
+    try {
+      const { createWorldMapScreen } = await import('./world-map-screen')
+      if (!worldOpenRequested) return
+      worldScreen = createWorldMapScreen(worldMapHost, mission => {
+        selectedWorldMission = mission
+        worldScreen!.close()
+        teamDialog.showModal()
+        teamButtons[0].focus()
+        sounds.play('confirm')
+      }, closeWorldMap)
+    } catch (error) {
+      document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'La carte du monde n’a pas pu être chargée. Réessayez.'
+      console.error(error)
+      return
+    } finally {
+      worldScreenLoading = false
+      menuWorldMap.disabled = false
+    }
+  }
+  worldMissions ??= createWorldMissions()
+  mainMenu.hidden = true
+  appShell.hidden = true
+  worldScreen.open(worldMissions)
+  syncMusic()
+}
+menuWorldMap.addEventListener('click', () => { void openWorldMap() })
+mainMenu.addEventListener('click', event => {
+  const button = (event.target as Element).closest('button')
+  if (button && button !== menuWorldMap) worldOpenRequested = false
+})
 function openOptions(fromGame: boolean) {
   optionsFromGame = fromGame
   gameSettings.hidden = !fromGame
@@ -1239,6 +1302,7 @@ objectiveCards.forEach((card, index) => {
 document.querySelector<HTMLButtonElement>('#objective-prev')!.addEventListener('click', () => selectObjective(objectiveIndex - 1))
 document.querySelector<HTMLButtonElement>('#objective-next')!.addEventListener('click', () => selectObjective(objectiveIndex + 1))
 document.querySelector<HTMLButtonElement>('#choose-objective')!.addEventListener('click', () => {
+  selectedWorldMission = null
   objectiveDialog.close()
   teamDialog.showModal()
   teamButtons[0].focus()
@@ -1262,21 +1326,26 @@ teamButtons.forEach(button => button.addEventListener('click', () => {
 }))
 function returnToObjectives() {
   teamDialog.close()
-  objectiveDialog.showModal()
-  selectObjective(objectiveIndex)
+  if (selectedWorldMission) void openWorldMap()
+  else {
+    objectiveDialog.showModal()
+    selectObjective(objectiveIndex)
+  }
   sounds.play('back')
 }
 document.querySelector<HTMLButtonElement>('#team-back')!.addEventListener('click', returnToObjectives)
 teamDialog.addEventListener('cancel', event => { event.preventDefault(); returnToObjectives() })
 startMissionButton.addEventListener('click', () => {
   if (selectedTeam.length !== TEAM_SIZE) return
-  selectedObjective = OBJECTIVES[objectiveIndex].id
-  selectedDifficulty = pickerDifficulty
+  const prepared = selectedWorldMission?.game
+  missionFromWorld = Boolean(prepared)
+  selectedObjective = prepared?.mission.objective ?? OBJECTIVES[objectiveIndex].id
+  selectedDifficulty = prepared?.mission.difficulty ?? pickerDifficulty
   missionTeam = [...selectedTeam]
   teamDialog.close()
   mainMenu.hidden = true
   appShell.hidden = false
-  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Placez vos soldats puis confirmez le déploiement.')
+  startMatch(prepared?.map ?? createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Nouvelle mission. Placez vos soldats puis confirmez le déploiement.', prepared)
 })
 
 document.querySelector<HTMLButtonElement>('#open-size')!.addEventListener('click', () => {
@@ -1395,6 +1464,7 @@ app.addEventListener('contextmenu', (event) => {
   else if (optionsDialog.open) closeOptions()
   else if (teamDialog.open) returnToObjectives()
   else if (objectiveDialog.open) closeObjectivePicker()
+  else if (!worldMapHost.hidden) closeWorldMap()
   else if (settings.open) {
     settings.open = false
     sounds.play('back')
@@ -1665,13 +1735,27 @@ async function beginEnemyTurn(opening = false) {
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
-  openObjectivePicker()
+  if (missionFromWorld) returnToWorld()
+  else openObjectivePicker()
+}
+function returnToWorld() {
+  clearTimers()
+  finishPan()
+  settings.open = false
+  appShell.hidden = true
+  syncMusic()
+  void openWorldMap(true)
 }
 newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => {
-  startMatch(createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Mission recommencée. Placez vos soldats puis confirmez le déploiement.')
+  const prepared = missionFromWorld ? selectedWorldMission?.game : undefined
+  startMatch(prepared?.map ?? createScenario(EXAMPLE_MAP_SIZE.rows, EXAMPLE_MAP_SIZE.columns, setupMap), 'Mission recommencée. Placez vos soldats puis confirmez le déploiement.', prepared)
 })
 document.querySelector<HTMLButtonElement>('#quit-match')!.addEventListener('click', () => {
+  if (missionFromWorld) {
+    returnToWorld()
+    return
+  }
   appShell.hidden = true
   mainMenu.hidden = false
   settings.open = false

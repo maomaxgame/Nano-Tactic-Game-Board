@@ -1,5 +1,9 @@
 # Original map artwork
 
+## Élyra world map (2026-11-11)
+
+Original static menu cartography, generated once with built-in ImageGen. Exact prompt, retained source, inspected capital positions and encoding command: [world-map artwork](artwork/world-map/README.md). Runtime `src/assets/world-map.webp`: 1280 × 800, 32,836 bytes. No new tactical sprites or animations; capital points, rings and cards use DOM/CSS.
+
 The atlases in `src/assets/` were generated with the built-in image generation tool. The second image uses the first as a style reference.
 
 ## Mission objective characters (2026-11-09)

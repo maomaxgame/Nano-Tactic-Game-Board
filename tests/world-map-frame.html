@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World map test fixture</title>
+<div id="app"></div>
+<script type="module">
+let seed = 714
+window.worldRandomCalls = 0
+Math.random = () => {
+  window.worldRandomCalls++
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+  return seed / 4294967296
+}
+if (new URLSearchParams(location.search).has('slow')) await import('/tests/world-main.ts')
+else await import('/src/main.ts')
+</script>
+</html>

@@ -36,7 +36,7 @@ try {
 
   check(get('#main-menu') && !get('#main-menu').hidden, 'menu principal affiché au démarrage')
   check(get('.app-shell').hidden, 'plateau masqué et inaccessible avant une mission')
-  check(all('#main-menu-nav > button').map(button => button.textContent.trim()).join('|') === 'Nouvelle partie|Options|Test', 'trois boutons principaux dans l’ordre demandé')
+  check(all('#main-menu-nav > button').map(button => button.textContent.trim()).join('|') === 'Nouvelle partie|Options|Test|test map-monde', 'quatre boutons principaux dans l’ordre demandé')
   frame.style.width = '320px'; frame.style.height = '480px'
   await new Promise(requestAnimationFrame)
   check(all('#main-menu-nav > button').every(button => { const box = button.getBoundingClientRect(); return box.left >= 0 && box.right <= 320 && box.top >= 0 && box.bottom <= 480 }), 'boutons du menu visibles à 320 × 480')
