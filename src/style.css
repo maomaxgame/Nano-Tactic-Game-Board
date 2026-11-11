@@ -433,7 +433,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .team-choice .team-selected { font-weight: 700; }
 .team-choice[aria-pressed='true'] { border-color: #b1e4e4; background: #24434d; box-shadow: inset 0 0 0 1px #b1e4e4; }
 .team-choice:disabled { cursor: not-allowed; opacity: .55; }
-.team-count { margin-bottom: 0; }
+.team-bonus { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 14px 16px; border: 1px solid #e5bf6580; border-radius: 6px; background: linear-gradient(115deg, #67502059, #26362e66); box-shadow: 0 0 24px #e8bd4914, inset 0 1px #fff3ce1c; }
+.team-bonus-emblem { display: grid; flex: 0 0 38px; height: 38px; place-items: center; border: 1px solid #edce8066; border-radius: 50%; color: #ffe3a2; background: #e9bd4821; font-size: 26px; text-shadow: 0 0 12px #ffd27699; }
+.team-bonus-copy { display: grid; gap: 3px; min-width: 0; }
+.team-bonus-label { color: #efd296; font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+.team-bonus-value { color: #ffe2a0; font-size: 24px; line-height: 1.2; text-shadow: 0 0 16px #ffd06a40; }
+.team-bonus-detail { color: #cfc6b0; font-size: 12px; line-height: 1.4; }
 #objective-description { max-width: 65ch; color: #b9c9cd; line-height: 1.5; }
 .objective-cards { display: flex; gap: 16px; margin: 24px 0 12px; padding: 6px 2px 18px; overflow-x: auto; list-style: none; scroll-snap-type: x mandatory; }
 .objective-cards li { flex: 0 0 min(320px, 78vw); scroll-snap-align: center; }

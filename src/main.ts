@@ -167,10 +167,13 @@ app.innerHTML = `
   <dialog class="team-dialog" id="team-dialog" aria-labelledby="team-title" aria-describedby="team-description" lang="fr">
     <p class="dialog-index">COMPOSITION DE L’ÉQUIPE</p>
     <h2 id="team-title">Choisissez votre équipe</h2>
-    <p id="team-description">Sélectionnez quatre classes différentes pour cette mission.</p>
+    <p class="sr-only" id="team-description">Sélectionnez quatre classes différentes pour cette mission.</p>
     <div class="team-choices" aria-label="Unités disponibles"></div>
-    <p class="team-count" id="team-count" role="status" aria-live="polite">0 / ${TEAM_SIZE} classes sélectionnées</p>
-    <p id="team-bonus" role="status" aria-live="polite" hidden></p>
+    <p class="sr-only" id="team-count" role="status" aria-live="polite">0 / ${TEAM_SIZE} classes sélectionnées</p>
+    <div class="team-bonus" id="team-bonus" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <span class="team-bonus-emblem" aria-hidden="true">✦</span>
+      <div class="team-bonus-copy"><span class="team-bonus-label">Bonus optionnel</span><strong class="team-bonus-value">+0 pièces</strong><span class="team-bonus-detail">Groupe réduit · en cas de victoire</span></div>
+    </div>
     <div class="dialog-actions"><button class="button button--secondary" id="team-back" type="button">Retour</button><button class="button button--primary" id="start-mission" type="button" disabled>Commencer la mission</button></div>
   </dialog>
 `
@@ -1431,8 +1434,9 @@ function updateTeamSelection() {
   startMissionButton.disabled = campaignMode ? selectedTeam.length < 1 || selectedTeam.length > TEAM_SIZE : selectedTeam.length !== TEAM_SIZE
   document.querySelector<HTMLElement>('#team-count')!.textContent = `${selectedTeam.length} / ${TEAM_SIZE} ${campaignMode ? 'unités' : 'classes'} sélectionnées`
   const bonus = document.querySelector<HTMLElement>('#team-bonus')!
-  bonus.hidden = !campaignMode
-  bonus.textContent = `Bonus de groupe réduit en cas de victoire : +${squadBonus(selectedWorldMission?.game.mission.difficulty ?? pickerDifficulty, selectedTeam.length)} pièces.`
+  const amount = squadBonus(selectedWorldMission?.game.mission.difficulty ?? pickerDifficulty, selectedTeam.length)
+  bonus.hidden = !campaignMode || amount <= 0
+  bonus.querySelector<HTMLElement>('.team-bonus-value')!.textContent = `+${amount} pièces`
 }
 teamChoices.addEventListener('click', event => {
   const button = (event.target as Element).closest<HTMLButtonElement>('[data-team-unit]')

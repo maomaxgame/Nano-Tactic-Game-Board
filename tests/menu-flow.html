@@ -109,6 +109,8 @@ try {
   choose(1).click()
   check(!get('#start-mission').disabled && pressed().join(',') === '0,1,2,4', 'quatre classes différentes autorisent le départ')
   check(get('#team-description').textContent.includes('quatre') && get('#team-count').textContent.includes('4 / 4'), 'instruction et compteur indiquent quatre classes')
+  check(['#team-description', '#team-count'].every(selector => get(selector).getBoundingClientRect().width <= 1 && !get(selector).hidden), 'instructions et compteur restent accessibles sans encombrer la sélection')
+  check(get('#team-bonus').hidden, 'mode Test sans encart de récompense')
   choose(3).click()
   check(pressed().join(',') === '0,1,2,4', 'une cinquième classe ne peut pas être ajoutée')
   choose(2).click()
