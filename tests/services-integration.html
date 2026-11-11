@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Services Test et campagne — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:760px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Jeu avec services Test et campagne"></iframe>
+<script type="module">
+import { PlayerProgress } from '/src/player-progress.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const key = 'nano-tactic:player', original = localStorage.getItem(key)
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+const get = selector => frame.contentDocument.querySelector(selector)
+const all = selector => [...frame.contentDocument.querySelectorAll(selector)]
+const save = () => JSON.parse(localStorage.getItem(key))
+let api, loads = 0
+async function until(predicate, message) {
+  const deadline = performance.now() + 25000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+async function load(query = '') {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?services=${++loads}&${query}`
+  await loaded
+  await until(() => frame.contentWindow.economyFixture, 'jeu chargé')
+  api = frame.contentWindow.economyFixture
+}
+async function world() { await until(() => !get('#world-map-host').hidden && get('#world-map-image')?.naturalWidth, 'carte affichée') }
+async function choose() {
+  get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'sélection ouverte')
+}
+async function launch() {
+  await choose()
+  all('[data-team-unit]').slice(0, 2).forEach(button => button.click())
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && api.game.campaign && get('#map-table').getAttribute('aria-busy') === 'false', 'combat prêt')
+}
+async function externalTierCheck(completedCombats, roll, expected, teamAlreadyOpen) {
+  const fresh = new PlayerProgress(localStorage)
+  fresh.reset(() => 0)
+  localStorage.setItem(key, JSON.stringify({ ...save(), completedCombats, servicesRevealed: true, barracksStock: [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] }))
+  await load(`random=${roll}`); get('#menu-continue').click(); await world()
+  if (teamAlreadyOpen) {
+    await choose()
+    all('[data-team-unit]').slice(0, 2).forEach(button => button.click())
+  } else get('.world-capital[data-mission=true]').click()
+  const elsewhere = new PlayerProgress(localStorage)
+  const attempt = elsewhere.startMission(api.offers[0].game, [elsewhere.availableUnits[0].id])
+  const result = structuredClone(attempt.game)
+  result.winner = 1
+  elsewhere.completeMission(attempt.id, result)
+  get(teamAlreadyOpen ? '#start-mission' : '#world-launch').click()
+  check(!get('#team-dialog').open, `offre périmée au palier ${completedCombats} rejetée avant lancement`)
+  await world()
+  check(!get('#team-dialog').open && !save().activeMission && api.offers.every(offer => offer.game.mission.difficulty === expected), `palier externe ${completedCombats} → ${completedCombats + 1} actualisé avant lancement`)
+}
+try {
+  if (!new URLSearchParams(location.search).has('cache')) {
+  localStorage.removeItem(key)
+  await load()
+  get('#menu-test').click()
+  check(get('#test-open-clinic') && get('#test-open-barracks'), 'écran Test propose directement les deux services')
+  check(get('#test-service-coins').textContent.includes('300'), 'session Test commence avec trois cents pièces')
+  get('#test-open-clinic').click()
+  check(get('#test-clinic-dialog').open && get('#test-clinic-coins').textContent.includes('300'), 'clinique Test accessible sans combat')
+  const care = get('#test-clinic-dialog [data-clinic-unit]')
+  check(care && !care.disabled && care.textContent.includes('10'), 'unité blessée et soin réel disponibles')
+  care.click()
+  check(get('#test-clinic-coins').textContent.includes('290'), 'soin Test débite dix pièces')
+  get('#test-clinic-back').click()
+  check(get('#objective-dialog').open && frame.contentDocument.activeElement === get('#test-open-clinic'), 'retour au choix Test avec focus restauré')
+  get('#test-open-barracks').click()
+  check(get('#test-barracks-coins').textContent.includes('290'), 'caserne partage le portefeuille restant de la clinique')
+  get('#test-barracks-dialog [data-recruit-unit="0"]').click()
+  check(get('#test-barracks-coins').textContent.includes('190'), 'recrutement Test débite le même portefeuille')
+  get('#test-barracks-back').click(); get('#test-open-barracks').click()
+  check(get('#test-barracks-coins').textContent.includes('190') && get('#test-barracks-dialog [data-recruit-unit="0"]').disabled, 'réouverture ne restaure ni les pièces ni le stock vendu')
+  get('#test-barracks-back').click(); get('#objective-back').click()
+  check(localStorage.getItem(key) === null, 'accès Test sans campagne ne crée aucune sauvegarde')
+  report('Deux services Test immédiats, soins réels, portefeuille partagé et absence de campagne créée')
+
+  get('#menu-world-map').click(); await world()
+  check(get('#world-coins').textContent === '190' && !get('#world-clinic').hidden && !get('#world-barracks').hidden, 'map-monde de test retrouve le même état de services')
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '1 / 3', 'patient Test conservé entre les écrans')
+  get('#clinic-close').click(); get('#world-barracks').click()
+  check(get('#barracks-dialog [data-recruit-unit="0"]').disabled, 'map Test conserve le recrutement déjà vendu')
+  get('#barracks-dialog [data-recruit-unit="1"]').click()
+  check(get('#world-coins').textContent === '65', 'achat sur map Test partage le solde précédent')
+  for (const id of ['clinic-dialog', 'barracks-dialog', 'test-clinic-dialog', 'test-barracks-dialog']) check(all(`#${id}`).length === 1, 'dialogues des deux contextes ont des identifiants uniques')
+  get('#barracks-close').click()
+  await choose()
+  all('[data-team-unit]').slice(0, 4).forEach(button => button.click())
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'combat Test prêt')
+  api.finish(1); get('#new-match').click(); await world()
+  get('#world-clinic').click()
+  check(get('#clinic-occupancy').textContent === '0 / 3' && get('#clinic-wounded').textContent.includes('Aucune unité blessée'), 'combat Test terminé guérit le patient dans la progression isolée')
+  get('#clinic-close').click(); get('#world-back').click(); get('#menu-test').click()
+  check(get('#test-service-coins').textContent.includes('65') && localStorage.getItem(key) === null, 'retour Test conserve le solde sans toucher la campagne')
+  get('#objective-back').click()
+  report('Map Test et panneaux partagent leur état, focus et identifiants restent propres')
+
+  get('#menu-new').click(); await world()
+  check(save().units.map(unit => unit.unitID).join(',') === '3,2,1' && save().coins === 0 && save().completedCombats === 0, 'nouvelle campagne fixe, sans pièces ni combats de test')
+  check(get('#world-clinic').hidden && get('#world-barracks').hidden && api.offers.every(offer => offer.game.mission.difficulty === 1), 'nouvelle campagne masque services et utilise son premier palier')
+  await launch()
+  api.finish(1)
+  check(save().completedCombats === 1 && save().barracksStock.length === 3, 'première défaite conservant des unités débloque les services')
+  get('#new-match').click(); await world()
+  await until(() => !get('#world-clinic').hidden, 'apparition clinique après caserne')
+  const funded = save()
+  funded.coins = 300
+  localStorage.setItem(key, JSON.stringify(funded))
+  await load(); get('#menu-continue').click(); await world()
+  const untouchedCampaign = localStorage.getItem(key)
+  get('#world-back').click(); get('#menu-test').click(); get('#test-open-barracks').click()
+  get('#test-barracks-dialog [data-recruit-unit="0"]').click()
+  get('#test-barracks-back').click(); get('#test-open-clinic').click(); get('#test-clinic-dialog [data-clinic-unit]').click()
+  check(localStorage.getItem(key) === untouchedCampaign, 'achats et soins Test ne modifient aucun octet de la campagne existante')
+  get('#test-clinic-back').click(); get('#objective-back').click(); get('#menu-continue').click(); await world()
+  report('Campagne et Test isolés, défaite débloquante et aucune fuite de pièces ou de compteur')
+
+  get('#world-barracks').click()
+  for (const id of [1, 2, 0]) get(`#barracks-dialog [data-recruit-unit="${id}"]`).click()
+  check(save().coins === 0 && save().units.length === 6 && save().units.filter(unit => unit.unitID === 1).length === 2, 'trois unités achetées une fois, doublons possédés et solde exact')
+  get('#barracks-close').click(); await choose()
+  const team = all('[data-team-unit]')
+  check(team.length === 6 && new Set(team.map(button => button.dataset.teamUnit)).size === 6, 'six exemplaires distincts proposés au déploiement')
+  team.slice(0, 4).forEach(button => button.click())
+  check(team.slice(4).every(button => button.disabled) && !get('#start-mission').disabled, 'quatre unités autorisées, cinquième sélection refusée')
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'groupe recruté prêt')
+  check(api.game.pendingDeployment.length === 4 && api.game.pendingDeployment.filter(unit => unit.unitID === 1).length === 2, 'deux recrues du même type participent comme exemplaires séparés')
+  const token = save().activeMission.id, map = JSON.stringify(api.game.map), health = api.game.pendingDeployment.map(unit => unit.health)
+  const activeSave = localStorage.getItem(key)
+  api.game.pendingDeployment[0].health = 1
+  get('#quit-match').click(); get('#new-match').click()
+  check(!get('.app-shell').hidden && localStorage.getItem(key) === activeSave, 'handlers masqués ne permettent ni abandon ni changement de mission')
+  await load()
+  check(get('#menu-new').disabled, 'nouvelle campagne indisponible tant que le combat est en cours')
+  check(get('#menu-test').disabled && get('#menu-world-map').disabled, 'aucun accès à une autre mission Test pendant le combat de campagne')
+  get('#menu-new').click()
+  check(!get('#new-game-dialog').open && localStorage.getItem(key) === activeSave, 'nouvelle partie ne peut effacer le combat actif')
+  get('#menu-continue').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'même combat relancé')
+  check(save().activeMission.id === token && JSON.stringify(api.game.map) === map && api.game.pendingDeployment.every((unit, index) => unit.health === health[index]), 'rechargement restaure même combat et PV initiaux')
+  check(save().completedCombats === 1 && save().coins === 0 && save().barracksStock.every(item => item.sold), 'rechargement ne renouvelle ni compteur, ni stock, ni récompenses')
+  api.finish(0)
+  const settled = localStorage.getItem(key)
+  api.render(); api.render()
+  check(save().completedCombats === 2 && save().barracksStock.every(item => !item.sold) && localStorage.getItem(key) === settled, 'résultat suivant avance et renouvelle exactement une fois')
+  report('Recrues et doublons déployables, limite de quatre, verrouillage et redémarrage initial sans double résultat')
+
+  for (const [completedCombats, roll, difficulty] of [[0, .9, 2], [2, .9, 2], [3, .9, 3], [7, .9, 3], [8, .1, 2]]) {
+    const state = save()
+    state.completedCombats = completedCombats
+    state.servicesRevealed = completedCombats > 0
+    if (completedCombats === 0) state.barracksStock = []
+    else state.barracksStock = [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }]
+    localStorage.setItem(key, JSON.stringify(state))
+    await load(`random=${roll}`); get('#menu-continue').click(); await world()
+    check(api.offers.every(offer => offer.game.mission.difficulty === difficulty), `palier branché au compteur ${completedCombats} avec tirage ${roll}`)
+  }
+  check(frame.contentWindow.economyErrors.length === 0, 'aucune erreur du parcours')
+  report('Génération réelle des missions aux bornes 0, 2, 3, 7 et 8 combats')
+  }
+  await externalTierCheck(2, .9, 3, false)
+  await externalTierCheck(7, .1, 2, true)
+  report('Changements de palier dans un autre onglet avant choix et pendant composition de l’équipe')
+  status.textContent = 'PASS — services Test, recrutement et progression de campagne'
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original)
+}
+</script>
+</html>

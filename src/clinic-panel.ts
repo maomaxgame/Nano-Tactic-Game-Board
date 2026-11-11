@@ -2,27 +2,28 @@ import './clinic-panel.css'
 import { UNIT_STATS } from './game'
 import type { PlayerProgress, RosterUnit } from './player-progress'
 
-export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | undefined, changed: () => void) {
+export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerProgress | undefined, changed: () => void, backLabel = 'Retour à la carte', idPrefix = 'clinic') {
   const dialog = document.createElement('dialog')
-  dialog.id = 'clinic-dialog'
+  dialog.id = `${idPrefix}-dialog`
   dialog.className = 'clinic-dialog'
   dialog.lang = 'fr'
-  dialog.setAttribute('aria-labelledby', 'clinic-title')
+  dialog.setAttribute('aria-labelledby', `${idPrefix}-title`)
   dialog.innerHTML = `
-    <header class="clinic-header"><h2 id="clinic-title"><span class="clinic-symbol" aria-hidden="true"></span>Clinique</h2><button id="clinic-close" type="button" aria-label="Fermer la clinique" autofocus>×</button></header>
-    <dl class="clinic-summary"><div><dt>Solde</dt><dd id="clinic-coins"></dd></div><div><dt>Places occupées</dt><dd id="clinic-occupancy"></dd></div></dl>
+    <header class="clinic-header"><h2 id="${idPrefix}-title"><span class="clinic-symbol" aria-hidden="true"></span>Clinique</h2><button id="${idPrefix}-close" class="clinic-close" type="button" aria-label="Fermer la clinique" autofocus>×</button></header>
+    <dl class="clinic-summary"><div><dt>Solde</dt><dd id="${idPrefix}-coins" class="service-coins"></dd></div><div><dt>Places occupées</dt><dd id="${idPrefix}-occupancy"></dd></div></dl>
     <div class="clinic-body" tabindex="0" role="region" aria-label="Unités blessées et patients">
       <p class="clinic-rules">5 pièces par PV manquant · Paiement à l’admission<br>Guérison après 1 combat terminé, victoire ou défaite.</p>
-      <p id="clinic-save-warning" class="clinic-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
-      <p id="clinic-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      <section aria-labelledby="clinic-wounded-title"><h3 id="clinic-wounded-title">Unités blessées</h3><div id="clinic-wounded" class="clinic-list"></div></section>
-      <section aria-labelledby="clinic-patients-title"><h3 id="clinic-patients-title">En soins</h3><div id="clinic-patients" class="clinic-list"></div></section>
+      <p id="${idPrefix}-save-warning" class="clinic-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
+      <p id="${idPrefix}-status" class="clinic-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      <section aria-labelledby="${idPrefix}-wounded-title"><h3 id="${idPrefix}-wounded-title">Unités blessées</h3><div id="${idPrefix}-wounded" class="clinic-list"></div></section>
+      <section aria-labelledby="${idPrefix}-patients-title"><h3 id="${idPrefix}-patients-title">En soins</h3><div id="${idPrefix}-patients" class="clinic-list"></div></section>
     </div>
-    <footer class="clinic-footer"><div><p>Gardez au moins une unité disponible pour partir en mission.</p><p>Retrait impossible avant la fin des soins.</p></div><button id="clinic-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
+    <footer class="clinic-footer"><div><p>Gardez au moins une unité disponible pour partir en mission.</p><p>Retrait impossible avant la fin des soins.</p></div><button id="${idPrefix}-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
   host.append(dialog)
+  dialog.querySelector(`#${idPrefix}-back`)!.textContent = backLabel
   let trigger: HTMLElement | null = null
-  const closeButton = dialog.querySelector<HTMLButtonElement>('#clinic-close')!
-  const status = dialog.querySelector<HTMLElement>('#clinic-status')!
+  const closeButton = dialog.querySelector<HTMLButtonElement>(`#${idPrefix}-close`)!
+  const status = dialog.querySelector<HTMLElement>(`#${idPrefix}-status`)!
 
   function close(restoreFocus = true) {
     if (!dialog.open) return
@@ -31,6 +32,7 @@ export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | 
   }
 
   function row(unit: RosterUnit, index: number) {
+    const progress = getProgress()
     const stats = UNIT_STATS[unit.unitID]
     const item = document.createElement('div')
     item.className = 'clinic-unit'
@@ -50,13 +52,13 @@ export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | 
       button.disabled = Boolean(offer.error)
       if (offer.error) {
         const reason = document.createElement('small')
-        reason.id = `clinic-reason-${index}`
+        reason.id = `${idPrefix}-reason-${index}`
         reason.textContent = offer.error
         button.setAttribute('aria-describedby', reason.id)
         action.append(button, reason)
       } else action.append(button)
       button.addEventListener('click', () => {
-        const error = progress!.admitToClinic(unit.id)
+        const error = getProgress()!.admitToClinic(unit.id)
         render()
         status.textContent = error ?? `${stats.name} admis en soins. Disponible après 1 combat.`
         changed()
@@ -70,14 +72,15 @@ export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | 
   }
 
   function render() {
+    const progress = getProgress()
     const units = progress?.units ?? []
-    dialog.querySelector('#clinic-coins')!.textContent = `${(progress?.coins ?? 0).toLocaleString('fr')} pièces`
-    dialog.querySelector('#clinic-occupancy')!.textContent = `${units.filter(unit => unit.inClinic).length} / 3`
-    dialog.querySelector<HTMLElement>('#clinic-save-warning')!.hidden = !progress || progress.persistent
+    dialog.querySelector(`#${idPrefix}-coins`)!.textContent = `${(progress?.coins ?? 0).toLocaleString('fr')} pièces`
+    dialog.querySelector(`#${idPrefix}-occupancy`)!.textContent = `${units.filter(unit => unit.inClinic).length} / 3`
+    dialog.querySelector<HTMLElement>(`#${idPrefix}-save-warning`)!.hidden = !progress || progress.persistent
     status.textContent = progress?.hasGame ? '' : 'Commencez une partie pour utiliser la clinique.'
     for (const [selector, entries, empty] of [
-      ['#clinic-wounded', units.filter(unit => !unit.inClinic && unit.health < UNIT_STATS[unit.unitID].health), 'Aucune unité blessée.'],
-      ['#clinic-patients', units.filter(unit => unit.inClinic), 'Aucune unité en soins.'],
+      [`#${idPrefix}-wounded`, units.filter(unit => !unit.inClinic && unit.health < UNIT_STATS[unit.unitID].health), 'Aucune unité blessée.'],
+      [`#${idPrefix}-patients`, units.filter(unit => unit.inClinic), 'Aucune unité en soins.'],
     ] as const) {
       const list = dialog.querySelector<HTMLElement>(selector)!
       list.replaceChildren(...entries.map(row))
@@ -86,11 +89,20 @@ export function createClinicPanel(host: HTMLElement, progress: PlayerProgress | 
   }
 
   closeButton.addEventListener('click', () => close())
-  dialog.querySelector('#clinic-back')!.addEventListener('click', () => close())
+  dialog.querySelector(`#${idPrefix}-back`)!.addEventListener('click', () => close())
   dialog.addEventListener('cancel', event => { event.preventDefault(); event.stopPropagation(); close() })
   dialog.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); close() })
   return {
-    open(source: HTMLElement) { trigger = source; progress?.refresh(); changed(); render(); if (!dialog.open) dialog.showModal(); closeButton.focus() },
+    open(source: HTMLElement) {
+      const progress = getProgress()
+      progress?.refresh()
+      if (!progress?.servicesUnlocked) return
+      trigger = source
+      changed()
+      render()
+      if (!dialog.open) dialog.showModal()
+      closeButton.focus()
+    },
     close,
     get isOpen() { return dialog.open },
   }

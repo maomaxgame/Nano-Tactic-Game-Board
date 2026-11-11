@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Services — jeu de contrôle</title>
+<div id="app"></div>
+<script type="module">
+import '/src/style.css'
+import { PlayerProgress, PLAYER_SAVE_KEY } from '/src/player-progress.ts'
+import { createWorldMapScreen } from '/src/world-map-screen.ts'
+import { createWorldMissions } from '/src/world-map.ts'
+if (new URLSearchParams(location.search).has('reduced')) {
+  const nativeMatchMedia = window.matchMedia.bind(window)
+  window.matchMedia = query => query.includes('prefers-reduced-motion')
+    ? { matches: true, media: query, addEventListener() {}, removeEventListener() {} }
+    : nativeMatchMedia(query)
+}
+const data = new Map()
+const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+let progress = new PlayerProgress(storage)
+progress.reset(() => 0)
+const offers = createWorldMissions(() => 0)
+const screen = createWorldMapScreen(document.querySelector('#app'), () => {}, () => {}, progress)
+const open = () => screen.open(offers, progress.coins, progress.persistent, progress)
+function finishFirst(winner = 0) {
+  const attempt = progress.startMission(offers[0].game, progress.units.map(unit => unit.id))
+  const result = structuredClone(attempt.game)
+  result.winner = winner
+  progress.completeMission(attempt.id, result)
+  const saved = JSON.parse(storage.getItem(PLAYER_SAVE_KEY))
+  saved.coins = 150
+  saved.units[0].health -= 2
+  storage.setItem(PLAYER_SAVE_KEY, JSON.stringify(saved))
+  progress.refresh()
+}
+window.serviceFixture = {
+  get progress() { return progress }, storage, screen, open, finishFirst,
+  reload() { progress = new PlayerProgress(storage); open() },
+}
+open()
+</script>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Services — rendu réel du jeu</title>
+<style>body{margin:0;background:#142128}iframe{display:block;border:0;max-width:100vw}</style>
+<iframe title="Services du jeu"></iframe>
+<script type="module">
+const params = new URLSearchParams(location.search)
+const frame = document.querySelector('iframe')
+frame.style.width = params.has('mobile') ? '320px' : '1280px'
+frame.style.height = params.has('mobile') ? '480px' : '720px'
+frame.src = '/?services-preview'
+await new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+const get = selector => frame.contentDocument.querySelector(selector)
+async function until(predicate) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error('Preview loading timeout')
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+}
+await until(() => get('#menu-test'))
+if (params.get('view') === 'test') get('#menu-test').click()
+else {
+  get('#menu-world-map').click()
+  await until(() => get('#world-barracks') && !get('#world-map-host').hidden)
+  if (params.get('view') === 'barracks') get('#world-barracks').click()
+}
+</script>
+</html>

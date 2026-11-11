@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caserne et déblocage — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:720px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Services sur la carte du monde"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+const get = selector => frame.contentDocument.querySelector(selector)
+const all = selector => [...frame.contentDocument.querySelectorAll(selector)]
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+async function load(query = '') {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/services-fixture.html?${query}`
+  await loaded
+  await until(() => frame.contentWindow.serviceFixture && get('#world-map-image')?.naturalWidth, 'carte chargée')
+  return frame.contentWindow.serviceFixture
+}
+try {
+  const api = await load()
+  const barracks = get('#world-barracks'), clinic = get('#world-clinic')
+  check(barracks && barracks.hidden && clinic.hidden, 'les deux services restent absents avant le premier combat')
+  barracks.focus(); check(frame.contentDocument.activeElement !== barracks, 'service masqué impossible à cibler au clavier')
+  barracks.click(); check(!get('#barracks-dialog').open, 'service verrouillé impossible à ouvrir même par clic programmatique')
+  report('Services verrouillés avant le premier résultat')
+  api.finishFirst(1)
+  api.open()
+  check(!barracks.hidden && clinic.hidden, 'apparition de la caserne avant celle de la clinique')
+  check(api.progress.servicesRevealed, 'introduction mémorisée dès son lancement')
+  await until(() => !clinic.hidden && frame.contentDocument.getAnimations().length === 0, 'fin des deux apparitions')
+  check(barracks.style.left === '86%' && barracks.style.top === '31%' && get('#world-barracks .barracks-symbol'), 'pictogramme caserne placé à droite d’Hélion')
+  report('Défaite débloque caserne puis clinique, introduction persistée')
+
+  barracks.click()
+  const dialog = get('#barracks-dialog')
+  check(dialog.open && dialog.getAttribute('aria-labelledby') === 'barracks-title', 'dialogue natif de recrutement nommé')
+  check(get('#barracks-coins').textContent.includes('150') && all('[data-recruit-unit]').length === 3, 'trois offres et solde disponibles')
+  const buy = get('[data-recruit-unit="0"]')
+  check(buy && !buy.disabled && buy.textContent.includes('100'), 'Cutter proposé à cent pièces')
+  const beforeUnits = api.progress.units.length
+  buy.click()
+  check(api.progress.units.length === beforeUnits + 1 && api.progress.coins === 50 && get('#world-coins').textContent === '50', 'un achat ajoute une unité et actualise les deux soldes')
+  check(get('[data-recruit-unit="0"]').disabled && get('#barracks-stock').textContent.includes('Recrutée'), 'unité vendue indisponible sans remplacement')
+  check(get('[data-recruit-unit="1"]').disabled && get('#barracks-stock').textContent.includes('Pièces insuffisantes'), 'achat trop cher bloqué et expliqué')
+  check(get('#barracks-status').textContent.includes('Cutter'), 'achat annoncé par statut accessible')
+  get('#barracks-close').click()
+  check(!dialog.open && frame.contentDocument.activeElement === barracks, 'fermeture restaure le focus du marqueur')
+  api.screen.close(); api.reload()
+  check(!barracks.hidden && !clinic.hidden && frame.contentDocument.getAnimations().length === 0, 'réouverture après rechargement sans nouvelle animation')
+  barracks.click()
+  check(get('[data-recruit-unit="0"]').disabled && api.progress.coins === 50, 'vente et solde conservés après rechargement du modèle')
+  dialog.dispatchEvent(new frame.contentWindow.Event('cancel', { bubbles: true, cancelable: true }))
+  check(!dialog.open && frame.contentDocument.activeElement === barracks, 'Échap ferme la caserne et restaure le focus')
+  report('Prix, achat unique, solde, refus, rechargement et fermeture clavier')
+
+  for (const [width, height] of [[1280, 720], [640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('resize'))
+    await new Promise(resolve => setTimeout(resolve, 80))
+    const crop = get('.world-map-frame').getBoundingClientRect()
+    const labels = all('.world-capital .world-region-name, #world-barracks .world-region-name, #world-clinic .world-region-name').map(element => element.getBoundingClientRect())
+    for (const bounds of labels) check(bounds.left >= crop.left - 1 && bounds.right <= crop.right + 1 && bounds.top >= crop.top && bounds.bottom <= crop.bottom + 1, `libellés non coupés à ${width}×${height}`)
+    for (const [index, a] of labels.entries()) for (const b of labels.slice(index + 1)) check(!(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top), `libellés séparés à ${width}×${height}`)
+    barracks.click()
+    const box = dialog.getBoundingClientRect(), body = get('.barracks-body')
+    check(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, `caserne contenue dans ${width}×${height}`)
+    check(body.scrollWidth <= body.clientWidth + 1 && body.clientHeight > 20, 'contenu lisible et défilable sans débordement')
+    for (const id of ['#barracks-close', '#barracks-back']) {
+      const control = get(id).getBoundingClientRect()
+      check(control.top >= box.top && control.bottom <= box.bottom, 'commandes de fermeture restent visibles')
+    }
+    get('#barracks-back').click()
+  }
+  report('Marqueurs, libellés et panneau sur trois formats dont mobile et paysage court')
+  const reduced = await load('reduced')
+  reduced.finishFirst()
+  reduced.open()
+  check(!get('#world-barracks').hidden && !get('#world-clinic').hidden && frame.contentDocument.getAnimations().length === 0, 'réduction des animations affiche immédiatement les deux services')
+  reduced.screen.close(); reduced.open()
+  check(reduced.progress.servicesRevealed && frame.contentDocument.getAnimations().length === 0, 'réduction des animations conserve la mémorisation')
+  report('Préférence de réduction des animations respectée')
+  status.textContent = 'PASS — caserne, déblocage ordonné et accessibilité'
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`
+  status.dataset.state = 'failed'
+  console.error(error)
+}
+</script>
+</html>

@@ -4,13 +4,21 @@ import { OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
 
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
+export const PLAYER_SAVE_VERSION = 3
 export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, inClinic?: true }
+export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
+export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
 type MissionAttempt = { id: string, game: Game }
 type PlayerStorage = Pick<Storage, 'getItem' | 'setItem'>
-type PlayerSave = { version: 2, status: 'none' | 'active' | 'lost', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null }
-const emptySave = (): PlayerSave => ({ version: 2, status: 'none', coins: 0, units: [], activeMission: null })
+export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[] }
+const emptySave = (): PlayerSave => ({ version: PLAYER_SAVE_VERSION, status: 'none', coins: 0, units: [], activeMission: null, completedCombats: 0, servicesRevealed: false, barracksStock: [] })
 const integer = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+
+export function createBarracksStock(random: () => number = Math.random): BarracksUnit[] {
+  const pool: RosterUnit['unitID'][] = [0, 1, 2, 3, 4]
+  return Array.from({ length: 3 }, () => ({ unitID: pool.splice(Math.floor(random() * pool.length), 1)[0], sold: false }))
+}
 
 function validUnit(unit: GameUnit): boolean {
   return Boolean(unit && integer(unit.unitID, 0, 9) && (unit.teamID === 0 || unit.teamID === 1)
@@ -62,6 +70,8 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
 export class PlayerProgress {
   private storage: PlayerStorage | null = null
   private state = emptySave()
+  private random = Math.random
+  private practiceResults = new WeakSet<Game>()
   persistent = false
   corrupt = false
 
@@ -78,6 +88,11 @@ export class PlayerProgress {
   get availableUnits() { return this.units.filter(unit => !unit.inClinic) }
   get hasGame() { return this.state.status === 'active' }
   get gameOver() { return this.state.status === 'lost' }
+  get hasActiveMission() { return this.state.activeMission !== null }
+  get completedCombats() { return this.state.completedCombats }
+  get servicesUnlocked() { return this.hasGame && this.completedCombats > 0 }
+  get servicesRevealed() { return this.state.servicesRevealed }
+  get barracksStock(): BarracksUnit[] { return structuredClone(this.state.barracksStock) }
 
   refresh() {
     if (!this.persistent || !this.storage) return
@@ -86,25 +101,30 @@ export class PlayerProgress {
     catch { this.persistent = false; return }
     try {
       const save = raw === null ? null : JSON.parse(raw) as PlayerSave | null
-      if (raw === null || (save as { version?: number } | null)?.version === 1) {
+      if (raw === null || [1, 2].includes((save as { version?: number } | null)?.version ?? 0)) {
         this.state = emptySave()
         this.corrupt = false
         return
       }
-      if (!save || save.version !== 2 || !integer(save.coins, 0) || !['none', 'active', 'lost'].includes(save.status)
+      if (!save || save.version !== PLAYER_SAVE_VERSION || !integer(save.coins, 0) || !['none', 'active', 'lost'].includes(save.status)
+        || !integer(save.completedCombats, 0) || typeof save.servicesRevealed !== 'boolean'
+        || save.completedCombats === 0 && save.servicesRevealed
+        || !Array.isArray(save.barracksStock) || save.barracksStock.length !== (save.completedCombats > 0 ? 3 : 0)
+        || !save.barracksStock.every(item => item && integer(item.unitID, 0, 4) && typeof item.sold === 'boolean')
+        || new Set(save.barracksStock.map(item => item.unitID)).size !== save.barracksStock.length
         || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4) && integer(unit.health, 1, UNIT_STATS[unit.unitID].health)
           && (unit.inClinic === undefined || unit.inClinic === true && unit.health < UNIT_STATS[unit.unitID].health))
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
         || save.units.filter(unit => unit.inClinic).length > 3
         || save.status === 'active' && !save.units.some(unit => !unit.inClinic)
         || (save.status === 'active' ? save.units.length === 0 : save.units.length !== 0)
-        || save.status === 'none' && save.coins !== 0
+        || save.status === 'none' && (save.coins !== 0 || save.completedCombats !== 0)
         || save.activeMission !== null && (save.status !== 'active' || !identifier(save.activeMission?.id) || !validInitialGame(save.activeMission.game, save.units))) {
         this.state = emptySave()
         this.corrupt = true
         return
       }
-      this.state = { version: 2, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission }
+      this.state = { version: PLAYER_SAVE_VERSION, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission, completedCombats: save.completedCombats, servicesRevealed: save.servicesRevealed, barracksStock: save.barracksStock }
       this.corrupt = false
     } catch { this.state = emptySave(); this.corrupt = true }
   }
@@ -117,10 +137,42 @@ export class PlayerProgress {
     } catch { this.persistent = false }
   }
 
+  markServicesRevealed(): void {
+    this.refresh()
+    if (!this.servicesUnlocked || this.state.servicesRevealed) return
+    this.state.servicesRevealed = true
+    this.write()
+  }
+
+  recruitmentOffer(unitID: number): { cost: number, error: string | null } {
+    const item = this.state.barracksStock.find(item => item.unitID === unitID)
+    const cost = item ? RECRUITMENT_PRICES[item.unitID] : 0
+    const error = !this.hasGame ? 'Commencez une partie pour recruter.'
+      : !this.servicesUnlocked ? 'La caserne sera disponible après votre premier combat.'
+      : this.state.activeMission ? 'Terminez votre mission en cours pour recruter.'
+      : !item ? 'Cette unité n’est pas proposée.'
+      : item.sold ? 'Cette unité a déjà été recrutée.'
+      : this.coins < cost ? 'Pièces insuffisantes.' : null
+    return { cost, error }
+  }
+
+  recruit(unitID: number): string | null {
+    this.refresh()
+    const offer = this.recruitmentOffer(unitID)
+    if (offer.error) return offer.error
+    const item = this.state.barracksStock.find(item => item.unitID === unitID)!
+    this.state.coins -= offer.cost
+    this.state.units.push({ id: crypto.randomUUID(), unitID: item.unitID, health: UNIT_STATS[item.unitID].health })
+    item.sold = true
+    this.write()
+    return null
+  }
+
   clinicOffer(id: string): { cost: number, error: string | null } {
     const unit = this.state.units.find(unit => unit.id === id)
     const cost = unit ? (UNIT_STATS[unit.unitID].health - unit.health) * 5 : 0
     const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
+      : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
       : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
       : !unit ? 'Unité indisponible.'
       : unit.inClinic ? 'Unité déjà en soins.'
@@ -171,6 +223,27 @@ export class PlayerProgress {
     return attempt
   }
 
+  private advanceCombatServices() {
+    this.state.units = this.state.units.map(owned => {
+      if (!owned.inClinic) return owned
+      const healed = { ...owned, health: UNIT_STATS[owned.unitID].health }
+      delete healed.inClinic
+      return healed
+    })
+    this.state.completedCombats = Math.min(Number.MAX_SAFE_INTEGER, this.state.completedCombats + 1)
+    this.state.barracksStock = createBarracksStock(this.random)
+  }
+
+  completePracticeCombat(game: Game): void {
+    if (game.campaign || game.winner === null || this.practiceResults.has(game)) return
+    this.refresh()
+    if (!this.hasGame || this.hasActiveMission) return
+    this.practiceResults.add(game)
+    this.state.coins = Math.min(Number.MAX_SAFE_INTEGER, this.state.coins + missionEarnings(game, 0).total)
+    this.advanceCombatServices()
+    this.write()
+  }
+
   completeMission(id: string | null, game: Game): void {
     if (id === null || game.winner === null || game.campaign !== true) return
     this.refresh()
@@ -179,28 +252,22 @@ export class PlayerProgress {
     const engaged = new Set(attempt.game.pendingDeployment.map(unit => unit.rosterId))
     const survivors = [...game.pendingDeployment, ...game.map.flat().flatMap(cell => cell.unit?.teamID === 0 ? [cell.unit] : [])]
     this.state.units = this.state.units.flatMap(owned => {
-      if (owned.inClinic) {
-        const healed = { ...owned, health: UNIT_STATS[owned.unitID].health }
-        delete healed.inClinic
-        return [healed]
-      }
+      if (owned.inClinic) return [owned]
       if (!engaged.has(owned.id)) return [owned]
       const survivor = survivors.find(unit => unit.rosterId === owned.id && unit.unitID === owned.unitID && unit.health > 0)
       return survivor ? [{ ...owned, health: Math.min(survivor.health, UNIT_STATS[owned.unitID].health) }] : []
     })
     this.state.coins = Math.min(Number.MAX_SAFE_INTEGER, this.state.coins + missionEarnings(game, engaged.size).total)
+    this.advanceCombatServices()
     this.state.activeMission = null
     if (!this.state.units.length) this.state.status = 'lost'
     this.write()
   }
 
   reset(random: () => number = Math.random): void {
-    const pool: RosterUnit['unitID'][] = [0, 1, 2, 3, 4]
-    const units = Array.from({ length: 3 }, () => {
-      const unitID = pool.splice(Math.floor(random() * pool.length), 1)[0]
-      return { id: crypto.randomUUID(), unitID, health: UNIT_STATS[unitID].health }
-    })
-    this.state = { version: 2, status: 'active', coins: 0, units, activeMission: null }
+    this.random = random
+    const units = ([3, 2, 1] as const).map(unitID => ({ id: crypto.randomUUID(), unitID, health: UNIT_STATS[unitID].health }))
+    this.state = { ...emptySave(), status: 'active', units }
     this.corrupt = false
     this.write()
   }

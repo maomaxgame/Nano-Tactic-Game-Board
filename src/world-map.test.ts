@@ -8,10 +8,20 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 type Region = { id: string, name: string, x: number, y: number }
-const api = world as { WORLD_REGIONS?: readonly Region[], createWorldMissions?: (random?: () => number) => { region: Region, game: Game }[] }
+const api = world as { WORLD_REGIONS?: readonly Region[], createWorldMissions?: (random?: () => number, completedCombats?: number) => { region: Region, game: Game }[], missionDifficulty?: (completedCombats: number, roll: number) => 1 | 2 | 3 }
 assert(typeof api.createWorldMissions === 'function', 'world map must prepare three mission offers before selection')
 assert(api.WORLD_REGIONS && api.WORLD_REGIONS.length >= 3, 'world needs fixed named capital regions')
 const createWorldMissions = api.createWorldMissions
+assert(typeof api.missionDifficulty === 'function', 'campaign difficulty uses explicit weighted boundaries')
+for (const count of [0, 2]) for (const [roll, expected] of [[0, 1], [.749999, 1], [.75, 2], [.999999, 2]]) {
+  assert(api.missionDifficulty(count, roll) === expected, 'first three combats use 75% easy, 25% medium and never hard')
+}
+for (const count of [3, 7]) for (const [roll, expected] of [[0, 1], [.199999, 1], [.2, 2], [.699999, 2], [.7, 3], [.999999, 3]]) {
+  assert(api.missionDifficulty(count, roll) === expected, 'combats four through eight use 20% easy, 50% medium and 30% hard')
+}
+for (const count of [8, 50]) for (const [roll, expected] of [[0, 2], [.249999, 2], [.25, 3], [.999999, 3]]) {
+  assert(api.missionDifficulty(count, roll) === expected, 'combat nine onward uses 25% medium, 75% hard and never easy')
+}
 const regions = JSON.stringify(api.WORLD_REGIONS)
 const objectives = new Set<string>(), difficulties = new Set<number>(), secondary = new Set<string>()
 
@@ -23,16 +33,19 @@ function seeded(seed: number) {
 }
 
 for (let seed = 1; seed <= 70; seed++) {
-  const offers = createWorldMissions(seeded(seed))
+  const completedCombats = seed % 3 === 0 ? 8 : seed % 3 === 1 ? 0 : 3
+  const offers = createWorldMissions(seeded(seed), completedCombats)
   assert(offers.length === 3, 'exactly three offers')
   assert(new Set(offers.map(offer => offer.region.id)).size === 3, 'missions occupy distinct capitals')
   assert(new Set(offers.map(offer => offer.game.mission.objective)).size === 3, 'no duplicate objective configurations')
-  assert(JSON.stringify(offers) === JSON.stringify(createWorldMissions(seeded(seed))), 'injected randomness reproduces complete prepared missions')
+  assert(JSON.stringify(offers) === JSON.stringify(createWorldMissions(seeded(seed), completedCombats)), 'injected randomness reproduces complete prepared missions')
   for (const { region, game } of offers) {
     assert(api.WORLD_REGIONS.some(item => item.id === region.id), 'use a known fixed region')
     assert(region.x > 0 && region.x < 100 && region.y > 0 && region.y < 100, 'capital positions fit the image')
     assert(OBJECTIVES.some(item => item.id === game.mission.objective), 'reuse supported objective')
     assert([1, 2, 3].includes(game.mission.difficulty!), 'reuse supported difficulty')
+    assert(completedCombats !== 0 || game.mission.difficulty !== 3, 'campaign generation excludes hard missions during first three combats')
+    assert(completedCombats !== 8 || game.mission.difficulty !== 1, 'campaign generation excludes easy missions after eight combats')
     assert(SECONDARY_OBJECTIVES.some(item => item.id === game.secondaryObjective.id), 'secondary goal is selected before launch')
     assert(game.phase === 'deployment' && game.winner === null, 'offer starts as playable deployment')
     assert(game.map.length === EXAMPLE_MAP_SIZE.rows && game.map.every(row => row.length === EXAMPLE_MAP_SIZE.columns), 'reuse tactical dimensions')

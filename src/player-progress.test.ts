@@ -37,6 +37,7 @@ assert(!progress.hasGame && !progress.gameOver && progress.coins === 0, 'first v
 throws(() => progress.startMission(source, []), 'cannot launch before creating a campaign')
 progress.reset(() => 0)
 assert(progress.hasGame && progress.units.length === 3, 'new campaign owns exactly three units')
+assert(progress.units.map(unit => unit.unitID).join(',') === '3,2,1', 'every campaign starts with Pusher, Grenade and Rifle instead of random classes')
 assert(new Set(progress.units.map(unit => unit.unitID)).size === 3 && new Set(progress.units.map(unit => unit.id)).size === 3, 'types and instance identities are distinct')
 assert(progress.units.every(unit => unit.health === UNIT_STATS[unit.unitID].health), 'initial units have full health')
 const ids = progress.units.map(unit => unit.id)
@@ -47,6 +48,7 @@ for (const selection of [[], [ids[0], ids[0]], ['foreign'], [...ids, 'foreign', 
   assert(storage.getItem(PLAYER_SAVE_KEY) === untouched, 'invalid selection never changes saved progression')
 }
 const attempt = progress.startMission(source, ids)
+assert(Reflect.get(progress, 'hasActiveMission') === true, 'active snapshot is exposed without rebuilding the saved game so menus can block replacement')
 assert(attempt.game.pendingDeployment.length === 3 && source.pendingDeployment.length === 5, 'only selected units deploy and authored source is untouched')
 assert(attempt.game.pendingDeployment.every(unit => ids.includes(unit.rosterId!)), 'combat units carry stable roster identities')
 attempt.game.pendingDeployment[0].health = 1
@@ -62,6 +64,7 @@ victory.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 
 progress.completeMission(attempt.id, victory)
 assert(Number(progress.coins) === 24 && progress.units.find(unit => unit.id === ids[0])!.health === 2, 'victory preserves wounds and pays all existing rewards')
 assert(progress.resumeMission() === null, 'completed mission clears restart snapshot')
+assert(Reflect.get(progress, 'hasActiveMission') === false, 'settled result releases the campaign mission lock')
 progress.completeMission(attempt.id, victory)
 const reloaded = new PlayerProgress(storage)
 reloaded.completeMission(attempt.id, victory)
@@ -85,7 +88,7 @@ kill(defeat, reserveIds[0])
 defeat.map.flat().find(cell => cell.unit?.rosterId === reserveIds[1])!.unit!.health = 1
 reserves.completeMission(small.id, defeat)
 assert(reserves.units.length === 2 && !reserves.units.some(unit => unit.id === reserveIds[0]), 'dead unit permanently leaves roster on defeat')
-assert(reserves.units.find(unit => unit.id === reserveIds[1])!.health === 1 && reserves.units.find(unit => unit.id === reserveIds[2])!.health === UNIT_STATS[2].health, 'wounded survivor and unused reserve keep exact health')
+assert(reserves.units.find(unit => unit.id === reserveIds[1])!.health === 1 && reserves.units.find(unit => unit.id === reserveIds[2])!.health === UNIT_STATS[1].health, 'wounded survivor and unused reserve keep exact health')
 const solo = reserves.startMission(source, [reserveIds[1]])
 const soloLoss = finish(solo.game, 1)
 kill(soloLoss, reserveIds[1])
@@ -122,7 +125,7 @@ bonusProgress.completeMission(pair.id, pairVictory)
 assert(bonusProgress.coins === 75 && bonusProgress.units.length === 2, 'hard two-unit victory with one survivor pays base 65 plus 10 and preserves reserve')
 
 progress.reset(() => .999999)
-assert(progress.units.some(unit => unit.unitID === 4), 'Medic belongs to random playable pool')
+assert(progress.units.map(unit => unit.unitID).join(',') === '3,2,1', 'random source cannot change the fixed starting team')
 const five = [0, 1, 2, 3, 4].map(unitID => ({ id: `owned-${unitID}`, unitID, health: UNIT_STATS[unitID].health }))
 storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ ...JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!), units: five }))
 const future = new PlayerProgress(storage)
@@ -184,7 +187,7 @@ const clinicUnits = [
 ]
 function clinicFixture(coins: number, units = clinicUnits) {
   const storage = new MemoryStorage()
-  storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ version: 2, status: 'active', coins, units, activeMission: null }))
+  storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ version: 3, status: 'active', coins, units, activeMission: null, completedCombats: 1, servicesRevealed: true, barracksStock: [{ unitID: 3, sold: false }, { unitID: 2, sold: false }, { unitID: 1, sold: false }] }))
   return { storage, care: new PlayerProgress(storage) }
 }
 const poor = clinicFixture(29)
@@ -248,7 +251,7 @@ for (const winner of [0, 1] as const) {
 }
 
 const legacyClinic = clinicFixture(87)
-assert(legacyClinic.care.coins === 87 && JSON.stringify(legacyClinic.care.units) === JSON.stringify(clinicUnits), 'old version-two save keeps all units, wounds and coins without patients')
+assert(legacyClinic.care.coins === 87 && JSON.stringify(legacyClinic.care.units) === JSON.stringify(clinicUnits), 'current save keeps all units, wounds and coins without patients')
 for (const units of [
   [{ ...clinicUnits[0], inClinic: false }, ...clinicUnits.slice(1)],
   [{ ...clinicUnits[0], inClinic: 'yes' }, ...clinicUnits.slice(1)],
@@ -276,13 +279,13 @@ for (const storage of [null, { getItem() { throw new Error('denied') }, setItem(
   const ids = memory.units.map(unit => unit.id)
   const earning = memory.startMission(source, ids)
   const result = finish(earning.game)
-  result.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 2
+  result.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 7
   memory.completeMission(earning.id, result)
   assert(memory.admitToClinic(ids[0]) === null && memory.coins === 9, 'memory-only campaign pays clinic once without storage')
   const recovery = memory.startMission(source, [ids[1]])
   memory.completeMission(recovery.id, finish(recovery.game, 1))
   memory.completeMission(recovery.id, finish(recovery.game, 1))
-  assert(!memory.persistent && memory.units[0].health === 5 && !memory.units[0].inClinic && memory.coins === 9, 'denied storage still heals once after combat and retains balance')
+  assert(!memory.persistent && memory.units[0].health === 10 && !memory.units[0].inClinic && memory.coins === 9, 'denied storage still heals once after combat and retains balance')
 }
 console.log('✓ clinic prices, payment, capacity, reserves, locks, reload, migration, validation, defeats and exactly-once healing')
 
@@ -296,3 +299,78 @@ assert(quotaCare.admitToClinic('pusher') !== null && quotaCare.coins === 70, 'un
 const quotaBattle = quotaCare.startMission(source, ['rifle'])
 quotaCare.completeMission(quotaBattle.id, finish(quotaBattle.game, 1))
 assert(quotaCare.units[0].health === 10 && !quotaCare.units[0].inClinic && quotaCare.coins === 70, 'quota failure still permits the next combat to finish care exactly once')
+
+type RecruitmentProgress = PlayerProgress & {
+  completedCombats: number
+  servicesUnlocked: boolean
+  servicesRevealed: boolean
+  barracksStock: { unitID: 0 | 1 | 2 | 3 | 4, sold: boolean }[]
+  recruitmentOffer(unitID: number): { cost: number, error: string | null }
+  recruit(unitID: number): string | null
+  markServicesRevealed(): void
+}
+const barracksStorage = new MemoryStorage()
+const recruitProgress = new PlayerProgress(barracksStorage) as RecruitmentProgress
+recruitProgress.reset(() => 0)
+assert(recruitProgress.completedCombats === 0 && !recruitProgress.servicesUnlocked && !recruitProgress.servicesRevealed, 'new campaign locks both services and starts at combat zero')
+assert(recruitProgress.barracksStock.length === 0, 'no recruit stock exists before the first completed combat')
+assert(recruitProgress.recruit(3) !== null && recruitProgress.admitToClinic(recruitProgress.units[0].id) !== null, 'model refuses service use before unlock')
+const initialAttempt = recruitProgress.startMission(source, recruitProgress.units.map(unit => unit.id))
+recruitProgress.completeMission(initialAttempt.id, initialAttempt.game)
+assert(recruitProgress.completedCombats === 0 && recruitProgress.barracksStock.length === 0, 'unfinished combat cannot unlock services or create offers')
+const firstResult = finish(initialAttempt.game, 1)
+recruitProgress.completeMission(initialAttempt.id, firstResult)
+assert(Number(recruitProgress.completedCombats) === 1 && recruitProgress.servicesUnlocked && !recruitProgress.servicesRevealed, 'first defeat unlocks services and schedules their introduction')
+assert(recruitProgress.barracksStock.map(item => item.unitID).join(',') === '0,1,2' && recruitProgress.barracksStock.every(item => !item.sold), 'three distinct recruits selected without retry loops at constant randomness')
+const afterFirst = barracksStorage.getItem(PLAYER_SAVE_KEY)
+recruitProgress.completeMission(initialAttempt.id, firstResult)
+assert(barracksStorage.getItem(PLAYER_SAVE_KEY) === afterFirst, 'duplicate result cannot increment count or refresh stock')
+recruitProgress.markServicesRevealed()
+const savedIntroduction = new PlayerProgress(barracksStorage) as RecruitmentProgress
+assert(savedIntroduction.servicesRevealed && savedIntroduction.completedCombats === 1, 'service introduction and counter persist after reload')
+const detachedStock = savedIntroduction.barracksStock
+detachedStock[0].sold = true
+assert(!savedIntroduction.barracksStock[0].sold, 'stock getter cannot mutate saved purchase availability')
+
+for (const [unitID, price] of [[3, 50], [2, 75], [0, 100], [1, 125], [4, 150]] as const) {
+  const fixture = clinicFixture(price - 1)
+  const save = JSON.parse(fixture.storage.getItem(PLAYER_SAVE_KEY)!) as Record<string, unknown>
+  save.barracksStock = [{ unitID, sold: false }, ...[0, 1, 2, 3, 4].filter(id => id !== unitID).slice(0, 2).map(unitID => ({ unitID, sold: false }))]
+  fixture.storage.setItem(PLAYER_SAVE_KEY, JSON.stringify(save))
+  const buyer = new PlayerProgress(fixture.storage) as RecruitmentProgress
+  assert(buyer.recruitmentOffer(unitID).cost === price, 'each type exposes its exact recruitment price')
+  const before = fixture.storage.getItem(PLAYER_SAVE_KEY)
+  assert(buyer.recruit(unitID) !== null && fixture.storage.getItem(PLAYER_SAVE_KEY) === before, 'insufficient coins leave roster, stock and balance unchanged')
+  fixture.storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ ...save, coins: price }))
+  const oldIds = buyer.units.map(unit => unit.id)
+  assert(buyer.recruit(unitID) === null && buyer.coins === 0, 'exact-price balance buys one recruit')
+  const owned = buyer.units.filter(unit => !oldIds.includes(unit.id))
+  assert(owned.length === 1 && owned[0].unitID === unitID && owned[0].health === UNIT_STATS[unitID].health && !owned[0].inClinic, 'purchase adds a distinct, full-health instance usable in combat and clinic')
+  const purchased = fixture.storage.getItem(PLAYER_SAVE_KEY)
+  assert(buyer.recruit(unitID) !== null && (new PlayerProgress(fixture.storage) as RecruitmentProgress).recruit(unitID) !== null, 'same offered unit cannot be purchased twice even after reload')
+  assert(fixture.storage.getItem(PLAYER_SAVE_KEY) === purchased && buyer.barracksStock.length === 3 && buyer.barracksStock.find(item => item.unitID === unitID)?.sold, 'purchase persists sold state without immediate replacement')
+  assert(buyer.units.length === clinicUnits.length + 1 && new Set(buyer.units.map(unit => unit.id)).size === buyer.units.length, 'owned roster grows beyond deployment cap and permits duplicate types with unique identity')
+  const available = buyer.availableUnits
+  const launch = buyer.startMission(source, [owned[0].id, available.find(unit => unit.id !== owned[0].id)!.id])
+  assert(launch.game.pendingDeployment.some(unit => unit.rosterId === owned[0].id), 'recruit can be selected for deployment')
+  const during = fixture.storage.getItem(PLAYER_SAVE_KEY)
+  assert(buyer.recruit(buyer.barracksStock.find(item => !item.sold)!.unitID) !== null && fixture.storage.getItem(PLAYER_SAVE_KEY) === during, 'active snapshot prevents recruitment even when another unit is offered')
+  buyer.completeMission(launch.id, finish(launch.game))
+  assert(buyer.completedCombats === 2 && buyer.barracksStock.length === 3 && buyer.barracksStock.every(item => !item.sold), 'victory advances count and renews the complete offer once')
+}
+const persistedStock = JSON.parse(barracksStorage.getItem(PLAYER_SAVE_KEY)!) as Record<string, unknown>
+for (const changed of [
+  { completedCombats: -1 }, { completedCombats: 1.5 }, { completedCombats: '1' },
+  { servicesRevealed: 'true' }, { completedCombats: 0 }, { barracksStock: [] },
+  { barracksStock: [{ unitID: 0, sold: false }, { unitID: 0, sold: false }, { unitID: 2, sold: false }] },
+  { barracksStock: [{ unitID: 9, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] },
+  { barracksStock: [{ unitID: 0, sold: 'false' }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] },
+]) {
+  const broken = new MemoryStorage()
+  broken.setItem(PLAYER_SAVE_KEY, JSON.stringify({ ...persistedStock, ...changed }))
+  const rejected = new PlayerProgress(broken)
+  assert(rejected.corrupt && !rejected.hasGame, 'invalid progression and stock cannot bypass unlock or purchase rules')
+}
+recruitProgress.reset(() => .999999)
+assert(recruitProgress.completedCombats === 0 && !recruitProgress.servicesRevealed && recruitProgress.barracksStock.length === 0, 'new campaign clears all battle, reveal and stock progression')
+console.log('✓ fixed starters, campaign counter, locked services, persistent finite recruitment, exact prices, duplicate instances and invalid saves')

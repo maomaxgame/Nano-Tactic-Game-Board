@@ -25,6 +25,9 @@ import { escortMovementPreview } from './game'
 import { createWorldMissions, type WorldMission } from './world-map'
 import { missionEarnings, squadBonus } from './economy'
 import { PlayerProgress } from './player-progress'
+import { createServiceTestProgress } from './service-test-progress'
+import { createClinicPanel } from './clinic-panel'
+import { createBarracksPanel } from './barracks-panel'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 const TEAM_SIZE = 4
@@ -161,6 +164,10 @@ app.innerHTML = `
     <p class="dialog-index">CHOIX DE MISSION</p>
     <h2 id="objective-title">Votre prochain objectif</h2>
     <p id="objective-description">Parcourez les cartes, puis choisissez votre mission. Flèches gauche et droite pour changer de carte.</p>
+    <section class="test-services" aria-labelledby="test-services-title">
+      <div><h3 id="test-services-title">Services de test</h3><p id="test-service-coins" role="status" aria-live="polite" aria-atomic="true"></p><p>300 pièces au départ · Sans effet sur votre campagne.</p></div>
+      <div class="test-service-actions"><button class="button button--secondary" id="test-open-clinic" type="button" aria-haspopup="dialog" aria-controls="test-clinic-dialog">Clinique</button><button class="button button--secondary" id="test-open-barracks" type="button" aria-haspopup="dialog" aria-controls="test-barracks-dialog">Caserne</button></div>
+    </section>
     <section aria-label="Cartes d’objectifs" aria-roledescription="carrousel">
       <ol class="objective-cards" id="objective-cards">${OBJECTIVES.map((objective, index) => `<li><button class="objective-card" type="button" data-objective="${objective.id}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="objective-card-index">0${index + 1} / ${OBJECTIVES.length}</span><strong>${objective.title}</strong><span class="objective-card-mode">${objective.mode}</span><span class="objective-card-difficulty" aria-live="polite"></span><p>${objective.description}</p></button></li>`).join('')}</ol>
     </section>
@@ -263,12 +270,31 @@ let sizeFromOptions = false
 let objectiveIndex = 0
 let worldScreen: ReturnType<typeof import('./world-map-screen').createWorldMapScreen> | null = null
 let worldMissions: WorldMission[] | null = null
+let worldMissionMode: boolean | null = null
+let worldMissionCombatCount: number | null = null
 let selectedWorldMission: WorldMission | null = null
 let missionFromWorld = false
 let campaignMode = false
 let worldScreenLoading = false
 let worldOpenRequested = false
 const playerProgress = new PlayerProgress()
+let serviceTestProgress: PlayerProgress | null = null
+function getServiceTestProgress() {
+  return serviceTestProgress ??= createServiceTestProgress()
+}
+function updateTestWallet() {
+  document.querySelector('#test-service-coins')!.textContent = `Solde de test : ${getServiceTestProgress().coins.toLocaleString('fr')} pièces`
+}
+let testClinic: ReturnType<typeof createClinicPanel> | null = null
+let testBarracks: ReturnType<typeof createBarracksPanel> | null = null
+document.querySelector<HTMLButtonElement>('#test-open-clinic')!.addEventListener('click', event => {
+  testClinic ??= createClinicPanel(app, getServiceTestProgress, updateTestWallet, 'Retour aux tests', 'test-clinic')
+  testClinic.open(event.currentTarget as HTMLElement)
+})
+document.querySelector<HTMLButtonElement>('#test-open-barracks')!.addEventListener('click', event => {
+  testBarracks ??= createBarracksPanel(app, getServiceTestProgress, updateTestWallet, 'Retour aux tests', 'test-barracks')
+  testBarracks.open(event.currentTarget as HTMLElement)
+})
 let activeMissionId: string | null = null
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
@@ -821,6 +847,7 @@ function renderConnections(plans: EnemyAttackPreview[]) {
 
 function renderMap(focus?: Position) {
   if (campaignMode && game.winner !== null) playerProgress.completeMission(activeMissionId, game)
+  else if (game.winner !== null) serviceTestProgress?.completePracticeCombat(game)
   table.querySelector('.map-movement')?.remove()
   fitMap()
   const scrollTop = mapScroll.scrollTop
@@ -1240,6 +1267,7 @@ function openObjectivePicker(fromMainMenu = false) {
   settings.open = false
   objectiveFromMainMenu = fromMainMenu
   pickerDifficulty = 1
+  updateTestWallet()
   if (fromMainMenu) mainMenu.hidden = true
   if (!objectiveDialog.open) objectiveDialog.showModal()
   selectObjective(objectiveIndex)
@@ -1256,7 +1284,12 @@ function closeObjectivePicker() {
 }
 
 function updateMainMenu() {
+  playerProgress.refresh()
   menuContinue.hidden = !playerProgress.hasGame
+  menuNew.disabled = playerProgress.hasActiveMission
+  menuTest.disabled = playerProgress.hasActiveMission
+  menuWorldMap.disabled = playerProgress.hasActiveMission || worldScreenLoading
+  menuNew.title = playerProgress.hasActiveMission ? 'Terminez votre mission en cours avant de commencer une nouvelle partie.' : ''
 }
 
 function showMainMenu(message = '') {
@@ -1275,6 +1308,8 @@ function showMainMenu(message = '') {
 }
 
 function startNewCampaign() {
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) return
   clearTimers()
   finishPan()
   playerProgress.reset()
@@ -1290,6 +1325,8 @@ function startNewCampaign() {
 }
 
 menuNew.addEventListener('click', () => {
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) return
   if (playerProgress.hasGame) newGameDialog.showModal()
   else startNewCampaign()
 })
@@ -1306,6 +1343,7 @@ document.querySelector('#confirm-new-game')!.addEventListener('click', () => {
   startNewCampaign()
 })
 menuContinue.addEventListener('click', () => {
+  playerProgress.refresh()
   if (!playerProgress.hasGame) return
   campaignMode = true
   const attempt = playerProgress.resumeMission()
@@ -1321,6 +1359,8 @@ menuContinue.addEventListener('click', () => {
   startMatch(attempt.game.map, 'Mission reprise depuis son état initial. Placez vos unités.', attempt.game)
 })
 menuTest.addEventListener('click', () => {
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) return
   campaignMode = false
   activeMissionId = null
   selectedWorldMission = null
@@ -1338,10 +1378,19 @@ function closeWorldMap() {
 }
 
 async function openWorldMap(refresh = false) {
+  playerProgress.refresh()
+  if (campaignMode && playerProgress.hasActiveMission) {
+    worldOpenRequested = false
+    document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.'
+    return
+  }
   worldOpenRequested = true
-  if (refresh) {
+  const completedCombats = campaignMode ? playerProgress.completedCombats : null
+  if (refresh || worldMissionMode !== campaignMode || worldMissionCombatCount !== completedCombats) {
     worldMissions = null
     selectedWorldMission = null
+    worldMissionMode = campaignMode
+    worldMissionCombatCount = completedCombats
   }
   if (worldScreenLoading) return
   if (!worldScreen) {
@@ -1351,27 +1400,48 @@ async function openWorldMap(refresh = false) {
       const { createWorldMapScreen } = await import('./world-map-screen')
       if (!worldOpenRequested) return
       worldScreen = createWorldMapScreen(worldMapHost, mission => {
+        playerProgress.refresh()
+        if (playerProgress.hasActiveMission) {
+          showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+          return
+        }
+        if (campaignMode && playerProgress.completedCombats !== worldMissionCombatCount) {
+          void openWorldMap()
+          return
+        }
         selectedWorldMission = mission
         worldScreen!.close()
         openTeamSelection()
         sounds.play('confirm')
-      }, closeWorldMap, playerProgress)
+      }, closeWorldMap)
     } catch (error) {
       document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'La carte du monde n’a pas pu être chargée. Réessayez.'
       console.error(error)
       return
     } finally {
       worldScreenLoading = false
-      menuWorldMap.disabled = false
+      updateMainMenu()
     }
   }
-  worldMissions ??= createWorldMissions()
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) {
+    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+    return
+  }
+  const progress = campaignMode ? playerProgress : getServiceTestProgress()
+  worldMissions ??= createWorldMissions(Math.random, campaignMode ? progress.completedCombats : 3)
   mainMenu.hidden = true
   appShell.hidden = true
-  worldScreen.open(worldMissions, playerProgress.coins, playerProgress.persistent)
+  worldScreen.open(worldMissions, progress.coins, progress.persistent, progress)
   syncMusic()
 }
-menuWorldMap.addEventListener('click', () => { campaignMode = false; activeMissionId = null; void openWorldMap() })
+menuWorldMap.addEventListener('click', () => {
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) return
+  campaignMode = false
+  activeMissionId = null
+  void openWorldMap()
+})
 mainMenu.addEventListener('click', event => {
   const button = (event.target as Element).closest('button')
   if (button && button !== menuWorldMap && button !== menuNew && button !== menuContinue) worldOpenRequested = false
@@ -1480,6 +1550,17 @@ document.querySelector<HTMLButtonElement>('#team-back')!.addEventListener('click
 teamDialog.addEventListener('cancel', event => { event.preventDefault(); returnToObjectives() })
 startMissionButton.addEventListener('click', () => {
   if (startMissionButton.disabled) return
+  playerProgress.refresh()
+  if (playerProgress.hasActiveMission) {
+    teamDialog.close()
+    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+    return
+  }
+  if (campaignMode && playerProgress.completedCombats !== worldMissionCombatCount) {
+    teamDialog.close()
+    void openWorldMap()
+    return
+  }
   const prepared = selectedWorldMission?.game
   missionFromWorld = Boolean(prepared)
   selectedObjective = prepared?.mission.objective ?? OBJECTIVES[objectiveIndex].id
@@ -1900,6 +1981,7 @@ async function beginEnemyTurn(opening = false) {
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
+  if (campaignMode && game.winner === null) return
   if (campaignMode && playerProgress.gameOver) { showMainMenu('Défaite : votre partie est terminée.'); return }
   if (missionFromWorld) returnToWorld()
   else openObjectivePicker()

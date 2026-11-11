@@ -5,7 +5,7 @@
 <title>Économie — jeu de contrôle</title>
 <div id="app"></div>
 <script>
-Math.random = () => 0
+Math.random = () => Number(new URLSearchParams(location.search).get('random') ?? 0)
 window.economyErrors = []
 window.addEventListener('error', event => window.economyErrors.push(event.message))
 window.addEventListener('unhandledrejection', event => window.economyErrors.push(String(event.reason)))

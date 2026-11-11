@@ -24,7 +24,7 @@ async function until(predicate, message) {
   while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(requestAnimationFrame) }
 }
 async function load(objective, difficulty = 1) {
-  localStorage.setItem(key, JSON.stringify({ version: 2, status: 'active', coins: 100, activeMission: null, units: [
+  localStorage.setItem(key, JSON.stringify({ version: 3, status: 'active', coins: 100, activeMission: null, completedCombats: 1, servicesRevealed: true, barracksStock: [{ unitID: 3, sold: false }, { unitID: 2, sold: false }, { unitID: 1, sold: false }], units: [
     { id: 'medic', unitID: 4, health: 4 }, { id: 'cutter', unitID: 0, health: 5 },
     { id: 'rifle', unitID: 1, health: 6 }, { id: 'wounded', unitID: 1, health: 1 },
   ] }))

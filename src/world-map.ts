@@ -13,12 +13,18 @@ export const WORLD_REGIONS = [
 
 export type WorldMission = { region: typeof WORLD_REGIONS[number], game: Game }
 
-export function createWorldMissions(random: () => number = Math.random): WorldMission[] {
+export function missionDifficulty(completedCombats: number, roll: number): Difficulty {
+  if (completedCombats < 3) return roll < .75 ? 1 : 2
+  if (completedCombats < 8) return roll < .2 ? 1 : roll < .7 ? 2 : 3
+  return roll < .25 ? 2 : 3
+}
+
+export function createWorldMissions(random: () => number = Math.random, completedCombats = 0): WorldMission[] {
   const regions = [...WORLD_REGIONS], objectives = [...OBJECTIVES]
   const take = <T>(items: T[]) => items.splice(Math.floor(random() * items.length), 1)[0]
   return Array.from({ length: 3 }, () => {
     const region = take(regions), objective = take(objectives)
-    const difficulty = (1 + Math.floor(random() * 3)) as Difficulty
+    const difficulty = missionDifficulty(completedCombats, random())
     const map = createScenario(undefined, undefined, null, random)
     return { region, game: createGame(map, random, true, objective.id, difficulty) }
   })
