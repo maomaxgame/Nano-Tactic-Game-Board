@@ -4,6 +4,7 @@ import { WORLD_REGIONS, type WorldMission } from './world-map'
 import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives'
 import { SECONDARY_OBJECTIVES } from './game'
 import { missionObjective } from './interaction'
+import { startPan } from './panning'
 
 export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldMission) => void, back: () => void) {
   host.innerHTML = `
@@ -12,10 +13,12 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         <div><p class="world-eyebrow">COMMANDEMENT / RECONNAISSANCE</p><h1 id="world-title">Élyra<span> / Carte du monde</span></h1></div>
         <button class="button button--secondary" id="world-back" type="button">← Menu principal</button>
       </header>
-      <p class="world-instructions" id="world-instructions">Trois signaux, trois missions. Survolez ou sélectionnez une capitale illuminée pour consulter ses objectifs.</p>
-      <div class="world-stage" aria-label="Régions d’Élyra" aria-describedby="world-instructions">
-        <img id="world-map-image" class="world-image" src="${worldMapUrl}" width="1280" height="800" alt="Six régions insulaires du monde imaginaire d’Élyra, séparées par un océan." decoding="async">
-        ${WORLD_REGIONS.map(region => `<button class="world-capital" type="button" data-region="${region.id}" data-mission="false" style="left:${region.x}%;top:${region.y}%" disabled><span class="world-dot" aria-hidden="true"></span><span class="world-region-name">${region.name}</span></button>`).join('')}
+      <p class="world-instructions" id="world-instructions">Clic gauche maintenu : déplacer la carte. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.</p>
+      <div class="world-viewport" id="world-map-viewport" tabindex="0" aria-label="Carte du monde déplaçable. Glissez pour déplacer la vue. Flèches : déplacer la vue au clavier." aria-describedby="world-instructions">
+        <div class="world-stage" aria-label="Régions d’Élyra">
+          <img id="world-map-image" class="world-image" src="${worldMapUrl}" width="1280" height="800" alt="Six régions insulaires du monde imaginaire d’Élyra, séparées par un océan." decoding="async" draggable="false">
+          ${WORLD_REGIONS.map(region => `<button class="world-capital" type="button" data-region="${region.id}" data-mission="false" style="left:${region.x}%;top:${region.y}%" disabled><span class="world-dot" aria-hidden="true"></span><span class="world-region-name">${region.name}</span></button>`).join('')}
+        </div>
       </div>
       <p class="world-image-error" role="status" hidden>Le fond de carte n’a pas pu être chargé. Les capitales et les missions restent accessibles.</p>
       <footer class="world-legend"><span><i aria-hidden="true"></i> Capitale régionale</span><span><i class="world-legend-active" aria-hidden="true"></i> Mission disponible</span><span>3 missions · Choix aléatoire</span></footer>
@@ -32,9 +35,13 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   const card = host.querySelector<HTMLElement>('#world-mission-card')!
   const points = Array.from(host.querySelectorAll<HTMLButtonElement>('.world-capital'))
   const image = host.querySelector<HTMLImageElement>('#world-map-image')!
+  const viewport = host.querySelector<HTMLElement>('#world-map-viewport')!
   let missions: WorldMission[] = []
   let selected: WorldMission | null = null
   let anchor: HTMLButtonElement | null = null
+  let pan: ReturnType<typeof startPan> | null = null
+  let panPointer: number | null = null
+  let dragged = false
   const text = (id: string, value: string) => { host.querySelector<HTMLElement>(id)!.textContent = value }
 
   function positionCard() {
@@ -55,6 +62,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   }
 
   function showCard(point: HTMLButtonElement) {
+    if (pan && dragged) return
     const mission = missions.find(item => item.region.id === point.dataset.region)
     if (!mission) return
     selected = mission
@@ -77,7 +85,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
 
   for (const point of points) {
     point.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showCard(point) })
-    point.addEventListener('focus', () => showCard(point))
+    point.addEventListener('focus', () => {
+      point.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      showCard(point)
+    })
     point.addEventListener('click', () => showCard(point))
     point.addEventListener('keydown', event => {
       if (event.key !== 'ArrowDown' && (event.key !== 'Tab' || event.shiftKey)) return
@@ -117,8 +128,47 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   window.addEventListener('resize', positionCard)
   window.addEventListener('scroll', positionCard, true)
 
+  viewport.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    dragged = false
+    pan = startPan(event.clientX, event.clientY, viewport.scrollLeft, viewport.scrollTop)
+    panPointer = event.pointerId
+    const target = event.target as Element
+    target.setPointerCapture(event.pointerId)
+  })
+  window.addEventListener('pointermove', event => {
+    if (!pan || event.pointerId !== panPointer) return
+    const offset = pan(event.clientX, event.clientY)
+    if (!offset) return
+    if (!dragged) {
+      dragged = true
+      viewport.classList.add('world-viewport--dragging')
+      closeCard()
+    }
+    viewport.scrollLeft = offset.left
+    viewport.scrollTop = offset.top
+  })
+  function finishPan(event?: PointerEvent) {
+    if (event && event.pointerId !== panPointer) return
+    pan = null
+    panPointer = null
+    viewport.classList.remove('world-viewport--dragging')
+  }
+  window.addEventListener('pointerup', finishPan)
+  window.addEventListener('pointercancel', finishPan)
+  window.addEventListener('lostpointercapture', finishPan)
+  window.addEventListener('blur', () => finishPan())
+  viewport.addEventListener('dragstart', event => event.preventDefault())
+  viewport.addEventListener('click', event => {
+    if (!dragged || event.detail === 0) return
+    dragged = false
+    event.preventDefault()
+    event.stopPropagation()
+  }, true)
+
   return {
     open(offers: WorldMission[]) {
+      dragged = false
       missions = offers
       host.hidden = false
       for (const point of points) {
@@ -144,6 +194,9 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         host.querySelector<HTMLButtonElement>('#world-back')!.focus({ preventScroll: true })
       }
     },
-    close() { host.hidden = true },
+    close() {
+      finishPan()
+      host.hidden = true
+    },
   }
 }
