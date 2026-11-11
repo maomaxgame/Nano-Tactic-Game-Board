@@ -69,7 +69,7 @@ La revue a également signalé le plafond numérique sur les sauvegardes valides
 
 Autres choix d’exécution : branche dédiée dans le checkout initial propre ; réutilisation des véritables scénarios `services.html` / `services-integration.html` ; correction du nombre dans les instructions accessibles en plus de la légende. Aucun changement concurrent n’a été écarté.
 
-Captures natives Chrome : [retrait mobile](../screenshots/clinic-withdrawal-mobile.png) et [six missions sur mobile](../screenshots/world-missions-six-mobile.png). Les dimensions mobiles correspondent à l’iframe réelle du jeu, pas à la fenêtre Chrome complète.
+Captures natives Chrome : [retrait mobile](../screenshots/clinic-withdrawal-mobile.jpg) et [six missions sur mobile](../screenshots/world-missions-six-mobile.jpg). Les dimensions mobiles correspondent à l’iframe réelle du jeu, pas à la fenêtre Chrome complète.
 
 ## Vérification finale
 
