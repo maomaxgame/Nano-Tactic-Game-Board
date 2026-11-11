@@ -118,6 +118,9 @@ async function run() {
   check(localStorage.getItem(key) === settled, 'rendus sans double crédit')
   for (const [width, height] of [[1200,820], [320,480], [640,360]]) {
     await size(width, height); fits('.battle-result-panel', width, height)
+    const readingOrder = ['#result-earned', '.result-breakdown', '#result-secondary', '.result-wallet'].map(get)
+    check(readingOrder.every((node,index) => index === 0 || readingOrder[index - 1].compareDocumentPosition(node) & 4), 'ordre de lecture : total, détail, objectif secondaire, solde')
+    check(readingOrder.every((node,index) => index === 0 || readingOrder[index - 1].getBoundingClientRect().bottom <= node.getBoundingClientRect().top), `ordre visuel validé à ${width} × ${height}`)
     for (const selector of ['#result-label', '.result-secondary-name', '#new-match']) {
       const node = get(selector)
       node.scrollIntoView({ block: 'nearest' })

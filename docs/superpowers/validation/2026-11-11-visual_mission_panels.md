@@ -69,3 +69,11 @@ Aucune dépendance, animation ou règle de jeu ajoutée. Le contrôle facultatif
 ## Vérification après intégration locale
 
 Le squash local sur `main` a été vérifié avec `pnpm test` (49 réussis, 0 échec, 1 contrôle audio facultatif ignoré), `pnpm lint` et `pnpm build`. Un serveur neuf lancé depuis `main` a exécuté à nouveau les scénarios Chrome panneaux (5 groupes), économie (4) et campagne (8), tous réussis. Le code source, les tests et les captures sont identiques à ceux de la branche validée ; seule la clôture documentaire complète le commit. La branche de travail est conservée, sans opération distante.
+
+## Ordre des gains validé après aperçu
+
+La disposition approuvée en conversation est intégrée : « Total gagné », détail, objectif secondaire, puis solde. Les blocs gardent des emplacements fixes ; seuls les gains sont reconstruits à chaque résultat. Les captures de victoire desktop/mobile ci-dessus ont été remplacées par celles du jeu modifié.
+
+Le contrôle de l’ordre de lecture a échoué avant correction, puis réussi. Ordre DOM et géométrie validés à 1200 × 820, 320 × 480 et 640 × 360. Chrome : 5 groupes panneaux et 4 groupes économie réussis, incluant défaite sans gains, mode Test, états secondaires, crédit unique et Continuer. `pnpm test` : 49 réussis, aucun échec, 1 contrôle audio facultatif ignoré ; lint et build réussis. Revue indépendante : aucun problème relevé.
+
+Après ce second squash local, vérification sur `main` : 49 tests réussis, aucun échec, 1 contrôle audio facultatif ignoré ; lint/build réussis. Serveur Chrome neuf : panneaux (5 groupes) et économie (4 groupes) réussis.

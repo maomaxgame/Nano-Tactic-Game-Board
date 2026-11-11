@@ -105,8 +105,11 @@ app.innerHTML = `
         <div class="battle-result-panel">
           <span class="result-index">COMMANDEMENT / RAPPORT DE MISSION</span>
           <div role="status" aria-live="polite" aria-atomic="true"><h1 id="result-label"></h1><p id="result-detail"></p></div>
-          <div id="result-secondary" lang="fr"></div>
-          <div id="result-rewards" lang="fr"></div>
+          <div id="result-rewards" lang="fr">
+            <div class="result-gains" id="result-gains"></div>
+            <div id="result-secondary" lang="fr"></div>
+            <p class="result-wallet" id="result-wallet" hidden><span>Solde total</span><strong id="result-balance"></strong></p>
+          </div>
           <p id="result-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
           <button class="button button--primary" id="new-match" type="button">Continuer <span aria-hidden="true">↗</span></button>
         </div>
@@ -927,16 +930,19 @@ function renderMap(focus?: Position) {
       <div class="result-secondary-copy"><span class="result-caption">Objectif secondaire</span><p class="result-secondary-name">${secondary.label}</p></div>
       <strong class="result-secondary-status">${secondary.status}</strong>`
     const earned = missionEarnings(game, campaignMode ? missionTeam.length : 0)
-    document.querySelector<HTMLElement>('#result-rewards')!.innerHTML = campaignMode
-      ? `${game.winner === 0 ? `<div class="result-earnings"><span class="result-coin" aria-hidden="true">◈</span><div><span class="result-caption">Gains de mission</span><strong id="result-earned">+${earned.total} pièces</strong></div></div>
+    const gains = document.querySelector<HTMLElement>('#result-gains')!
+    gains.hidden = campaignMode && game.winner === 1
+    gains.innerHTML = campaignMode
+      ? game.winner === 0 ? `<div class="result-earnings"><span class="result-coin" aria-hidden="true">◈</span><div><span class="result-caption">Total gagné</span><strong id="result-earned">+${earned.total} pièces</strong></div></div>
         <dl class="result-breakdown">
           <div><dt>Principal</dt><dd>+${earned.primary}<span class="sr-only"> pièces</span></dd></div>
           <div><dt>Bonus secondaire</dt><dd>+${earned.secondary}<span class="sr-only"> pièces</span></dd></div>
           <div><dt>Bâtiments sauvés <span class="result-building-count">${earned.savedBuildings}</span></dt><dd>+${earned.buildings}<span class="sr-only"> pièces</span></dd></div>
           <div><dt>Groupe réduit</dt><dd>+${earned.squad}<span class="sr-only"> pièces</span></dd></div>
-        </dl>` : ''}
-        <p class="result-wallet"><span>Solde total</span><strong id="result-balance">${playerProgress.coins} pièces</strong></p>`
+        </dl>` : ''
       : '<p class="result-test-note">Mode Test : aucun gain ni changement de votre partie en cours.</p>'
+    document.querySelector<HTMLElement>('#result-wallet')!.hidden = !campaignMode
+    document.querySelector<HTMLElement>('#result-balance')!.textContent = campaignMode ? `${playerProgress.coins} pièces` : ''
     document.querySelector<HTMLElement>('#result-save-warning')!.hidden = !campaignMode || playerProgress.persistent
     if (campaignMode && playerProgress.gameOver) showMainMenu('Défaite : toutes vos unités ont été perdues. Partie terminée. Commencez une nouvelle partie.')
     else newMatchButton.focus({ preventScroll: true })
