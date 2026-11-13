@@ -56,11 +56,11 @@ try {
     await until(() => ready() && game.phase === 'battle' && game.turn === 0, 'ouverture réelle')
   }
   check(picker()?.open, 'sélection d’objectif affichée au démarrage')
-  check(doc.querySelectorAll('.objective-card').length === 7, 'cinq objectifs et deux variantes de défense accessibles')
+  check(doc.querySelectorAll('.objective-card').length === 8, 'six objectifs et deux variantes de défense accessibles')
   card('defend-building-timed').focus()
   card('defend-building-timed').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
   check(card('defend-building-unlimited').getAttribute('aria-pressed') === 'true' && doc.activeElement === card('defend-building-unlimited'), 'flèche clavier choisit et focalise la carte suivante')
-  report('Carrousel initial : sept cartes, sélection clavier et focus accessibles')
+  report('Carrousel initial : huit cartes, sélection clavier et focus accessibles')
   const choices = ['defend-building-timed', 'defend-building-unlimited', 'defend-civilians-timed', 'defend-civilians-unlimited', 'mini-boss', 'destroy-building', 'escort']
   for (const id of choices) {
     if (!picker().open) {

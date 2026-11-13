@@ -1,0 +1,124 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "columns": 2,
+  "rows": 3,
+  "cellSize": 512,
+  "alphaThreshold": 16,
+  "runtimeAlphaIdentical": true,
+  "frames": [
+    {
+      "state": "idle",
+      "frame": 0,
+      "boundsInclusive": [
+        88,
+        18,
+        467,
+        478
+      ],
+      "top": 18,
+      "baseline": 479,
+      "transparentPixels": 144274,
+      "alphaMax": 254,
+      "rgbaSha256": "436763d984a27d7d6f308b52354c76f90f432ab6e459ad8b865cbe018bcf0791"
+    },
+    {
+      "state": "idle",
+      "frame": 1,
+      "boundsInclusive": [
+        89,
+        15,
+        475,
+        478
+      ],
+      "top": 15,
+      "baseline": 479,
+      "transparentPixels": 144439,
+      "alphaMax": 254,
+      "rgbaSha256": "3a397339f82b466427b5ea88c9f81635fd30a242423c54ce2bf7822b2952430e"
+    },
+    {
+      "state": "attack",
+      "frame": 0,
+      "boundsInclusive": [
+        81,
+        15,
+        462,
+        478
+      ],
+      "top": 15,
+      "baseline": 479,
+      "transparentPixels": 142763,
+      "alphaMax": 254,
+      "rgbaSha256": "72d3d98fb73415783e367421e3d52cd5281a46661b370fb3bf5f4243b0255673"
+    },
+    {
+      "state": "attack",
+      "frame": 1,
+      "boundsInclusive": [
+        89,
+        37,
+        501,
+        478
+      ],
+      "top": 37,
+      "baseline": 479,
+      "transparentPixels": 143900,
+      "alphaMax": 254,
+      "rgbaSha256": "bba9f898686d9708f7aef79b3083c8bb8b96b774f9cf2f038036e914594d2fab"
+    },
+    {
+      "state": "hurt",
+      "frame": 0,
+      "boundsInclusive": [
+        59,
+        17,
+        451,
+        478
+      ],
+      "top": 17,
+      "baseline": 479,
+      "transparentPixels": 140716,
+      "alphaMax": 254,
+      "rgbaSha256": "ce28c80430246f2dc4d6a6a50332ded12f61e90dfa390ce7c0efaf92dddea79e"
+    },
+    {
+      "state": "hurt",
+      "frame": 1,
+      "boundsInclusive": [
+        85,
+        38,
+        462,
+        478
+      ],
+      "top": 38,
+      "baseline": 479,
+      "transparentPixels": 141829,
+      "alphaMax": 254,
+      "rgbaSha256": "5ce94d8ffdec3df85017d889c742b1de78f0394241b3ed6f737f00c0bbd2a5c8"
+    }
+  ],
+  "stateGeometry": {
+    "idle": {
+      "top": 16.5,
+      "baseline": 479.0
+    },
+    "attack": {
+      "top": 26.0,
+      "baseline": 479.0
+    },
+    "hurt": {
+      "top": 27.5,
+      "baseline": 479.0
+    }
+  },
+  "footGroundPivot": {
+    "x": 256,
+    "y": 479
+  },
+  "notes": [
+    "Alpha baseline is exclusive bottom.",
+    "All six silhouettes clear all cell borders. Smallest right margin is 10px in attack B.",
+    "Source poses are drawn anatomy and equipment changes; no pose synthesis or source cropping."
+  ]
+}

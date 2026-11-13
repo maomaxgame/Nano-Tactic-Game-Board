@@ -78,3 +78,7 @@ for (const [index, amounts] of [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]].ent
   }
 }
 assert(squadBonus(3, 0) === 0 && squadBonus(3, 5) === 0, 'invalid squad sizes have no bonus')
+
+const finalVictory = finished('boss', 1)
+assert(Object.values(getMissionRewards('boss', 1)).every(value => value === 0), 'final combat preview invents no rewards')
+assert(Object.values(missionEarnings(finalVictory, 1)).every(value => value === 0), 'final combat adds no primary, secondary, building or small-squad payout')

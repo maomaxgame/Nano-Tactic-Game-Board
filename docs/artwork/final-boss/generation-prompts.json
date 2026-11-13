@@ -1,0 +1,37 @@
+{
+  "mode": "built-in image_gen",
+  "date": "2026-11-13",
+  "stages": [
+    {
+      "stage": "01-artwork.png",
+      "references": [
+        "docs/artwork/isometric/unit-isometric-base.png",
+        "src/assets/mini-boss-grenade-animations.webp"
+      ],
+      "prompt": "Use case: stylized-concept. Asset type: original 2D concept artwork for FINAL BOSS human commander in the Nano Tactic isometric tactical game. Input images 1 and 2 are STYLE AND HUMAN IDENTITY references ONLY: existing human soldiers and three mini-boss silhouettes; do NOT copy their designs. Create ONE completely original heavy HUMAN battlefield commander, substantially broader and more imposing than the mini-bosses while still a recognizable human soldier. Distinct ivory bone-colored angular plate armor over a dark charcoal and deep crimson undersuit, broad squared layered pauldrons with thin muted brass edging, tall armored collar behind head, ivory enclosed helmet with dark visor and visible stern human mouth/chin. Compact heavy military backpack, thick planted boots. Carry a black iron rifle with a compact underbarrel drum grenade launcher and one broad steel cleaver bayonet below the muzzle, clear integrated equipment expressing his existing rifle/grenade/cutter attacks, no new magic or mechanics. No cape, no horns, no shield. Keep the same chunky human proportions, bold dark outlines, crisp restrained pixel-cluster shading, upper-left light and elevated three-quarter perspective facing screen right as the references. Full-body neutral ready stance, one character, generous transparent padding. Readable strong silhouette at 50px tall. True transparent RGBA; no floor shadow, backdrop, tile, pedestal, text, labels, HUD, numbers, particles or extra objects."
+    },
+    {
+      "stage": "02-reference-model.png",
+      "references": [
+        "01-artwork.png"
+      ],
+      "prompt": "Use case: identity-preserve. Asset type: neutral 2D reference model for FINAL BOSS in an isometric human-soldier tactical game. Image 1 is the actual approved original concept and defines identity. Derive ONE clean neutral full-body human commander reference model from it: exact ivory angular armor, brass-edged broad layered squared pauldrons, crimson undersuit, high collar, ivory helmet with crimson side stripe and dark visor, visible human mouth/chin, black backpack and heavy boots. Preserve the rifle, compact underbarrel drum launcher and cleaver bayonet as one integrated weapon. Match the compact human military proportions, bold dark outline and muted palette. Simplify fine surface noise into larger crisp pixel-cluster shading for map readability, no redesign. Upright planted neutral ready stance, entire human facing diagonally screen right with weapon lowered across chest, elevated three-quarter view. Single centered figure in square image occupying about 74% height and no more than 78% width; both boot soles aligned around y87%, generous transparent padding. Upper-left light. True transparent RGBA. No floor, floor shadow, tile, grid, text, UI, labels, background, particles, extra weapon or character. This is a fixed identity model, not an animation sheet."
+    },
+    {
+      "stage": "03-isometric-base.png",
+      "references": [
+        "02-reference-model.png",
+        "../isometric/unit-isometric-base.png"
+      ],
+      "prompt": "Use case: identity-preserve. Asset type: production 2D ISOMETRIC base sprite for FINAL BOSS human soldier in Nano Tactic. Image 1 is the actual fixed reference model and identity; image 2 is existing human soldier isometric base and defines target viewpoint and pixel rendering. Derive ONE base sprite from image 1, keeping exact ivory armor, brass pauldrons, crimson undersuit, high collar, ivory helmet/red stripe/dark visor, visible human chin, backpack, thick boots, black rifle with underbarrel drum launcher and cleaver bayonet. Change rendering to crisp low-resolution PIXEL ART with chunky visible hard pixel clusters and dark stepped outlines as image 2, no smooth illustration or thin noisy details. Elevated 35-degree three-quarter isometric game camera, facing diagonally screen right; compact broad powerful human proportions, upright torso, knees slightly braced. One logical tile footprint. Full body completely inside a square image, generous transparent padding; center body around x47%, common foot ground pivot y86%, figure from y12% to86%, weapon inside x15% to90%. Feet planted. Preserve proportions and identity, upper-left light and restrained palette. Match existing mini-boss sprite style but clearly different pale armor and squared silhouette. True transparent alpha. No ground tile, pedestal, floor shadow, text, border, grid, labels, HUD, projectiles, glow, extra figures or extra equipment."
+    },
+    {
+      "stage": "04-animation-source.png",
+      "references": [
+        "03-isometric-base.png",
+        "02-reference-model.png"
+      ],
+      "prompt": "Use case: identity-preserve. Asset type: FINAL production transparent animation atlas for one human FINAL BOSS in the Nano Tactic isometric game. Image 1 is the actual approved isometric base: match its exact pixel-art rendering and identity. Image 2 is the actual neutral model: preserve equipment and colors. OUTPUT ONE regular atlas 1024 pixels WIDE by 1536 pixels HIGH, exactly TWO columns by THREE rows of equal 512x512 SQUARE cells, six full-body poses total, one complete character per cell. Row1: IDLE A ready posture and IDLE B subtle drawn shoulder/forearm breathing. Row2: ATTACK A articulated arms bring the integrated weapon up and slightly draw torso back; ATTACK B distinct forward braced weapon thrust/shot, shoulders and elbows extended. This same existing rifle/underbarrel launcher/cleaver weapon supports the game's three attacks; no new ability, no extra weapon. Row3: HURT A head/shoulders recoil back and elbows bend; HURT B shoulders lower and torso partially recovers. Every frame is separately DRAWN anatomy/equipment pose changes, never a copy shifted or recolored. CRITICAL consistent human identity: ivory stepped plate armor, layered broad squared brass-edged pauldrons, high crimson collar, ivory helmet with red side stripe, dark visor and visible stern human chin, dark backpack, crimson undersuit, heavy boots, black rifle with drum grenade launcher and steel cleaver bayonet. Same precise body scale and elevated 35 degree three-quarter isometric view facing screen right, crisp chunky visible pixel clusters, bold dark stepped outline, upper-left light. Feet planted in IDENTICAL local positions in all 6 cells, ground baseline y=440px of every 512px cell; body center x=230px; head near y=70px. All arms and complete weapon must remain inside own cell with AT LEAST 24px transparent margins on all four sides. Do not resize between cells. Transparent RGBA background everywhere outside characters. No background color or gradient, no floor shadow, no tile, grid lines, gutters, border, text, labels, HUD, number, sparks, projectile, glow, added character or silhouette clipping."
+    }
+  ]
+}

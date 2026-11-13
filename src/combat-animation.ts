@@ -30,7 +30,7 @@ export function intentConnections(plans: EnemyAttackPreview[], hovered?: Positio
   })
 }
 
-export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'burn' | 'poison' | 'death', effects: StrikeEffect[] }
+export type StrikeStage = { kind: 'aim' | 'travel' | 'hit' | 'contact' | 'push' | 'collision' | 'burn' | 'poison' | 'collapse' | 'death', effects: StrikeEffect[] }
 
 type BadgeBounds = { left: number, top: number, right: number, bottom: number }
 
@@ -85,6 +85,9 @@ export function displayedEnemyOrder(current: ReturnType<typeof enemyTurnOrder>, 
 }
 
 export function strikeSequence(outcome: AttackForecast, targetPresent = false): StrikeStage[] {
+  if (outcome.effects.length && outcome.effects.every(({ cause }) => cause === 'collapse')) {
+    return [{ kind: 'collapse', effects: outcome.effects }, { kind: 'death', effects: outcome.effects.filter(({ defeated }) => defeated) }]
+  }
   if (outcome.effects.length && outcome.effects.every(({ cause }) => cause === 'poison')) {
     const deaths = outcome.effects.filter(({ defeated }) => defeated)
     return [{ kind: 'poison', effects: outcome.effects }, ...(deaths.length ? [{ kind: 'death' as const, effects: deaths }] : [])]

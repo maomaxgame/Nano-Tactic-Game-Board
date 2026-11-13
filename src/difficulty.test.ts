@@ -546,7 +546,7 @@ test('mini-boss levels roll both guard bounds for every variant with instance-sp
   }
   const easy = create(undefined, 0, field(), 'mini-boss')
   assert(easy.mission.difficulty === 1 && miniBoss(easy).health === 10 && enemies(easy).filter(cell => cell.unit!.guard).length === 3, 'omitted level defaults to Easy')
-  assert(UNIT_STATS.slice(7).every(stats => stats.health === 10), 'shared boss statistics remain unchanged')
+  assert(UNIT_STATS.slice(7, 10).every(stats => stats.health === 10), 'shared mini-boss statistics remain unchanged')
 })
 
 test('mini-boss wave schedules use exact player turns, fixed sizes and ordinary roles without deadlines', () => {

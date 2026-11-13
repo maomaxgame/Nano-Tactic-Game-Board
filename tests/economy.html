@@ -9,6 +9,7 @@
 <iframe title="Jeu : économie"></iframe>
 <script type="module">
 import { createGame } from '/src/game.ts'
+import { missionEarnings } from '/src/economy.ts'
 import { createScenario } from '/src/map.ts'
 import { OBJECTIVES } from '/src/objectives.ts'
 import { WORLD_REGIONS, createWorldMissions } from '/src/world-map.ts'
@@ -51,7 +52,7 @@ try {
 
   const primary = [[15,25,35],[10,20,30],[15,25,35],[10,20,30],[20,30,40],[10,20,30],[15,25,35]]
   const secondary = [[5,10,20],[5,10,20],[5,10,20],[5,10,20],[10,15,25],[5,10,20],[5,10,20]]
-  for (const [index, objective] of OBJECTIVES.entries()) for (const difficulty of [1, 2, 3]) {
+  for (const [index, objective] of OBJECTIVES.filter(objective => objective.id !== 'boss').entries()) for (const difficulty of [1, 2, 3]) {
     const offer = { region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, objective.id, difficulty) }
     await api.showOffers([offer])
     get('.world-capital[data-mission=true]').click()
@@ -66,6 +67,17 @@ try {
     check(card.left >= 0 && card.right <= 320 && card.top >= 0 && card.bottom <= 480 && launch.top >= 0 && launch.bottom <= 480, `${objective.id}/${difficulty}: fiche et choix visibles à 320 × 480`)
   }
   report('21 combinaisons : gains exacts, consultation sans crédit et fiches mobiles avec lancement visible')
+  const finalOffer = { region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, 'boss', 1) }
+  await api.showOffers([finalOffer])
+  get('.world-capital[data-mission=true]').click()
+  check(get('#world-mission-card').dataset.difficulty === '1' && get('#world-difficulty').textContent.includes('unique'), 'BOSS : difficulté unique')
+  check(get('#world-reward-primary').textContent === '0 pièces' && get('#world-reward-secondary').textContent === '+0 pièces' && get('#world-reward-building').textContent === '+0 pièces / bâtiment', 'BOSS : aucun gain principal, secondaire ou par bâtiment')
+  finalOffer.game.winner = 0
+  check(Object.values(missionEarnings(finalOffer.game, 1)).every(value => value === 0), 'BOSS : victoire sans bonus d’effectif ni gain inventé')
+  check(coins() === 0, 'BOSS : consultation sans crédit de pièces')
+  const finalCard = get('#world-mission-card').getBoundingClientRect(), finalLaunch = get('#world-launch').getBoundingClientRect()
+  check(finalCard.left >= 0 && finalCard.right <= 320 && finalCard.top >= 0 && finalCard.bottom <= 480 && finalLaunch.top >= 0 && finalLaunch.bottom <= 480, 'BOSS : fiche et choix visibles à 320 × 480')
+  report('BOSS : difficulté unique, gains et bonus nuls, consultation sans crédit et fiche mobile accessible')
   frame.style.width = '100%'; frame.style.height = '800px'
   await api.showOffers(createWorldMissions(() => 0))
   await launch()

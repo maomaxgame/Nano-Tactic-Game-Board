@@ -6,6 +6,13 @@
 <div id="app"></div>
 <script type="module">
 import { SoundEffects } from '/src/sfx.ts'
+// Authored tactical fixtures must not inherit or overwrite an existing campaign.
+const campaignKey = 'nano-tactic:player'
+let fixtureCampaign = null
+const storageGet = Storage.prototype.getItem, storageSet = Storage.prototype.setItem, storageRemove = Storage.prototype.removeItem
+Storage.prototype.getItem = function(key) { return key === campaignKey ? fixtureCampaign : storageGet.call(this, key) }
+Storage.prototype.setItem = function(key, value) { if (key === campaignKey) fixtureCampaign = String(value); else storageSet.call(this, key, value) }
+Storage.prototype.removeItem = function(key) { if (key === campaignKey) fixtureCampaign = null; else storageRemove.call(this, key) }
 window.fixtureSounds = []
 window.fixtureMediaPlays = []
 window.fixtureAudioElements = []

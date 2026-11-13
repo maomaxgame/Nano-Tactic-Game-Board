@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOSS — contrôle des animations</title>
+<style>
+  body { margin: 24px; color: #ebeee7; background: #283b36; font: 14px system-ui; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 17px; }
+  .states, .neighbors { display: flex; flex-wrap: wrap; gap: 24px; }
+  figure { margin: 0; text-align: center; }
+  .ground { width: var(--size, 72px); height: 88px; position: relative; border-bottom: 1px solid #ddc377; }
+  .sprite { position: absolute; bottom: 0; width: var(--size, 72px); height: var(--size, 72px); background-size: 200% 300%; background-position-y: var(--row, 0%); image-rendering: pixelated; transform: translateY(calc(var(--size, 72px) * (1 - var(--baseline, .935546875)))); animation: pose .9s steps(1) infinite; }
+  @keyframes pose { 0%, 100% { background-position-x: 0%; } 50% { background-position-x: 100%; } }
+  .sheet { display: block; max-width: 512px; width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(#dce2dc 0 25%, #b6c0b6 0 50%) 0 / 16px 16px; }
+  pre { white-space: pre-wrap; }
+  @media (prefers-reduced-motion: reduce) { .sprite { animation: none; } }
+</style>
+<h1>BOSS — poses et lisibilité</h1>
+<p>Deux poses dessinées par état. BOSS : case affichée à 72 px ; mini-boss : 64 px. Ligne jaune au pivot du sol.</p>
+<p id="status" role="status">Contrôles en cours…</p>
+<h2>Animations à l’échelle de carte</h2>
+<div class="states"></div>
+<h2>Identités voisines</h2>
+<div class="neighbors"></div>
+<h2>Planche complète</h2>
+<img class="sheet" src="04-animation-source.png" alt="Six poses du BOSS, deux par état">
+<pre id="audit"></pre>
+<script type="module">
+const source = new Image(), runtime = new Image()
+source.src = './04-animation-source.png'
+runtime.src = '../../../src/assets/final-boss-animations.webp'
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const states = ['Repos', 'Attaque', 'Blessure']
+const figure = (label, url, row = 0, size = 72, baseline = 479 / 512) => {
+  const element = document.createElement('figure')
+  element.innerHTML = `<div class="ground" style="--size:${size}px"><div class="sprite" style="background-image:url('${url}');--row:${row * 50}%;--baseline:${baseline}"></div></div><figcaption>${label}</figcaption>`
+  return element
+}
+for (const [row, label] of states.entries()) document.querySelector('.states').append(figure(label, runtime.src, row))
+document.querySelector('.neighbors').append(figure('BOSS', runtime.src))
+for (const [name, asset, baseline] of [['Cutter', 'cutter', 449], ['Rifle', 'riffle', 483], ['Grenade', 'grenade', 468]]) {
+  document.querySelector('.neighbors').append(figure(name, `../../../src/assets/mini-boss-${asset}-animations.webp`, 0, 64, baseline / 512))
+}
+try {
+  await Promise.all([source.decode(), runtime.decode()])
+  check(source.width === 1024 && source.height === 1536, 'Source 1024 × 1536')
+  check(runtime.width === source.width && runtime.height === source.height, 'Dimensions source/runtime identiques')
+  const canvas = document.createElement('canvas')
+  canvas.width = source.width; canvas.height = source.height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(source, 0, 0)
+  const sourcePixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(runtime, 0, 0)
+  const runtimePixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+  for (let i = 3; i < sourcePixels.length; i += 4) check(sourcePixels[i] === runtimePixels[i], 'Alpha source/runtime identique')
+  const frames = []
+  for (let row = 0; row < 3; row++) for (let column = 0; column < 2; column++) {
+    const data = context.getImageData(column * 512, row * 512, 512, 512).data
+    const bounds = [512, 512, -1, -1]
+    let clear = 0, solid = 0
+    for (let index = 0; index < 512 * 512; index++) {
+      const alpha = data[index * 4 + 3]
+      if (alpha === 0) clear++
+      if (alpha > 200) solid++
+      if (alpha <= 16) continue
+      const x = index % 512, y = Math.floor(index / 512)
+      bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y)
+      bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y)
+    }
+    check(clear > 512 * 512 / 3 && solid > 512 * 512 / 20, 'Silhouette opaque et transparence')
+    check(bounds[0] > 1 && bounds[1] > 1 && bounds[2] < 510 && bounds[3] < 510, 'Aucune découpe aux bords')
+    frames.push({ data, bounds })
+  }
+  for (let row = 0; row < 3; row++) {
+    const [a, b] = frames.slice(row * 2, row * 2 + 2)
+    let differences = 0
+    for (let index = 0; index < a.data.length; index++) if (a.data[index] !== b.data[index]) differences++
+    check(differences > 10000, 'Deux poses différentes par état')
+    check(a.bounds[3] === b.bounds[3], 'Pieds alignés dans chaque paire')
+  }
+  check(frames.every(frame => frame.bounds[3] === 478), 'Pivot constant entre tous les états')
+  document.querySelector('#audit').textContent = JSON.stringify(frames.map(({ bounds }, index) => ({ state: states[Math.floor(index / 2)], pose: index % 2, bounds })), null, 2)
+  document.querySelector('#status').textContent = 'PASS — BOSS : 6 poses, alpha runtime, marges et pivot vérifiés'
+} catch (error) {
+  document.querySelector('#status').textContent = `FAIL — ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

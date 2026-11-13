@@ -56,7 +56,10 @@ try {
   check(doc.activeElement === card && card.textContent.includes('Facile'), 'navigation revient au niveau par défaut sans activation')
   report('Navigation clavier et difficulté par défaut accessibles')
   card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
-  get('[data-objective="escort"]').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  check(doc.activeElement === get('[data-objective="boss"]'), 'Fin rejoint la dernière vignette BOSS')
+  doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  check(doc.activeElement === get('[data-objective="escort"]'), 'flèche gauche depuis BOSS rejoint l’escorte')
+  doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
   const assaultCard = get('[data-objective="destroy-building"]')
   check(doc.activeElement === assaultCard && assaultCard.dataset.difficulty === '1', 'assaut : sélection clavier en Facile')
   for (const [level, label, color] of [[2, 'Moyen', 'rgb(238, 174, 81)'], [3, 'Difficile', 'rgb(235, 126, 117)'], [1, 'Facile', 'rgb(131, 207, 145)']]) {

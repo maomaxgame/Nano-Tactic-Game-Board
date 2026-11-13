@@ -31,6 +31,7 @@ async function load(mode) {
   const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => win.fixtureReady && get('#map-table')?.dataset.stage === 'planning' && !get('#end-turn').disabled
   await until(ready, `${mode} ready`)
+  win.focus()
   return { win, doc, get, cell, ready, game: win.fixtureGame }
 }
 try {
@@ -82,6 +83,7 @@ try {
   {
     const c = await load('allied-safe')
     c.win.fixtureValidateMovement(3, 2)
+    await until(c.ready, 'keyboard Pusher movement validation')
     c.cell(3, 3).focus()
     c.cell(3, 3).dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }))
     await until(c.ready, 'keyboard allied push')

@@ -2,7 +2,7 @@ import './world-map.css'
 import worldMapUrl from './assets/world-map.webp'
 import barracksMarkerUrl from './assets/barracks-marker.svg'
 import { WORLD_REGIONS, type WorldMission } from './world-map'
-import { BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives'
+import { BOSS_UNLOCK_COMBATS, BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from './objectives'
 import { SECONDARY_OBJECTIVES } from './game'
 import { missionObjective } from './interaction'
 import { getMissionRewards } from './economy'
@@ -12,7 +12,9 @@ import type { PlayerProgress } from './player-progress'
 
 const buildingEmblem = '<path d="m16 3 11 4v9c0 6-5 10-11 13C10 26 5 22 5 16V7Z"/><path d="M11 21V12h10v9m-7 0v-5h4v5"/>'
 const civiliansEmblem = '<circle cx="12" cy="10" r="4"/><circle cx="24" cy="13" r="3"/><path d="M4 27v-5c0-7 16-7 16 0v5m3-8c4 0 6 2 6 6v2"/>'
+const bossEmblem = '<path d="m7 10-2-6 7 3 4-5 4 5 7-3-2 6M6 13a10 10 0 0 1 20 0v7l-5 3v5H11v-5l-5-3Z"/><circle cx="12" cy="15" r="2"/><circle cx="20" cy="15" r="2"/><path d="m16 18-2 3h4Zm-2 5v5m4-5v5"/>'
 const objectiveEmblems = {
+  boss: bossEmblem,
   'defend-building-timed': buildingEmblem,
   'defend-building-unlimited': buildingEmblem,
   'defend-civilians-timed': civiliansEmblem,
@@ -33,6 +35,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
           <button class="button button--secondary" id="world-back" type="button">← Menu principal</button>
         </div>
       </header>
+      <div class="world-boss-progress" id="world-boss-progress" role="img" aria-label="0 / 20 combats avant le BOSS">
+        <div class="world-progress-track" aria-hidden="true">${Array.from({ length: BOSS_UNLOCK_COMBATS }, () => '<i class="world-progress-step"></i>').join('')}<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" focusable="false">${bossEmblem}</svg></div>
+        <span id="world-boss-count" aria-hidden="true">0 / 20 combats avant le BOSS</span>
+      </div>
       <p class="world-save-warning" id="world-save-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
       <div class="world-guidance">
         <p class="world-instructions" id="world-instructions"></p>
@@ -82,7 +88,15 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   let selected: WorldMission | null = null
   let anchor: HTMLButtonElement | null = null
   const text = (id: string, value: string) => { host.querySelector<HTMLElement>(id)!.textContent = value }
+  function renderProgress() {
+    const completed = Math.min(BOSS_UNLOCK_COMBATS, Math.max(0, currentProgress?.completedCombats ?? 0))
+    const label = `${completed} / ${BOSS_UNLOCK_COMBATS} combats avant le BOSS`
+    text('#world-boss-count', label)
+    host.querySelector('#world-boss-progress')!.setAttribute('aria-label', label)
+    host.querySelectorAll('.world-progress-step').forEach((step, index) => step.classList.toggle('world-progress-step--complete', index < completed))
+  }
   const changed = () => {
+    renderProgress()
     text('#world-coins', (currentProgress?.coins ?? 0).toLocaleString('fr'))
     host.querySelector<HTMLElement>('#world-save-warning')!.hidden = !currentProgress || currentProgress.persistent
     positionMarkers()
@@ -222,7 +236,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     text('#world-card-title', objective.title)
     text('#world-objective-mode', objective.mode)
     host.querySelector<HTMLElement>('#world-objective-emblem')!.innerHTML = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="round" focusable="false">${objectiveEmblems[objective.id]}</svg>`
-    text('#world-difficulty', `Difficulté ${difficulty.id} / 3 · ${difficulty.label}`)
+    text('#world-difficulty', objective.id === 'boss' ? 'Difficulté unique · Combat final' : `Difficulté ${difficulty.id} / 3 · ${difficulty.label}`)
     text('#world-primary', missionObjective(game))
     text('#world-secondary', SECONDARY_OBJECTIVES.find(item => item.id === game.secondaryObjective.id)!.label)
     const rewards = getMissionRewards(objective.id, difficulty.id)
@@ -302,8 +316,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
       currentProgress = nextProgress
       currentProgress?.refresh()
       missions = offers
-      text('#world-mission-count', `${missions.length} missions · Choix aléatoire`)
-      text('#world-instructions', `${missions.length} missions disponibles. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.`)
+      renderProgress()
+      const final = missions.length === 1 && missions[0].game.mission.objective === 'boss'
+      text('#world-mission-count', final ? 'BOSS · Combat final' : `${missions.length} missions · Choix aléatoire`)
+      text('#world-instructions', final ? 'BOSS disponible. Sélectionnez la capitale illuminée pour préparer le combat final.' : `${missions.length} missions disponibles. Survolez ou sélectionnez une capitale illuminée pour consulter sa mission.`)
       text('#world-coins', (currentProgress?.coins ?? coins).toLocaleString('fr'))
       host.querySelector<HTMLElement>('#world-save-warning')!.hidden = currentProgress?.persistent ?? persistent
       host.hidden = false
@@ -313,7 +329,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         const mission = missions.find(item => item.region.id === point.dataset.region)
         point.disabled = !mission
         point.dataset.mission = String(Boolean(mission))
-        point.setAttribute('aria-label', `${WORLD_REGIONS.find(region => region.id === point.dataset.region)!.name} · ${mission ? 'Mission disponible' : 'Aucune mission disponible'}`)
+        point.setAttribute('aria-label', `${WORLD_REGIONS.find(region => region.id === point.dataset.region)!.name} · ${mission?.game.mission.objective === 'boss' ? 'BOSS · Combat final disponible' : mission ? 'Mission disponible' : 'Aucune mission disponible'}`)
         if (mission) {
           point.setAttribute('aria-controls', 'world-mission-card')
           point.setAttribute('aria-expanded', 'false')

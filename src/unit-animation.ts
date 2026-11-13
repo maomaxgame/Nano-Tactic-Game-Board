@@ -24,12 +24,12 @@ export function unitSpriteGeometry(unitID: UnitID, teamID: TeamID, state: UnitAn
     const identity = unitID <= 6 ? 0 : unitID - 6
     const pose = state === 'hurt' ? 2 : state === 'attack' ? 1 : 0
     // Measured from retained 512px source cells; each state shares the same ground pivot.
-    const baselines = [[471.5, 472, 472], [449, 464.5, 450], [483, 466, 469], [468, 468, 468]][identity]
-    const tops = [[41, 42, 47], [41, 11, 43], [37, 41, 34], [58, 50, 49]][identity]
+    const baselines = [[471.5, 472, 472], [449, 464.5, 450], [483, 466, 469], [468, 468, 468], [479, 479, 479]][identity]
+    const tops = [[41, 42, 47], [41, 11, 43], [37, 41, 34], [58, 50, 49], [16.5, 26, 27.5]][identity]
     const baseline = baselines[pose], top = tops[pose]
-    // Match 125% of the tallest ordinary unit's visible idle height, with one scale for every pose.
+    // Keep one scale per identity: mini-bosses 125%, final BOSS 150% of the tallest soldier.
     const scale = unitID >= 7
-      ? 1.25 * MAX_NORMAL_UNIT_HEIGHT / ((baselines[0] - tops[0]) / 512) : 1
+      ? (unitID === 10 ? 1.5 : 1.25) * MAX_NORMAL_UNIT_HEIGHT / ((baselines[0] - tops[0]) / 512) : 1
     return { row: pose * 50, anchor: (169 / 181 - baseline / 512) * scale * 100,
       head: 169 / 181 + (top - baseline) / 512 * scale, poseA: 0, poseB: state === 'still' ? 0 : 100, scale }
   }

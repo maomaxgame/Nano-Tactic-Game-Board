@@ -26,7 +26,7 @@ try {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
     await new Promise(resolve => setTimeout(resolve, 40))
     const identities = new Set()
-    for (const objective of OBJECTIVES) for (const difficulty of [1, 2, 3]) {
+    for (const objective of OBJECTIVES) for (const difficulty of objective.id === 'boss' ? [1] : [1, 2, 3]) {
       const expected = win.renderMissionCard(objective.id, difficulty)
       const card = doc.querySelector('#world-mission-card')
       check(card.textContent.includes('QG / TRANSMISSION'), 'fiche identifiée comme transmission du QG')
@@ -37,7 +37,11 @@ try {
       check(emblem && emblem.getBoundingClientRect().width >= 24, 'emblème d’objectif visible')
       identities.add(emblem.innerHTML + objective.mode)
       check(win.getComputedStyle(card).borderTopColor === colors[difficulty], 'bordure verte, orange ou rouge selon difficulté')
-      check(doc.querySelector('#world-difficulty').textContent.includes(['Facile', 'Moyen', 'Difficile'][difficulty - 1]), 'difficulté lisible sans dépendre de couleur')
+      check(doc.querySelector('#world-difficulty').textContent.includes(objective.id === 'boss' ? 'Difficulté unique' : ['Facile', 'Moyen', 'Difficile'][difficulty - 1]), 'difficulté lisible sans dépendre de couleur')
+      if (objective.id === 'boss') {
+        check(card.getAttribute('aria-labelledby') === 'world-card-title' && doc.querySelector('#world-card-title').textContent === 'BOSS', 'BOSS : fiche nommée par son titre accessible')
+        check(doc.querySelector('.world-capital[data-mission=true]').getAttribute('aria-label').includes('BOSS · Combat final disponible'), 'BOSS : capitale identifiée dans son libellé accessible')
+      }
       for (const element of [card, doc.querySelector('#world-card-close'), doc.querySelector('#world-launch')]) {
         const box = element.getBoundingClientRect()
         check(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, `${objective.id}/${difficulty} : fiche et boutons visibles à ${width} × ${height}`)
@@ -46,7 +50,7 @@ try {
     }
     check(identities.size === OBJECTIVES.length, 'chaque objectif possède combinaison emblème/mode distinctive')
     const item = document.createElement('li')
-    item.textContent = `PASS: 21 transmissions du QG à ${width} × ${height}`
+    item.textContent = `PASS: 21 transmissions classiques et une BOSS à ${width} × ${height}`
     document.querySelector('#results').append(item)
   }
   status.textContent = `PASS — ${cases} fiches QG, objectifs et bordures de difficulté`

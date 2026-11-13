@@ -306,3 +306,10 @@ assert(packed.every(({ left, top }) => left >= 0 && left + 60 <= 300 && top >= 0
 assert(packed.some(({ left }) => left !== 100), 'packed labels need horizontal displacement when vertical room is exhausted')
 const belowHud = layoutBadges([{ left: 10, top: 10, right: 50, bottom: 26 }], { left: 0, top: 0, right: 200, bottom: 200 }, [{ left: 0, top: 0, right: 200, bottom: 50 }])
 assert(belowHud[0].top >= 50, 'damage labels must avoid the mission and controls overlay')
+
+const collapseEffects = hit.map(effect => ({ ...effect, cause: 'collapse' as const, defeated: true, remainingHealth: 0 }))
+const collapseStages = api.strikeSequence!({ damage: 5, remainingHealth: 0, defeated: true, effects: collapseEffects, push: null })
+assert(collapseStages.map(stage => stage.kind).join(',') === 'collapse,death', 'terrain collapse shows a loss without aim, projectile or fake impact')
+assert(api.strikeFeedback!(10, collapseStages[0]).impact === null && api.strikeFeedback!(10, collapseStages[0]).cue !== 'drown', 'terrain collapse never uses a weapon or drowning feedback')
+assert(api.strikeFeedback!(10, collapseStages[1]).cue !== 'drown', 'collapse loss is distinct from river drowning')
+console.log('✓ arena collapse has its own presentation without a projectile or drowning cue')

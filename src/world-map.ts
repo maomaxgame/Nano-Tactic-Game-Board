@@ -1,6 +1,6 @@
 import { createGame, type Game } from './game.js'
 import { createScenario } from './map.js'
-import { OBJECTIVES, type Difficulty } from './objectives.js'
+import { BOSS_UNLOCK_COMBATS, OBJECTIVES, type Difficulty } from './objectives.js'
 
 export const WORLD_REGIONS = [
   { id: 'aster', name: 'Aster', x: 22, y: 32 },
@@ -20,7 +20,12 @@ export function missionDifficulty(completedCombats: number, roll: number): Diffi
 }
 
 export function createWorldMissions(random: () => number = Math.random, completedCombats = 0): WorldMission[] {
-  const regions = [...WORLD_REGIONS], objectives = [...OBJECTIVES]
+  const regions = [...WORLD_REGIONS], objectives = OBJECTIVES.filter(objective => objective.id !== 'boss')
+  if (completedCombats >= BOSS_UNLOCK_COMBATS) {
+    const region = regions[Math.floor(random() * regions.length)]
+    const map = createScenario(undefined, undefined, null, random)
+    return [{ region, game: createGame(map, random, true, 'boss', 1) }]
+  }
   const take = <T>(items: T[]) => items.splice(Math.floor(random() * items.length), 1)[0]
   const count = completedCombats < 5 ? 3 : completedCombats < 10 ? 4 : completedCombats <= 15 ? 5 : 6
   return Array.from({ length: count }, () => {

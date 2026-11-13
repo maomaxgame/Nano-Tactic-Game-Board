@@ -449,3 +449,69 @@ for (const changed of [
 recruitProgress.reset(() => .999999)
 assert(recruitProgress.completedCombats === 0 && !recruitProgress.servicesRevealed && recruitProgress.barracksStock.length === 0, 'new campaign clears all battle, reveal and stock progression')
 console.log('✓ fixed starters, campaign counter, locked services, persistent finite recruitment, exact prices, duplicate instances and invalid saves')
+
+function atCombatCount(count: number) {
+  const storage = new MemoryStorage()
+  const progress = new PlayerProgress(storage)
+  progress.reset(() => 0)
+  storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ ...JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!), completedCombats: count,
+    servicesRevealed: count > 0, barracksStock: count > 0 ? [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] : [] }))
+  return { storage, progress: new PlayerProgress(storage) }
+}
+const bossSource = createGame(createExampleMap(), () => 0, true, 'boss', 1)
+for (const winner of [0, 1] as const) {
+  const { storage, progress } = atCombatCount(19)
+  throws(() => progress.startMission(bossSource, [progress.units[0].id]), 'cannot launch final combat before twenty resolved fights')
+  const before = storage.getItem(PLAYER_SAVE_KEY)
+  const attempt = progress.startMission(source, [progress.units[0].id])
+  assert(progress.completedCombats === 19 && new PlayerProgress(storage).completedCombats === 19, 'start and reload do not increment existing save counter')
+  const result = finish(attempt.game, winner)
+  progress.completeMission(attempt.id, result)
+  assert(Number(progress.completedCombats) === 20 && progress.hasGame, 'victory and continuing defeat both unlock BOSS at twenty')
+  const after = storage.getItem(PLAYER_SAVE_KEY)
+  progress.completeMission(attempt.id, result)
+  assert(storage.getItem(PLAYER_SAVE_KEY) === after && before !== after, 'boundary resolution counts once')
+  throws(() => progress.startMission(source, [progress.units[0].id]), 'stale ordinary offer cannot launch after final combat unlock')
+  const final = progress.startMission(bossSource, [progress.units[0].id])
+  const reloaded = new PlayerProgress(storage)
+  assert(!reloaded.corrupt && reloaded.resumeMission()?.id === final.id && reloaded.resumeMission()?.game.mission.arena?.threatened.length === final.game.mission.arena?.threatened.length, 'BOSS initial snapshot persists enemies and announced wave')
+}
+for (const wipe of [false, true]) {
+  const { storage, progress } = atCombatCount(20)
+  const ids = progress.units.map(unit => unit.id)
+  const attempt = progress.startMission(bossSource, ids)
+  const won = finish(attempt.game)
+  if (wipe) ids.forEach(id => kill(won, id))
+  progress.completeMission(attempt.id, won)
+  assert(Reflect.get(progress, 'campaignWon') === true && !progress.hasGame && !progress.gameOver && !progress.hasActiveMission, 'BOSS victory terminates campaign even with no survivors')
+  assert(progress.coins === 0 && progress.completedCombats === 21, 'final result counts once without inventing economic rewards')
+  const reloaded = new PlayerProgress(storage)
+  assert(Reflect.get(reloaded, 'campaignWon') === true && !reloaded.corrupt && reloaded.units.length === (wipe ? 0 : 3), 'won save reloads with or without survivors')
+  const after = storage.getItem(PLAYER_SAVE_KEY)
+  reloaded.completeMission(attempt.id, won)
+  throws(() => reloaded.startMission(bossSource, ids), 'won campaign cannot start another combat')
+  assert(storage.getItem(PLAYER_SAVE_KEY) === after, 'won campaign result cannot be applied twice')
+  reloaded.reset(() => 0)
+  assert(reloaded.hasGame && !Reflect.get(reloaded, 'campaignWon') && reloaded.completedCombats === 0, 'new game clears final victory and combat progression')
+}
+for (const reserves of [false, true]) {
+  const { storage, progress } = atCombatCount(20)
+  const ids = progress.units.map(unit => unit.id)
+  const selected = reserves ? ids.slice(0, 2) : ids
+  const attempt = progress.startMission(bossSource, selected)
+  const lost = finish(attempt.game, 1)
+  selected.forEach(id => kill(lost, id))
+  progress.completeMission(attempt.id, lost)
+  const reloaded = new PlayerProgress(storage)
+  assert(reloaded.completedCombats === 21 && reloaded.hasGame === reserves && reloaded.gameOver === !reserves, 'BOSS defeat continues only with reserves, without resetting count')
+  if (reserves) assert(reloaded.startMission(bossSource, [ids[2]]).game.mission.objective === 'boss', 'remaining reserve can retry only final combat')
+}
+for (const winner of [0, 1] as const) {
+  const { storage, progress } = atCombatCount(12)
+  const practice = finish(bossSource, winner)
+  const before = storage.getItem(PLAYER_SAVE_KEY)
+  progress.completePracticeCombat(practice)
+  progress.completePracticeCombat(practice)
+  assert(storage.getItem(PLAYER_SAVE_KEY) === before && progress.completedCombats === 12 && !Reflect.get(progress, 'campaignWon'), 'BOSS practice win and loss never write saved campaign state')
+}
+console.log('✓ final campaign boundary, once-only completion, snapshot reload, win priority, retry, terminal loss, reset and practice isolation')

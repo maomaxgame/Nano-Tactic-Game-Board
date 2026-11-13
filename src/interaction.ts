@@ -1,6 +1,6 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
-import { weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
+import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 
 export type CombatEffect =
@@ -11,6 +11,7 @@ type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
 
 export function matchStatus(game: Game): string {
+  if (game.winner === 0 && game.mission.objective === 'boss') return 'Victoire — BOSS détruit · campagne terminée'
   if (game.winner === 0 && game.resultReason === 'objective') return `Victoire — ${game.mission.objective === 'escort' ? 'cible extraite' : game.mission.objective === 'mini-boss' ? 'mini-boss détruit' : 'bâtiment cible détruit'}`
   if (game.winner === 0 && game.resultReason === 'defense' && game.mission.objective?.startsWith('defend-civilians')) return `Victoire — civils protégés pendant ${game.mission.turnLimit} tours`
   if (game.winner === 1 && game.resultReason === 'civilians') return 'Défaite — tous les civils ont été tués'
@@ -37,7 +38,7 @@ function strikeText(outcome: AttackForecast): string {
     const target = effect.target === 'building' ? 'bâtiment' : `unité ${effect.team === 0 ? 'alliée' : 'ennemie'}`
     if (effect.cause === 'heal') return `soin : ${target} en ${coordinates(effect.position)} · +${effect.healing} PV · PV ${effect.remainingHealth - effect.healing!} → ${effect.remainingHealth}`
     if (effect.cause === 'poison-apply') return `poison : ${target} en ${coordinates(effect.position)} · ${effect.poisonDamage} PV au début de chaque tour ennemi · ${effect.poisonTurns} tours · aucun dégât immédiat`
-    return `${{ hit: 'impact', collision: 'collision', water: 'noyade', reinforcement: 'renfort', fire: 'feu', poison: 'poison' }[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
+    return `${{ hit: 'impact', collision: 'collision', water: 'noyade', collapse: 'effondrement', reinforcement: 'renfort', fire: 'feu', poison: 'poison' }[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
   }).join('; ')
   return `${push}${effects || (outcome.push ? 'Aucun dégât direct' : 'Raté · aucun dégât')}`
 }
@@ -49,8 +50,8 @@ export function describeStrike(team: TeamID, from: Position, to: Position, outco
   return `${team === 0 ? 'Allié' : 'Ennemi'} en ${coordinates(from)} ${action} ${coordinates(to)}. ${strikeText(outcome)}`
 }
 
-export function enemyIntentText(preview: EnemyAttackPreview): string {
-  const origin = `#${preview.order} Ennemi ${coordinates(preview.from)}`
+export function enemyIntentText(preview: EnemyAttackPreview, unit?: GameUnit): string {
+  const origin = `#${preview.order} Ennemi ${coordinates(preview.from)}${unit?.unitID === 10 ? ` · BOSS · attaque ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : ''}`
   if (preview.status === 'wait') return `${origin}: aucune attaque ce tour ; se repositionne ensuite.`
   if (preview.status === 'off-map') return `${origin}: attaque annulée — cible hors carte.`
   return `${origin} vise ${coordinates(preview.to!)}. ${strikeText(preview.outcome!)}`
@@ -71,7 +72,8 @@ export function compactAttackText(outcome: AttackForecast): string {
 }
 
 export function unitEffectsText(unit: GameUnit): string {
-  return [unit.unitID === 4 ? `Fléchettes : ${unit.darts ?? 0}/3` : '',
+  return [unit.unitID === 10 ? `Attaque annoncée : ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : '',
+    unit.unitID === 4 ? `Fléchettes : ${unit.darts ?? 0}/3` : '',
     unit.poisonTurns ? `Poison : −${unit.poisonDamage} PV au début du tour ennemi · ${unit.poisonTurns} tour${unit.poisonTurns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
 }
 
@@ -85,13 +87,13 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   if (!preview) return { text: `${origin}: aucune attaque — les actions précédentes éliminent cet ennemi ou terminent la partie.`, summary: 'Annulé' }
   const shiftedOrigin = preview.from.row !== position.row || preview.from.column !== position.column
     ? `${origin} actuellement ; attaque depuis ${coordinates(preview.from)} après les actions précédentes. ` : ''
-  const text = `Prochain tour ennemi · ${shiftedOrigin}${enemyIntentText(preview)}`
+  const text = `Prochain tour ennemi · ${shiftedOrigin}${enemyIntentText(preview, unit)}`
   if (preview.status !== 'attack' || !preview.outcome) return {
     text, summary: preview.status === 'wait' ? 'Attente' : preview.status === 'off-map' ? 'Hors carte' : 'Raté',
   }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = preview.outcome.blast ? grenadeDescription(unit.unitID) : `${directDamage} dégâts directs`
+  const damageDescription = preview.outcome.blast ? grenadeDescription(attackUnitID(unit)) : `${directDamage} dégâts directs`
   const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
   const impact = preview.outcome.impact ?? preview.to
   const objective = game.mission.targetBuilding
@@ -111,7 +113,7 @@ export function missionHeading(game: Game) {
   const unlimited = game.mission.turnLimit === null
   return {
     title: choice?.title ?? (game.mission.kind === 'elimination' ? 'Élimination' : 'Survie'),
-    difficulty: choice && game.mission.difficulty ? BUILDING_DEFENSE_DIFFICULTIES[game.mission.difficulty - 1].label : null,
+    difficulty: choice && game.mission.objective !== 'boss' && game.mission.difficulty ? BUILDING_DEFENSE_DIFFICULTIES[game.mission.difficulty - 1].label : null,
     unlimited,
     turn: `Tour ${game.playerTurn}${unlimited ? '' : ` / ${game.mission.turnLimit}`}`,
   }
@@ -130,6 +132,10 @@ export function missionObjective(game: Game): string {
   if (objective?.startsWith('defend-building')) return `Protéger le bâtiment cible · ${health}/${game.mission.targetBuildingMaxHealth ?? 10} PV · ${defense}`
   if (objective?.startsWith('defend-civilians')) return `Civils en vie : ${units.filter(unit => unit.unitID === 5).length}/${civilianCount} · ${defense}`
   if (objective === 'destroy-building') return `Détruire le bâtiment cible · ${health}/${game.mission.targetBuildingMaxHealth ?? 10} PV`
+  if (objective === 'boss') {
+    const boss = units.find(unit => unit.unitID === 10)
+    return `Détruire le BOSS · ${boss?.health ?? 0}/50 PV · ${units.filter(unit => unit.guard).length} mini-boss · Sa mort termine la campagne`
+  }
   if (objective === 'mini-boss') {
     const boss = units.find(unit => unit.unitID >= 7)
     const maximum = boss ? unitMaxHealth(boss) : MINI_BOSS_DIFFICULTIES[(game.mission.difficulty ?? 1) - 1].health
@@ -159,6 +165,17 @@ export function secondaryObjectiveInfo(game: Game) {
 
 export function missionCountdowns(game: Game) {
   const { mission } = game
+  if (mission.arena && game.winner === null) {
+    const count = mission.arena.threatened.length
+    return {
+      end: `Effondrement : tour ${mission.arena.nextDestructionTurn}`,
+      wave: 'Poussée vers le vide : bloquée · 1 PV de dégât',
+      calendar: '1 à 3 cases · tours 2, 4, 6… · toute unité présente est perdue',
+      announcement: count ? `${count} case${count > 1 ? 's' : ''} menacée${count > 1 ? 's' : ''} : quittez les cases marquées avant le tour ${mission.arena.nextDestructionTurn}.` : '',
+      imminent: count > 0,
+      ending: false,
+    }
+  }
   const escort = mission.objective === 'escort' && mission.escortActive
   const boss = mission.objective === 'mini-boss'
   const assault = mission.objective === 'destroy-building' ? DESTROY_BUILDING_DIFFICULTIES[(mission.difficulty ?? 1) - 1] : null
@@ -264,7 +281,6 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   const result = (next: Position | null, message: string, effect: Interaction['effect'] = null): Interaction => ({ selected: next, message, effect })
   if (game.winner !== null) return result(selected, matchStatus(game))
   if (game.turn !== 0) return result(selected, 'Attendez votre tour.')
-
   const cell = game.map[position.row]?.[position.column]
   const unit = selected && game.map[selected.row]?.[selected.column]?.unit
   const friendly = unit?.teamID === 0 && unit.unitID !== 6 ? unit : null
@@ -292,6 +308,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
     return result(selected, message, { kind: 'attack', from: selected!, position: outcome.impact ?? position, damage: outcome.damage, defeated: outcome.defeated, attacker: 0, outcome })
   }
 
+  if (cell?.destroyed) return result(selected, 'Case détruite : déplacement et placement impossibles. Une poussée vers le vide est bloquée et inflige 1 PV de dégât.')
   if (cell?.unit?.teamID === 0) {
     const same = selected?.row === position.row && selected.column === position.column
     if (cell.unit.unitID === 6) return result(same ? null : position, game.mission.escortActive ? 'Escorte automatique : prochain mouvement annoncé avant les ennemis.' : 'Un soldat adjacent doit lui parler pendant sa phase d’action.')

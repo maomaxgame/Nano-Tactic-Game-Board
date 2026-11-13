@@ -5,9 +5,10 @@
 <style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:1280px;height:720px;border:0}</style>
 <h1 id="status" role="status">Contrôles en cours…</h1>
 <ol id="results"></ol>
-<iframe title="Carte du monde entière" src="/tests/world-map-frame.html"></iframe>
+<iframe title="Carte du monde entière"></iframe>
 <script type="module">
 const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const campaignKey = 'nano-tactic:player', originalCampaign = localStorage.getItem(campaignKey)
 const check = (value, message) => { if (!value) throw new Error(message) }
 async function until(predicate) {
   const deadline = performance.now() + 20000
@@ -22,6 +23,8 @@ function report(message) {
   document.querySelector('#results').append(item)
 }
 try {
+  localStorage.removeItem(campaignKey)
+  frame.src = '/tests/world-map-frame.html'
   await until(() => frame.contentDocument?.querySelector('#menu-world-map'))
   const doc = frame.contentDocument, win = frame.contentWindow
   const get = selector => doc.querySelector(selector)
@@ -36,7 +39,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 40))
     check(doc.documentElement.scrollHeight <= height + 1, `page sans défilement vertical à ${width} × ${height}`)
     check(viewport.scrollWidth <= viewport.clientWidth + 1 && viewport.scrollHeight <= viewport.clientHeight + 1, `carte entière sans défilement interne à ${width} × ${height}`)
-    for (const selector of ['.world-header', '.world-instructions', '.world-legend']) {
+    for (const selector of ['.world-header', '#world-boss-progress', '.world-instructions', '.world-legend']) {
       const box = get(selector).getBoundingClientRect()
       check(box.top >= 0 && box.bottom <= height + 1, `${selector} reste visible à ${width} × ${height}`)
     }
@@ -55,7 +58,8 @@ try {
       check(Math.abs(box.left + box.width / 2 - (rendered.left + rendered.width * parseFloat(point.style.left) / 100)) < 1 && Math.abs(box.top + box.height / 2 - (rendered.top + rendered.height * parseFloat(point.style.top) / 100)) < 1, 'capitales alignées sur géographie originale')
     }
   }
-  report('Carte entière, côtes, îlots, capitales et commandes visibles sur quatre formats')
+  check(get('#world-boss-progress').getAttribute('aria-label') === '1 / 20 combats avant le BOSS' && get('#world-boss-progress').querySelectorAll('.world-progress-step').length === 20, 'indicateur initial accessible avec vingt ronds')
+  report('Carte entière, côtes, îlots, capitales, progression et commandes visibles sur quatre formats')
 
   for (const point of capitals.filter(point => !point.disabled)) {
     point.focus()
@@ -85,6 +89,8 @@ try {
   status.textContent = `FAIL: ${error.message}`
   status.dataset.state = 'failed'
   console.error(error)
+} finally {
+  if (originalCampaign === null) localStorage.removeItem(campaignKey); else localStorage.setItem(campaignKey, originalCampaign)
 }
 </script>
 </html>

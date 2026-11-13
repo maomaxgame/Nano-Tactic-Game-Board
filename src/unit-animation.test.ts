@@ -57,3 +57,14 @@ for (const [id, baselines] of [[5, [471.5, 472, 472]], [6, [471.5, 472, 472]], [
 assert(geometry(1, 0, 'attack').poseA === 40 && geometry(1, 0, 'attack').poseB === 60, 'existing six-column soldier frames are preserved')
 assert(geometry(4, 1, 'self-heal').row === 100 && geometry(4, 1, 'self-heal').poseB === 100, 'Medic self-heal keeps separate two-column sheet')
 console.log('✓ special sprite rows and state-specific foot anchors remain stable without changing existing artwork geometry')
+
+const finalBoss = geometry(10, 1, 'idle')
+assert(Math.abs((169 / 181 - finalBoss.head) / normalHeight - 1.5) < .000001, 'final BOSS is 50% taller than ordinary units and larger than mini-bosses')
+for (const [index, pose] of ['idle', 'attack', 'hurt'].entries()) {
+  const sprite = geometry(10, 1, pose)
+  assert(sprite.row === index * 50 && sprite.scale === finalBoss.scale, 'final BOSS retains the calibrated scale for every pose')
+  assert(Math.abs((479 / 512 - 169 / 181) * sprite.scale + sprite.anchor / 100) < .000001, 'final BOSS feet remain on the shared ground pivot in all states')
+  assert(Number.isFinite(sprite.head), 'final BOSS healthbar stays anchored to the drawn head')
+}
+assert(geometry(10, 1, 'still').poseB === 0, 'final BOSS still frame supports movement and reduced motion')
+console.log('✓ final BOSS is larger with a stable pivot across all drawn states')

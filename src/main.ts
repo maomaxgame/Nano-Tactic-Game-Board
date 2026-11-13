@@ -1,6 +1,6 @@
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -16,6 +16,7 @@ import civilArtworkUrl from './assets/civil-animations.webp'
 import bossCutterArtworkUrl from './assets/mini-boss-cutter-animations.webp'
 import bossRifleArtworkUrl from './assets/mini-boss-riffle-animations.webp'
 import bossGrenadeArtworkUrl from './assets/mini-boss-grenade-animations.webp'
+import finalBossArtworkUrl from './assets/final-boss-animations.webp'
 import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
@@ -334,7 +335,7 @@ document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl, piecesArtworkUrl, terrainArtworkUrl, pusherArtworkUrl, fireArtworkUrl].map((url) => {
+const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl, finalBossArtworkUrl, piecesArtworkUrl, terrainArtworkUrl, pusherArtworkUrl, fireArtworkUrl].map((url) => {
   const artwork = new Image()
   artwork.src = url
   return artwork.decode().catch(() => {})
@@ -470,6 +471,7 @@ function unitSprite(unit: NonNullable<GameCell['unit']>, state: UnitAnimationSta
 
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null, escortRoute: Set<string>): string {
   const key = positionKey({ row, column })
+  const arenaThreat = !cell.destroyed && game.mission.arena?.threatened.some(position => positionKey(position) === key)
   const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
   const displayBuildingID = primaryBuilding ? 2 : cell.buildingID
   const buildingMaximum = primaryBuilding ? game.mission.targetBuildingMaxHealth ?? 10 : BUILDING_HEALTH
@@ -503,13 +505,16 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'heal')) effectLabel = `SOIN +${effects[0].healing}`
   if (strikeStage?.kind === 'hit' && effects.some(({ cause }) => cause === 'poison-apply')) effectLabel = `POISON −${effects[0].poisonDamage} PV/t · 3 tours`
   if (strikeStage?.kind === 'poison' && effects.length) effectLabel = `POISON −${effects[0].damage} PV`
+  if (strikeStage?.kind === 'collapse' && effects.length) effectLabel = 'EFFONDREMENT'
   if (strikeStage?.kind === 'burn' && effects.length) effectLabel = `FEU −${effects[0].damage}`
   if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `POUSSÉE ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
   if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCAGE' : 'COLLISION'} −${effects[0].damage}`
-  if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'NOYADE' : effects[0].target === 'building' ? 'RUINE' : 'KO'
+  if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'NOYADE' : effects[0].cause === 'collapse' ? 'PERTE DANS LE VIDE' : effects[0].target === 'building' ? 'RUINE' : 'KO'
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
-    game.turn === 0 && game.winner === null && (game.pendingDeployment.length || cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
+    cell.destroyed ? 'tile--destroyed' : '',
+    arenaThreat ? 'tile--arena-threat' : '',
+    !cell.destroyed && game.turn === 0 && game.winner === null && (game.pendingDeployment.length || cell.unit !== null || (selected !== null && !inspectingEnemy)) ? 'tile--interactive' : '',
     isStacked ? 'tile--stacked' : '',
     isStacked && cell.unit?.teamID === 0 ? 'tile--player-building' : '',
     isSelected ? 'tile--selected' : '',
@@ -548,7 +553,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget) : 1
   const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
     selfHealing: Boolean(source && strike && positionKey(strike.from) === positionKey(strike.position) && strike.outcome.effects.some(({ cause }) => cause === 'heal')),
-    effects: strikeStage && ['hit', 'collision', 'burn', 'poison'].includes(strikeStage.kind) ? effects : [] })
+    effects: strikeStage && ['hit', 'collision', 'burn', 'poison', 'collapse'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
     ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span></span></span>`
@@ -563,11 +568,12 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const buildingRole = primaryBuilding ? game.mission.objective === 'destroy-building' ? 'bâtiment ennemi cible à détruire' : 'bâtiment cible à protéger'
     : game.mission.objective?.startsWith('defend-building') ? 'bâtiment' : 'bâtiment protégé'
   const actions = [cell.buildingHealth !== null ? (isRuin ? 'bâtiment détruit, ruines praticables' : `${buildingRole}, ${cell.buildingHealth}/${buildingMaximum} PV`) : '', protectedCivilian ? 'civil à protéger' : '', extraction ? 'zone d’extraction' : '', onEscortRoute ? 'trajet fixe de l’escorte' : '', escortDestination ? 'prochain déplacement allié de l’escorte' : '', isSelected ? 'sélectionnée' : '', deployment.has(key) ? 'zone de départ, placement disponible' : '', moves.has(key) ? (inspectingEnemy ? 'déplacements possibles de l’ennemi' : 'déplacement possible') : '', range.has(key) ? (inspectingEnemy ? 'portée de l’ennemi' : 'portée d’action') : '', targets.has(key) ? (healingTarget ? 'cible du soin' : inspectingEnemy ? 'unité alliée menacée' : selectedActor?.unitID === 4 ? 'cible du poison' : 'cible de l’attaque') : ''].filter(Boolean)
-  const intentDescription = [...outgoing, ...incoming].map(enemyIntentText).join(' ')
+  const intentDescription = [...outgoing, ...incoming].map(plan => enemyIntentText(plan, game.enemyIntents.find(intent => intent.order === plan.order)?.attacker)).join(' ')
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
     ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
-  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
+  const arenaDescription = cell.destroyed ? ', case détruite, vide infranchissable, déplacement et placement impossibles, poussée bloquée : 1 PV de dégât' : arenaThreat ? `, case menacée, effondrement au tour ${game.mission.arena!.nextDestructionTurn}, toute unité présente sera perdue` : ''
+  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${arenaDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
   const originalBuildingHead = displayBuildingID === 1 ? 1 / 3 : .1770334928
   const buildingHead = primaryBuilding ? .9 + (originalBuildingHead - .9) * 1.2 : originalBuildingHead
@@ -578,7 +584,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
   const routeForest = onEscortRoute && cell.groundTypeID === 3
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
-  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}">${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${routeForest ? '' : terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span>${routeForest ? `<span class="tile-content tile-content--route-terrain">${terrain}</span>` : ''}</button></td>`
+  return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}"${cell.destroyed ? ' aria-disabled="true"' : ''}>${arenaThreat ? '<span class="arena-warning" aria-hidden="true">!</span>' : ''}${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${routeForest ? '' : terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span>${routeForest ? `<span class="tile-content tile-content--route-terrain">${terrain}</span>` : ''}</button></td>`
 }
 
 function positionDamagePreviews() {
@@ -951,6 +957,7 @@ function renderMap(focus?: Position) {
     resultPanel.dataset.outcome = game.winner === 0 ? 'victory' : 'defeat'
     resultLabel.textContent = outcome.label
     resultDetail.textContent = outcome.detail
+    newMatchButton.textContent = campaignMode && playerProgress.campaignWon ? 'Menu principal ↗' : 'Continuer ↗'
     const secondaryResult = document.querySelector<HTMLElement>('#result-secondary')!
     secondaryResult.dataset.state = secondary.state
     secondaryResult.innerHTML = `<span class="result-secondary-mark" aria-hidden="true">${{ complete: '✓', failed: '×', incomplete: '−', active: '◇' }[secondary.state]}</span>
@@ -975,7 +982,7 @@ function renderMap(focus?: Position) {
     else newMatchButton.focus({ preventScroll: true })
   }
   const stageMessage = arrivingTeam !== null ? `Arrivée des unités ${arrivingTeam === 0 ? 'alliées' : 'ennemies'}.` : visual?.kind === 'attack' && strikeStage
-    ? `${{ aim: 'Préparation de l’attaque', travel: 'Projectile en vol', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Dégâts de feu', poison: 'Dégâts de poison', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => effect.cause === 'heal' ? `Soin +${effect.healing} PV, ${effect.remainingHealth} PV restants.` : effect.cause === 'poison-apply' ? `Poison ${effect.poisonDamage} PV au début de chaque tour ennemi pendant ${effect.poisonTurns} tours.` : `${effect.target === 'building' ? 'Bâtiment' : 'Unité'} en ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} dégâts, ${effect.remainingHealth} PV restants.`).join(' ')}`
+    ? `${{ aim: 'Préparation de l’attaque', travel: 'Projectile en vol', hit: 'Impact', contact: 'Contact', push: 'Push', collision: 'Collision', burn: 'Dégâts de feu', poison: 'Dégâts de poison', collapse: 'Effondrement du terrain', death: 'Destruction' }[strikeStage.kind]}: ${visual.from.row + 1},${visual.from.column + 1} → ${visual.position.row + 1},${visual.position.column + 1}. ${strikeStage.effects.map((effect) => effect.cause === 'heal' ? `Soin +${effect.healing} PV, ${effect.remainingHealth} PV restants.` : effect.cause === 'poison-apply' ? `Poison ${effect.poisonDamage} PV au début de chaque tour ennemi pendant ${effect.poisonTurns} tours.` : `${effect.target === 'building' ? 'Bâtiment' : 'Unité'} en ${effect.position.row + 1},${effect.position.column + 1}: ${effect.damage} dégâts, ${effect.remainingHealth} PV restants.`).join(' ')}`
     : feedback
   actionFeedback.textContent = liveFeedback(displayedGame, stageMessage)
   actionFeedback.classList.toggle('sr-only', visual?.kind !== 'failure')
@@ -1099,16 +1106,21 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
   const addStrike = (strike: Extract<CombatEffect, { kind: 'attack' }>, unitID: NonNullable<Cell['unit']>['unitID'], targetPresent = false) => {
     for (const stage of strikeSequence(strike.outcome, targetPresent)) {
       const duration = reducedMotion.matches ? (stage.kind === 'death' ? 450 : 250)
-        : { aim: 180, travel: 280, hit: 400, contact: 220, push: 360, collision: 420, burn: 400, poison: 400, death: 650 }[stage.kind]
+        : { aim: 180, travel: 280, hit: 400, contact: 220, push: 360, collision: 420, burn: 400, poison: 400, collapse: 450, death: 650 }[stage.kind]
       steps.push({ duration, show: () => {
         visual = strike
         strikeStage = stage
         const feedback = strikeFeedback(unitID, stage, strike.outcome.delivery)
         impact = feedback.impact
-        if (stage.kind === 'hit' || stage.kind === 'burn') {
+        if (stage.kind === 'hit' || stage.kind === 'burn' || stage.kind === 'collapse') {
           for (const [row, cells] of viewMap!.entries()) for (const [column, cell] of cells.entries()) {
             cell.fireUntilRound = game.map[row][column].fireUntilRound
             cell.groundTypeID = game.map[row][column].groundTypeID
+            if (stage.kind === 'collapse' && game.map[row][column].destroyed) {
+              cell.destroyed = true
+              cell.buildingID = 0
+              cell.buildingHealth = null
+            }
           }
         }
         for (const event of stage.effects) {
@@ -1146,7 +1158,8 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
     } })
   }
   if (effect.kind === 'attack') {
-    const unitID = before.map[effect.from.row][effect.from.column].unit?.unitID ?? effect.outcome.effects[0]?.unit?.unitID ?? 0
+    const attacker = before.map[effect.from.row][effect.from.column].unit
+    const unitID = attacker ? attackUnitID(attacker) : effect.outcome.effects[0]?.unit?.unitID ?? 0
     const target = before.map[effect.position.row]?.[effect.position.column]
     addStrike(effect, unitID, Boolean(target?.unit) || (target?.buildingHealth ?? 0) > 0)
   } else if (effect.kind === 'move') {
@@ -1220,12 +1233,17 @@ function selectObjective(index: number, focus = true, activate = false) {
   const changingObjective = nextIndex !== objectiveIndex
   if (changingObjective) pickerDifficulty = 1
   objectiveIndex = nextIndex
-  if (activate && !changingObjective) {
+  if (activate && !changingObjective && OBJECTIVES[nextIndex].id !== 'boss') {
     pickerDifficulty = (pickerDifficulty % 3 + 1) as Difficulty
   }
   for (const [cardIndex, card] of objectiveCards.entries()) {
     card.setAttribute('aria-pressed', String(cardIndex === objectiveIndex))
     card.tabIndex = cardIndex === objectiveIndex ? 0 : -1
+    if (card.dataset.objective === 'boss') {
+      card.dataset.difficulty = '1'
+      card.querySelector<HTMLElement>('.objective-card-difficulty')!.textContent = 'Difficulté unique · 50 PV · déplacement 3'
+      continue
+    }
     const levels = card.dataset.objective === 'defend-building-timed' ? BUILDING_DEFENSE_DIFFICULTIES
       : card.dataset.objective === 'defend-building-unlimited' ? UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES
         : card.dataset.objective === 'defend-civilians-timed' ? CIVILIAN_DEFENSE_DIFFICULTIES
@@ -1286,6 +1304,9 @@ function closeObjectivePicker() {
 function updateMainMenu() {
   playerProgress.refresh()
   menuContinue.hidden = !playerProgress.hasGame
+  if (playerProgress.campaignWon && !document.querySelector<HTMLElement>('#new-unavailable')!.textContent) {
+    document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Victoire finale : BOSS détruit. Campagne terminée. Commencez une nouvelle partie.'
+  }
   menuNew.disabled = playerProgress.hasActiveMission
   menuTest.disabled = playerProgress.hasActiveMission
   menuWorldMap.disabled = playerProgress.hasActiveMission || worldScreenLoading
@@ -1379,6 +1400,10 @@ function closeWorldMap() {
 
 async function openWorldMap(refresh = false) {
   playerProgress.refresh()
+  if (campaignMode && playerProgress.campaignWon) {
+    showMainMenu('Victoire finale : BOSS détruit. Campagne terminée. Commencez une nouvelle partie.')
+    return
+  }
   if (campaignMode && playerProgress.hasActiveMission) {
     worldOpenRequested = false
     document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.'
@@ -1969,7 +1994,8 @@ async function beginEnemyTurn(opening = false) {
     feedback = action.kind === 'move'
       ? `${before.map[action.from.row][action.from.column].unit?.teamID === 0 ? 'Escorte déplacée' : 'Ennemi déplacé'} de ${action.from.row + 1},${action.from.column + 1} vers ${action.to.row + 1},${action.to.column + 1}.`
       : action.kind === 'poison' ? `Poison : ${action.damage} PV perdus au début du tour ennemi en ${action.to.row + 1},${action.to.column + 1}.`
-        : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
+        : action.kind === 'collapse' ? `Effondrement : case ${action.to.row + 1},${action.to.column + 1} détruite. Toute unité présente est perdue dans le vide.`
+          : action.kind === 'burn' ? `Feu : ${action.damage} PV perdus en ${action.to.row + 1},${action.to.column + 1}.` : action.kind === 'spawn-block' ? `Blocage d'un renfort : ${action.damage} dégâts en ${action.to.row + 1},${action.to.column + 1}${action.defeated ? ', unité détruite' : ''}.` : describeStrike(1, action.from, action.to, action.outcome)
     table.querySelector<HTMLButtonElement>(`[data-row="${action.to.row}"][data-column="${action.to.column}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (!await presentAction(effect, before)) return
   }
@@ -1981,12 +2007,14 @@ async function beginEnemyTurn(opening = false) {
 endTurnButton.addEventListener('click', () => { void beginEnemyTurn().catch(console.error) })
 startBattleButton.addEventListener('click', () => { void beginEnemyTurn(true).catch(console.error) })
 function newBattle() {
+  if (campaignMode && playerProgress.campaignWon) { showMainMenu('Victoire finale : BOSS détruit. Campagne terminée. Commencez une nouvelle partie.'); return }
   if (campaignMode && game.winner === null) return
   if (campaignMode && playerProgress.gameOver) { showMainMenu('Défaite : votre partie est terminée.'); return }
   if (missionFromWorld) returnToWorld()
   else openObjectivePicker()
 }
 function returnToWorld() {
+  if (campaignMode && playerProgress.campaignWon) { showMainMenu('Victoire finale : BOSS détruit. Campagne terminée. Commencez une nouvelle partie.'); return }
   clearTimers()
   finishPan()
   settings.open = false

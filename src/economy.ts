@@ -10,6 +10,7 @@ const missionRewards = {
   'mini-boss': [[20, 10, 2], [30, 15, 3], [40, 25, 5]],
   'destroy-building': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
   escort: [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
+  boss: [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
 } as const
 
 export function getMissionRewards(objective: ObjectiveID, difficulty: Difficulty) {
@@ -24,7 +25,7 @@ export function squadBonus(difficulty: Difficulty, count: number): number {
 
 export function missionEarnings(game: Game, initialUnitCount = 0) {
   const { objective, difficulty, targetBuilding } = game.mission
-  if (game.winner !== 0 || !objective) return { primary: 0, secondary: 0, buildings: 0, savedBuildings: 0, squad: 0, total: 0 }
+  if (game.winner !== 0 || !objective || objective === 'boss') return { primary: 0, secondary: 0, buildings: 0, savedBuildings: 0, squad: 0, total: 0 }
   const rewards = getMissionRewards(objective, difficulty ?? 1)
   let savedBuildings = 0
   for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {

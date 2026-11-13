@@ -149,6 +149,7 @@ try {
   check(text().includes('PV 10 → 6'), 'restart uses the new match state')
   win.fixtureGame.winner = 1; hover(2, 1)
   check(preview().hidden, 'terminal matches hide enemy forecasts')
+  win.fixtureGame.winner = null
   await reset(); hover(2, 1)
   get('#end-turn').click()
   check(preview().hidden, 'enemy playback must immediately hide inspection')

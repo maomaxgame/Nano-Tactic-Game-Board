@@ -1,6 +1,6 @@
 import { planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit } from './game.js'
 import { MAX_DIMENSION } from './map.js'
-import { OBJECTIVES } from './objectives.js'
+import { BOSS_UNLOCK_COMBATS, OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
 
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
@@ -10,7 +10,7 @@ export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
 export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
 type MissionAttempt = { id: string, game: Game }
 type PlayerStorage = Pick<Storage, 'getItem' | 'setItem'>
-export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[] }
+export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost' | 'won', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[] }
 const emptySave = (): PlayerSave => ({ version: PLAYER_SAVE_VERSION, status: 'none', coins: 0, units: [], activeMission: null, completedCombats: 0, servicesRevealed: false, barracksStock: [] })
 const integer = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -21,8 +21,9 @@ export function createBarracksStock(random: () => number = Math.random): Barrack
 }
 
 function validUnit(unit: GameUnit): boolean {
-  return Boolean(unit && integer(unit.unitID, 0, 9) && (unit.teamID === 0 || unit.teamID === 1)
+  return Boolean(unit && integer(unit.unitID, 0, 10) && (unit.teamID === 0 || unit.teamID === 1)
     && (unit.maxHealth === undefined || integer(unit.maxHealth, 1)) && integer(unit.health, 1, unitMaxHealth(unit))
+    && (unit.bossAttack === undefined || unit.unitID === 10 && [7, 8, 9].includes(unit.bossAttack))
     && typeof unit.moved === 'boolean' && typeof unit.attacked === 'boolean')
 }
 
@@ -34,14 +35,14 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
     || !integer(game.map[0].length, 12, MAX_DIMENSION)) return false
   const position = (value: { row: number, column: number }) => value && integer(value.row, 0, game.map.length - 1) && integer(value.column, 0, game.map[0].length - 1)
   if (!game.map.every(row => Array.isArray(row) && row.length === game.map[0].length && row.every(cell => cell
-    && integer(cell.groundTypeID, 0, 4) && integer(cell.buildingID, 0, 3)
+    && (cell.destroyed === undefined || typeof cell.destroyed === 'boolean') && integer(cell.groundTypeID, 0, 4) && integer(cell.buildingID, 0, 3)
     && (cell.buildingHealth === null || integer(cell.buildingHealth, 0)) && (cell.unit === null || validUnit(cell.unit))))) return false
   const mission = game.mission
   if (!mission || !OBJECTIVES.some(objective => objective.id === mission.objective) || !integer(mission.difficulty, 1, 3)
     || !['survival', 'elimination'].includes(mission.kind)
     || !(mission.turnLimit === null || integer(mission.turnLimit, 1))
     || !(mission.nextWaveTurn === null || integer(mission.nextWaveTurn, 1))
-    || !Array.isArray(mission.spawns) || !mission.spawns.every(spawn => spawn && position(spawn.position) && integer(spawn.unitID, 0, 9))
+    || !Array.isArray(mission.spawns) || !mission.spawns.every(spawn => spawn && position(spawn.position) && integer(spawn.unitID, 0, 10))
     || mission.targetBuilding !== undefined && !position(mission.targetBuilding)
     || mission.extraction !== undefined && !position(mission.extraction)
     || mission.escortRoute !== undefined && (!Array.isArray(mission.escortRoute) || !mission.escortRoute.every(position))
@@ -56,6 +57,11 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   }
   if (mission.objective!.startsWith('defend-civilians') && !mapUnits.some(unit => unit.teamID === 0 && unit.unitID === 5)) return false
   if (mission.objective === 'mini-boss' && !mapUnits.some(unit => unit.teamID === 1 && unit.unitID >= 7)) return false
+  if (mission.objective === 'boss' && (mission.difficulty !== 1 || !mission.arena || mission.arena.nextDestructionTurn !== 2
+    || !Array.isArray(mission.arena.threatened) || mission.arena.threatened.length > 3
+    || !mission.arena.threatened.every(at => position(at) && !game.map[at.row][at.column].destroyed)
+    || new Set(mission.arena.threatened.map(at => `${at.row},${at.column}`)).size !== mission.arena.threatened.length
+    || mapUnits.filter(unit => unit.teamID === 1 && unit.unitID === 10).length !== 1)) return false
   if (mission.objective === 'escort') {
     const route = mission.escortRoute
     if (!mission.extraction || !route || route.length < 2 || mission.escortActive !== false || mission.escortRouteIndex !== 0
@@ -87,6 +93,7 @@ export class PlayerProgress {
   get units(): RosterUnit[] { return structuredClone(this.state.units) }
   get availableUnits() { return this.units.filter(unit => !unit.inClinic) }
   get hasGame() { return this.state.status === 'active' }
+  get campaignWon() { return this.state.status === 'won' }
   get gameOver() { return this.state.status === 'lost' }
   get hasActiveMission() { return this.state.activeMission !== null }
   get completedCombats() { return this.state.completedCombats }
@@ -106,7 +113,7 @@ export class PlayerProgress {
         this.corrupt = false
         return
       }
-      if (!save || save.version !== PLAYER_SAVE_VERSION || !integer(save.coins, 0) || !['none', 'active', 'lost'].includes(save.status)
+      if (!save || save.version !== PLAYER_SAVE_VERSION || !integer(save.coins, 0) || !['none', 'active', 'lost', 'won'].includes(save.status)
         || !integer(save.completedCombats, 0) || typeof save.servicesRevealed !== 'boolean'
         || save.completedCombats === 0 && save.servicesRevealed
         || !Array.isArray(save.barracksStock) || save.barracksStock.length !== (save.completedCombats > 0 ? 3 : 0)
@@ -118,7 +125,8 @@ export class PlayerProgress {
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
         || save.units.filter(unit => unit.inClinic).length > 3
         || save.status === 'active' && !save.units.some(unit => !unit.inClinic)
-        || (save.status === 'active' ? save.units.length === 0 : save.units.length !== 0)
+        || save.status === 'active' && save.units.length === 0
+        || (save.status === 'none' || save.status === 'lost') && save.units.length !== 0
         || save.status === 'none' && (save.coins !== 0 || save.completedCombats !== 0)
         || save.activeMission !== null && (save.status !== 'active' || !identifier(save.activeMission?.id) || !validInitialGame(save.activeMission.game, save.units))) {
         this.state = emptySave()
@@ -218,7 +226,8 @@ export class PlayerProgress {
     this.refresh()
     if (!this.hasGame || this.state.activeMission || unitIds.length < 1 || unitIds.length > 4
       || new Set(unitIds).size !== unitIds.length || unitIds.some(id => !this.state.units.some(unit => unit.id === id && !unit.inClinic))
-      || prepared.phase !== 'deployment' || prepared.winner !== null) throw new RangeError('Invalid campaign mission selection')
+      || prepared.phase !== 'deployment' || prepared.winner !== null
+      || (prepared.mission.objective === 'boss') !== (this.completedCombats >= BOSS_UNLOCK_COMBATS)) throw new RangeError('Invalid campaign mission selection')
     const game = structuredClone(prepared)
     game.campaign = true
     for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) cell.unit = null
@@ -257,7 +266,7 @@ export class PlayerProgress {
   }
 
   completePracticeCombat(game: Game): void {
-    if (game.campaign || game.winner === null || this.practiceResults.has(game)) return
+    if (game.campaign || game.mission.objective === 'boss' || game.winner === null || this.practiceResults.has(game)) return
     this.refresh()
     if (!this.hasGame || this.hasActiveMission) return
     this.practiceResults.add(game)
@@ -282,7 +291,8 @@ export class PlayerProgress {
     this.state.coins = Math.min(Number.MAX_SAFE_INTEGER, this.state.coins + missionEarnings(game, engaged.size).total)
     this.advanceCombatServices()
     this.state.activeMission = null
-    if (!this.state.units.length) this.state.status = 'lost'
+    if (attempt.game.mission.objective === 'boss' && game.winner === 0) this.state.status = 'won'
+    else if (!this.state.units.length) this.state.status = 'lost'
     this.write()
   }
 

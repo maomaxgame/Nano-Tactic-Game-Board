@@ -7,8 +7,16 @@
   background: #142128;
   color: #e8eee7;
 }
-.world-header, .world-instructions, .world-viewport, .world-legend, .world-image-error, .world-save-warning { width: 100%; max-width: 1120px; margin-inline: auto; }
+.world-header, .world-boss-progress, .world-instructions, .world-viewport, .world-legend, .world-image-error, .world-save-warning { width: 100%; max-width: 1120px; margin-inline: auto; }
 .world-header, .world-instructions, .world-legend, .world-image-error, .world-save-warning { flex-shrink: 0; }
+.world-boss-progress { flex-shrink: 0; display: grid; gap: 3px; padding-block: 4px; color: #fff; }
+.world-progress-track { display: flex; align-items: center; width: min(100%, 480px); height: 24px; }
+.world-progress-step { position: relative; flex: 1; height: 12px; color: #fff; }
+.world-progress-step::before { position: absolute; z-index: 1; top: 3px; left: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ''; }
+.world-progress-step::after { position: absolute; top: 5px; left: 50%; width: 100%; height: 2px; background: currentColor; content: ''; }
+.world-progress-step--complete { color: #f4d867; }
+.world-progress-track svg { z-index: 1; flex: 0 0 24px; width: 24px; height: 24px; margin-left: 4px; background: #142128; }
+#world-boss-count { color: #c5d2ca; font-size: 10px; font-variant-numeric: tabular-nums; }
 .world-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .world-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .world-wallet { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin: 0; color: #f4df9b; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -135,4 +143,19 @@
   .world-difficulty { margin: 10px 0 14px; padding-block: 3px; }
   .world-card dl { gap: 12px; margin-bottom: 16px; }
   .world-card dd { line-height: 1.4; }
+}
+
+@media (max-height: 450px) {
+  .world-screen { padding-block: 8px; }
+  .world-header h1 { margin-block: 3px; font-size: 28px; }
+  .world-header-actions { flex-direction: row; align-items: center; }
+  .world-instructions { margin-block: 5px 7px; font-size: 11px; line-height: 1.4; }
+  .world-boss-progress { padding-block: 1px; gap: 0; }
+  .world-progress-track { height: 20px; }
+  .world-legend { gap: 8px 18px; padding-block: 8px; }
+}
+@media (max-width: 600px) {
+  .world-header h1 { margin-block: 5px; font-size: 28px; }
+  .world-instructions { margin-block: 8px; line-height: 1.4; }
+  .world-legend { gap: 10px; padding-block: 8px; }
 }

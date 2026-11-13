@@ -6,9 +6,11 @@ export const OBJECTIVES = [
   { id: 'mini-boss', title: 'Détruire le mini-boss', mode: 'Cible prioritaire', description: 'Détruisez le mini-boss pour gagner, même si ses gardes survivent. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'destroy-building', title: 'Détruire le bâtiment', mode: 'Assaut', description: 'Détruisez le bâtiment ennemi rouge dans la zone ennemie pour gagner. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
   { id: 'escort', title: 'Escorter la cible', mode: 'Extraction', description: 'Parlez au civil, puis protégez-le sur son trajet fixe jusqu’à l’extraction. Gardez au moins un soldat vivant. Sans limite de tours. Cliquez sur la vignette pour changer la difficulté.' },
+  { id: 'boss', title: 'BOSS', mode: 'Combat final', description: 'Détruisez le BOSS de 50 PV, escorté des trois mini-boss. L’arène perd 1 à 3 cases dès le tour 2, puis tous les 2 tours. Une seule difficulté. La mort du BOSS donne toujours la victoire.' },
 ] as const
 
 export type ObjectiveID = typeof OBJECTIVES[number]['id']
+export const BOSS_UNLOCK_COMBATS = 20
 
 export const BUILDING_DEFENSE_DIFFICULTIES = [
   { id: 1, label: 'Facile', health: [10, 15], rounds: [10, 15], enemies: [2, 4], waveSize: [1, 3], waveTurns: [4, 8, 12] },

@@ -829,3 +829,50 @@ test('movement preview permits an intact building destination without moving its
   game.map[0][1].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
   assert(movePreview(game, from, to) === null, 'occupied building cannot be a preview destination')
 })
+
+test('final BOSS announces arena timing, collision rule and terminal victory', () => {
+  const game = createBalancedGame(match(6).map, () => 0, true, 'boss')
+  assert(interactionExports.missionObjective(game).includes('50/50 PV'), 'BOSS objective exposes actual health')
+  assert(interactionExports.missionHeading(game).difficulty === null, 'final BOSS has no selectable difficulty')
+  const countdown = interactionExports.missionCountdowns(game)
+  assert(countdown !== null && countdown.end.includes('2') && countdown.wave.includes('1 PV'), 'arena countdown shows first collapse and destroyed-cell push collision damage')
+  game.mission.arena!.threatened = [{ row: 0, column: 0 }]
+  assert(interactionExports.missionCountdowns(game)!.announcement.includes('1 case'), 'announced endangered cells remain explicit')
+  game.winner = 0
+  game.resultReason = 'objective'
+  assert(interactionExports.matchStatus(game) === 'Victoire — BOSS détruit · campagne terminée', 'final victory names the BOSS and ends the campaign')
+})
+
+test('BOSS intent names the selected reused mini-boss weapon and destroyed cells remain inspectable', () => {
+  const game = createBalancedGame(match(6).map, () => 0, true, 'boss')
+  const boss = game.map.flat().find(cell => cell.unit?.unitID === 10)!.unit!
+  for (const [attack, name] of [[7, 'Cutter'], [8, 'Rifle'], [9, 'Grenade']] as const) {
+    boss.bossAttack = attack
+    assert(interactionExports.unitEffectsText(boss).includes(name), 'BOSS status identifies its current weapon')
+    const text = interactionExports.enemyIntentText({ order: 1, from: { row: 0, column: 4 }, to: null, status: 'wait', outcome: null, target: null }, boss)
+    assert(text.includes(`BOSS · attaque ${name}`), 'accessible intentions identify the reused weapon even while waiting')
+  }
+  game.map[0][1].destroyed = true
+  const before = JSON.stringify(game)
+  const choice = interactionExports.chooseCell(game, { row: 0, column: 0 }, { row: 0, column: 1 })
+  assert(choice.message.includes('Case détruite') && choice.message.includes('1 PV'), 'inspecting a destroyed tile explains the blocked push and damage')
+  assert(choice.effect === null && JSON.stringify(game) === before, 'inspection does not spend an action or enter destroyed terrain')
+})
+
+test('a legal grenade forecast targeting destroyed terrain remains executable through player interaction', () => {
+  const game = match(6)
+  const from = { row: 0, column: 0 }, target = { row: 0, column: 1 }
+  const player = game.map[0][0].unit!
+  player.unitID = 2
+  game.map[0][1].destroyed = true
+  game.map[0][1].groundTypeID = 0
+  game.map[0][2].unit = game.map[0][6].unit
+  game.map[0][6].unit = null
+  const enemy = game.map[0][2].unit!
+  const health = enemy.health
+  assert(interactionExports.chooseCell(game, from, target).effect === null && !player.moved, 'movement into the void stays blocked')
+  player.moved = true
+  assert(attackForecast(game, from, target) !== null, 'grenade preview permits an explosion centered on the void')
+  const choice = interactionExports.chooseCell(game, from, target, true)
+  assert(choice.effect?.kind === 'attack' && player.attacked && enemy.health === health - 1, 'the same legal explosion executes and hits adjacent enemies')
+})

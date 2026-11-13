@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOSS — progression et carte du monde</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:720px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Progression vers le combat final"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+frame.srcdoc = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/src/style.css"><div id="app"></div><script type="module">
+import { PlayerProgress } from '/src/player-progress.ts'
+import { createWorldMissions } from '/src/world-map.ts'
+import { createWorldMapScreen } from '/src/world-map-screen.ts'
+let snapshot = null
+const storage = { getItem: () => snapshot, setItem: (_, value) => { snapshot = value } }
+const progress = new PlayerProgress(storage)
+const screen = createWorldMapScreen(document.querySelector('#app'), () => {}, () => {}, progress)
+window.bossCampaignFixture = { open(count) {
+  progress.reset(() => 0)
+  snapshot = JSON.stringify({ ...JSON.parse(snapshot), completedCombats: count, servicesRevealed: count > 0,
+    barracksStock: count > 0 ? [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }] : [] })
+  progress.refresh()
+  screen.open(createWorldMissions(() => 0, count))
+}, progress }
+window.bossCampaignFixture.open(0)
+<\/script></html>`
+try {
+  const deadline = performance.now() + 20000
+  while (!frame.contentWindow?.bossCampaignFixture || !frame.contentDocument.querySelector('#world-map-image')?.naturalWidth) {
+    check(performance.now() < deadline, 'carte prête'); await wait(25)
+  }
+  const doc = frame.contentDocument, win = frame.contentWindow, api = win.bossCampaignFixture
+  const get = selector => doc.querySelector(selector)
+  for (const count of [0, 12, 20, 99]) for (const [width, height] of [[1280, 720], [1024, 600], [640, 360], [320, 480]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    api.open(count)
+    win.dispatchEvent(new win.Event('resize'))
+    await wait(60)
+    const bounded = Math.min(count, 20), indicator = get('#world-boss-progress')
+    check(indicator, 'indicateur de progression présent')
+    check(indicator.querySelectorAll('.world-progress-step').length === 20, 'vingt ronds avant le BOSS')
+    check(indicator.querySelectorAll('.world-progress-step--complete').length === bounded, 'ronds jaunes plafonnés à vingt')
+    check(indicator.getAttribute('aria-label') === `${bounded} / 20 combats avant le BOSS`, 'progression textuelle accessible exacte')
+    check(get('#world-boss-count').textContent === `${bounded} / 20 combats avant le BOSS`, 'progression visible exacte')
+    check(indicator.querySelector('svg'), 'tête de squelette présente')
+    check(doc.documentElement.scrollHeight <= height + 1 && doc.documentElement.scrollWidth <= width + 1, `page sans défilement à ${width}×${height}`)
+    for (const selector of ['.world-header', '#world-boss-progress', '.world-instructions', '.world-legend', '#world-back', '.world-wallet']) {
+      const box = get(selector).getBoundingClientRect()
+      check(box.left >= 0 && box.right <= width + 1 && box.top >= 0 && box.bottom <= height + 1, `${selector} visible à ${width}×${height}`)
+    }
+    const active = [...doc.querySelectorAll('.world-capital[data-mission=true]')]
+    check(active.length === (count >= 20 ? 1 : count === 0 ? 3 : 5), 'choix BOSS exclusif après vingt combats')
+    for (const point of [...doc.querySelectorAll('.world-capital'), ...doc.querySelectorAll('#world-barracks, #world-clinic')].filter(point => !point.hidden)) {
+      for (const element of [point, point.querySelector('.world-region-name')]) {
+        const box = element.getBoundingClientRect(), area = get('.world-map-frame').getBoundingClientRect()
+        check(box.left >= area.left - 1 && box.right <= area.right + 1 && box.top >= area.top - 1 && box.bottom <= area.bottom + 1, 'régions et services non coupés')
+      }
+    }
+    if (count >= 20) {
+      active[0].focus()
+      check(get('#world-card-title').textContent === 'BOSS' && get('#world-difficulty').textContent.includes('unique'), 'fiche BOSS à difficulté unique')
+      check(get('#world-reward-primary').textContent === '0 pièces', 'aucune récompense finale inventée')
+      get('#world-card-close').click()
+    }
+    if (count > 0) {
+      get('#world-barracks').click(); check(get('#barracks-dialog').open, 'caserne accessible'); get('#barracks-close').click()
+      get('#world-clinic').click(); check(get('#clinic-dialog').open, 'clinique accessible'); get('#clinic-close').click()
+    }
+  }
+  report('Progression blanche/jaune à 0, 12, 20 et 99 combats, vingt ronds et texte plafonnés')
+  report('BOSS exclusif, difficulté unique et services accessibles')
+  report('Carte, régions, commandes et informations sans défilement sur quatre formats')
+  if (new URLSearchParams(location.search).has('preview')) {
+    frame.style.width = '1280px'; frame.style.height = '720px'; api.open(12)
+  }
+  status.textContent = 'PASS — 3 groupes BOSS campagne'; status.dataset.state = 'passed'
+} catch (error) { status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error) }
+</script>
+</html>

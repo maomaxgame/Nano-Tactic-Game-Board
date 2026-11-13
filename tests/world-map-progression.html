@@ -42,8 +42,11 @@ function offers(expected) {
   check(api.offers.length === expected && active().length === expected, `${expected} choix réels et marqueurs actifs après ${save().completedCombats} missions`)
   check(new Set(api.offers.map(offer => offer.region.id)).size === expected, 'régions distinctes')
   check(new Set(api.offers.map(offer => offer.game.mission.objective)).size === expected, 'objectifs distincts')
-  check(get('.world-legend').textContent.includes(`${expected} missions · Choix aléatoire`), 'légende reflète offres affichées')
-  check(get('#world-instructions').textContent.startsWith(`${expected} missions disponibles.`), 'instructions accessibles reflètent offres affichées')
+  const final = save().completedCombats >= 20
+  check(get('.world-legend').textContent.includes(final ? 'BOSS · Combat final' : `${expected} missions · Choix aléatoire`), 'légende reflète offres affichées')
+  check(get('#world-instructions').textContent.startsWith(final ? 'BOSS disponible.' : `${expected} missions disponibles.`), 'instructions accessibles reflètent offres affichées')
+  check(api.offers.every(offer => (offer.game.mission.objective === 'boss') === final), 'BOSS absent du tirage ordinaire et exclusif après vingt combats')
+  check(get('#world-boss-progress').getAttribute('aria-label') === `${Math.min(save().completedCombats, 20)} / 20 combats avant le BOSS`, 'indicateur accessible plafonné reflète progression')
 }
 async function team(point = active()[0]) {
   point.focus()
@@ -68,14 +71,14 @@ async function result(winner) {
   await world()
 }
 try {
-  for (const [count, expected] of [[0, 3], [4, 3], [5, 4], [9, 4], [10, 5], [14, 5], [15, 5], [16, 6], [50, 6]]) {
+  for (const [count, expected] of [[0, 3], [4, 3], [5, 4], [9, 4], [10, 5], [14, 5], [15, 5], [16, 6], [19, 6], [20, 1], [50, 1]]) {
     await load(count)
     offers(expected)
     check(save().completedCombats === count, 'consultation ne fait pas avancer compteur')
   }
-  report('Nombre exact, régions, objectifs et libellés aux seuils 0, 4, 5, 9, 10, 14, 15, 16 et 50')
+  report('Nombre exact, régions, objectifs et libellés aux seuils 0, 4, 5, 9, 10, 14, 15, 16, 19, 20 et 50')
 
-  for (const winner of [0, 1]) for (const [before, after] of [[4, 4], [9, 5], [15, 6]]) {
+  for (const winner of [0, 1]) for (const [before, after] of [[4, 4], [9, 5], [15, 6], [19, 1]]) {
     await load(before)
     await launch()
     check(save().completedCombats === before, 'mission lancée ne compte pas comme terminée')
@@ -89,7 +92,7 @@ try {
     await load()
     offers(after)
   }
-  report('Franchissements 4→5, 9→10 et 15→16 en victoire/défaite, recommencement, résultat unique et rechargement')
+  report('Franchissements 4→5, 9→10, 15→16 et 19→20 en victoire/défaite, recommencement, résultat unique et rechargement')
 
   await load(16)
   const cached = api.offers, snapshot = JSON.stringify(cached)
@@ -115,6 +118,7 @@ try {
   report('Six fiches, navigation clavier, services, conservation des offres et écrans 1280×720, 640×360 et 320×480')
 
   for (const region of cached.map(offer => offer.region.id)) {
+    await load(16)
     const chosen = api.offers.find(offer => offer.region.id === region)
     await launch(active().find(point => point.dataset.region === region))
     check(api.game.campaign && api.game.mission.objective === chosen.game.mission.objective && api.game.pendingDeployment.length === 1, 'chaque région lance mission et unité choisies')

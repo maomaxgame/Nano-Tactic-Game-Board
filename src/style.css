@@ -369,9 +369,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile-piece:is(.piece-unit-5, .piece-unit-6) { --piece-image: url('./assets/civil-animations.webp'); }
 .tile-piece.piece-unit-7 { --piece-image: url('./assets/mini-boss-cutter-animations.webp'); }
 .tile-piece.piece-unit-8 { --piece-image: url('./assets/mini-boss-riffle-animations.webp'); }
+.tile-piece.piece-unit-10 { --piece-image: url('./assets/final-boss-animations.webp'); }
 .tile-piece.piece-unit-9 { --piece-image: url('./assets/mini-boss-grenade-animations.webp'); }
-.tile-piece:is(.piece-unit-5, .piece-unit-6, .piece-unit-7, .piece-unit-8, .piece-unit-9) { --piece-size: 200% 300%; --piece-position: 0% 0%; --sprite-gutter: 0%; }
-.tile-piece.tile-unit:is(.piece-unit-5, .piece-unit-6, .piece-unit-7, .piece-unit-8, .piece-unit-9) { --piece-position: var(--pose-a) var(--unit-row); }
+.tile-piece:is(.piece-unit-5, .piece-unit-6, .piece-unit-7, .piece-unit-8, .piece-unit-9, .piece-unit-10) { --piece-size: 200% 300%; --piece-position: 0% 0%; --sprite-gutter: 0%; }
+.tile-piece.tile-unit:is(.piece-unit-5, .piece-unit-6, .piece-unit-7, .piece-unit-8, .piece-unit-9, .piece-unit-10) { --piece-position: var(--pose-a) var(--unit-row); }
 .tile--primary-building .tile-content .tile-building { transform: translateY(-28%) scale(1.2); transform-origin: 50% 90%; }
 .tile--primary-building.tile--stacked:not(.tile--player-building) .tile-content .tile-building { transform: translateY(-38%) scale(1.2); }
 .tile--primary-building:is(.tile--player-building, .tile--preview-stacked) .tile-content .tile-building { transform: translate(-14%, -48%) scale(1.2); }
@@ -610,3 +611,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 /* The active team's Web Animation reveals each unit only after its artwork is ready. */
 .map[data-stage='arrival-enemy'] .unit-group, .map[data-stage='arrival-player'] .unit-group:has(.piece-team-0) { opacity: 0; }
 .map[data-stage^='arrival-'] .readiness-marker, .board:has(.map[data-stage^='arrival-']) .intent-paths { visibility: hidden; }
+
+/* Tile-bound arena warnings inherit the board projection and remain visible until collapse. */
+.arena-warning { position: absolute; z-index: 5; inset: 2px; display: grid; place-items: center; border: 2px dashed #ffe29b; background: repeating-linear-gradient(135deg, #d288293f 0 5px, #261c1633 5px 10px); color: #fff1bc; font: 900 clamp(14px, calc(var(--tile-size) * .4), 24px)/1 sans-serif; text-shadow: 1px 1px #21190e; pointer-events: none; }
+.tile--destroyed { border-color: #090f16; background: #090f16; box-shadow: inset 0 0 0 2px #29353b; }
+.tile--destroyed .tile-button { cursor: default; }
+.tile--destroyed .tile-button:focus-visible { outline: 3px solid #d8e5ed; outline-offset: -4px; }
+.tile--destroyed :is(.tile-terrain, .tile-building, .cell-fire) { display: none; }

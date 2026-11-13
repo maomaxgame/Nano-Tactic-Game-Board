@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOSS final — contrôles navigateur</title>
+<style>body{margin:16px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:100%;height:820px;border:0}li{margin:8px 0}[data-state=failed]{color:#ffaaa0}</style>
+<h1>BOSS final</h1><p id="status" role="status">Contrôles en cours…</p><ol id="results"></ol><iframe title="Jeu : BOSS final"></iframe>
+<script type="module">
+import { PLAYER_SAVE_KEY, PlayerProgress, createBarracksStock } from '/src/player-progress.ts'
+import { attackForecast, deploymentCells } from '/src/game.ts'
+const original = localStorage.getItem(PLAYER_SAVE_KEY)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = text => { const li = document.createElement('li'); li.textContent = `PASS: ${text}`; document.querySelector('#results').append(li) }
+let doc, win, api
+const get = selector => doc.querySelector(selector)
+const all = selector => [...doc.querySelectorAll(selector)]
+const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+const idle = () => get('#map-table').getAttribute('aria-busy') === 'false' && get('#map-table').dataset.stage === 'planning'
+async function until(predicate, message, timeout = 30000) {
+  const deadline = performance.now() + timeout
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(requestAnimationFrame) }
+}
+async function load() {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?boss=${Date.now()}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture, 'jeu chargé')
+  api = win.economyFixture
+}
+async function practice(fromMenu = false) {
+  if (fromMenu) get('#menu-test').click()
+  check(get('#objective-dialog').open, 'sélecteur Test disponible hors mission de campagne')
+  const card = get('[data-objective="boss"]')
+  card.click(); card.click(); card.click()
+  check(card.dataset.difficulty === '1' && card.textContent.includes('Difficulté unique'), 'clics répétés conservent la difficulté unique du BOSS')
+  get('#choose-objective').click()
+  for (const button of all('[data-team-unit][aria-pressed=true]')) button.click()
+  for (const id of [0, 1, 2, 4]) get(`[data-team-unit="${id}"]`).click()
+  get('#start-mission').click()
+  await until(idle, 'arrivées des unités')
+  check(api.game.mission.objective === 'boss' && api.game.mission.difficulty === 1, 'BOSS choisi directement dans le vrai flux Test')
+}
+function field(attack = 7) {
+  const game = api.game
+  for (const tile of game.map.flat()) {
+    tile.unit = null; tile.buildingID = 0; tile.buildingHealth = null; tile.groundTypeID = 2
+    delete tile.destroyed; delete tile.fireUntilRound
+  }
+  const boss = { unitID: 10, teamID: 1, health: 50, maxHealth: 50, moved: false, attacked: false, bossAttack: attack }
+  const ally = { unitID: 1, teamID: 0, health: 100, maxHealth: 100, moved: true, attacked: false }
+  game.map[4][4].unit = boss; game.map[4][5].unit = ally
+  Object.assign(game, { phase: 'battle', turn: 0, winner: null, resultReason: null, playerTurn: 1, completedRounds: 0, pendingDeployment: [] })
+  game.enemyIntents = [{ attacker: boss, offset: { row: 0, column: 1 }, order: 1, resolved: false }]
+  game.mission.arena = { threatened: [{ row: 0, column: 0 }], nextDestructionTurn: 2 }
+  game.movementHistory = []
+  api.render()
+  return { game, boss, ally }
+}
+try {
+  new PlayerProgress().reset()
+  const campaign = JSON.parse(localStorage.getItem(PLAYER_SAVE_KEY))
+  campaign.completedCombats = 12
+  campaign.barracksStock = createBarracksStock(() => 0)
+  localStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(campaign))
+  const persisted = new PlayerProgress()
+  check(persisted.hasGame && !persisted.corrupt && persisted.completedCombats === 12, 'isolation vérifiée sur une campagne sauvegardée valide')
+  const saved = localStorage.getItem(PLAYER_SAVE_KEY)
+  await load()
+  await practice(true)
+  check(all('.tile-unit.piece-unit-10').length === 1 && [7, 8, 9].every(id => all(`.tile-unit.piece-unit-${id}`).length === 1), 'BOSS et exactement trois mini-boss identifiables ensemble')
+  const sprite = get('.tile-unit.piece-unit-10'), bossTile = sprite.closest('.tile-button')
+  const image = new win.Image()
+  image.src = win.getComputedStyle(sprite, '::before').backgroundImage.match(/url\(["']?(.*?)["']?\)/)[1]
+  await image.decode()
+  check(image.naturalWidth === 1024 && image.naturalHeight === 1536, 'atlas original chargé : deux poses pour chacun des trois états')
+  check(bossTile.getAttribute('aria-label').includes('50/50 PV'), '50 PV du BOSS accessibles')
+  check([7, 8, 9].every(id => Number(sprite.style.getPropertyValue('--unit-scale')) > Number(get(`.tile-unit.piece-unit-${id}`).style.getPropertyValue('--unit-scale'))), 'BOSS plus grand que chacun de ses trois gardes')
+  check([7, 8, 9].every(id => win.getComputedStyle(sprite, '::before').backgroundImage !== win.getComputedStyle(get(`.tile-unit.piece-unit-${id}`), '::before').backgroundImage), 'identité du BOSS distincte de tous les mini-boss')
+  check(win.getComputedStyle(sprite, '::before').clipPath.startsWith('inset(0%'), 'aucun recadrage supplémentaire de son équipement')
+  if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) check(win.getComputedStyle(sprite, '::before').animationName === 'none', 'animation au repos arrêtée en mouvement réduit')
+  else check(win.getComputedStyle(sprite, '::before').animationName === 'sprite-poses', 'deux poses dessinées réellement animées au repos')
+  report('Accès Test, difficulté unique, escorte, atlas chargé, silhouette, taille et mouvement réduit')
+  const deploymentCount = api.game.pendingDeployment.length
+  for (let index = 0; index < deploymentCount; index++) {
+    const before = api.game.pendingDeployment.length
+    const position = deploymentCells(api.game).find(({ row, column }) => !api.game.map[row][column].unit)
+    check(position, 'case de déploiement vide disponible')
+    cell(position.row, position.column).click()
+    check(api.game.pendingDeployment.length === before - 1, 'chaque placement réduit les unités en attente')
+    await new Promise(requestAnimationFrame)
+  }
+  get('#start-battle').click()
+  await until(() => idle() && api.game.phase === 'battle' && api.game.turn === 0, 'ouverture réelle')
+  check(all('.arena-warning').length >= 1 && all('.arena-warning').every(node => node.closest('button').getAttribute('aria-label').includes('effondrement au tour 2')), 'cases de la première vague annoncées visuellement et au lecteur d’écran')
+  const warned = [...api.game.mission.arena.threatened]
+  const observations = []
+  const observer = new win.MutationObserver(() => {
+    const stage = get('#map-table').dataset.stage
+    const boss = get('.tile-unit.piece-unit-10')
+    observations.push({ stage, pose: boss?.dataset.animation, projectile: Boolean(get('.combat-impact')), label: get('#action-feedback').textContent })
+  })
+  observer.observe(get('#map-table'), { attributes: true, childList: true, subtree: true })
+  for (const [attack, damage, weapon] of [[7, 5, 'Cutter'], [8, 4, 'Rifle'], [9, 3, 'Grenade']]) {
+    const { game } = field(attack)
+    game.turn = 1
+    const forecast = attackForecast(game, { row: 4, column: 4 }, { row: 4, column: 5 })
+    game.turn = 0
+    check(forecast.effects.some(effect => effect.cause === 'hit' && effect.damage === damage), `${weapon} conserve les dégâts du mini-boss`)
+    cell(4, 4).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+    check(get('#enemy-attack-preview').textContent.includes(`BOSS · attaque ${weapon}`), 'arme annoncée dans la vraie inspection ennemie')
+    observations.length = 0
+    get('#end-turn').click()
+    await until(() => idle() && game.turn === 0, `lecture réelle de l’attaque ${weapon}`)
+    check(observations.some(value => value.stage === 'travel' && value.pose === 'attack'), `${weapon} déclenche le sprite d’attaque du BOSS`)
+    check(observations.some(value => value.stage === 'hit'), `${weapon} passe par l’impact réel`)
+    check(game.map[0][0].destroyed && cell(0, 0).closest('td').classList.contains('tile--destroyed'), 'case annoncée devenue vide inutilisable')
+    check(!cell(0, 0).disabled && cell(0, 0).getAttribute('aria-disabled') === 'true' && cell(0, 0).getAttribute('aria-label').includes('vide infranchissable'), 'vide inspectable au clavier avec restriction accessible')
+    cell(0, 0).focus()
+    check(doc.activeElement === cell(0, 0), 'case détruite reste focalisable')
+    check(get('#mission-wave').textContent.includes('1 PV'), 'règle de collision avec le vide toujours affichée')
+  }
+  check(warned.length >= 1 && warned.length <= 3, 'première annonce conserve une vague bornée')
+  report('Trois armes réutilisées, vrais sprites d’attaque et impacts, avertissement puis vide accessible')
+  const injury = field()
+  cell(4, 5).click(); observations.length = 0
+  cell(4, 4).click()
+  await until(idle, 'blessure réelle du BOSS')
+  check(injury.boss.health === 47 && observations.some(value => value.stage === 'hit' && value.pose === 'hurt'), 'attaque alliée déclenche la pose de blessure du BOSS sans modifier son échelle')
+  check(get('.tile-unit.piece-unit-10').dataset.animation === 'idle', 'BOSS revient au repos après la blessure')
+  const interrupted = field()
+  get('#end-turn').click()
+  await until(() => get('#map-table').dataset.stage === 'travel', 'attaque interrompue')
+  get('#restart-match').click()
+  await until(idle, 'redémarrage pendant une attaque du BOSS')
+  check(api.game !== interrupted.game && api.game.phase === 'deployment' && get('.tile-unit.piece-unit-10').dataset.animation === 'idle', 'redémarrage annule la lecture et rétablit le BOSS au repos')
+  report('Blessure réelle, retour au repos et annulation propre au redémarrage')
+  const { game, ally } = field()
+  // A second allied survivor keeps the real collapse result nonterminal during its presentation.
+  game.map[1][1].unit = { ...ally }
+  game.mission.arena.threatened = [{ row: 4, column: 5 }]
+  game.enemyIntents[0].offset = null
+  api.render(); observations.length = 0
+  get('#end-turn').click()
+  await until(() => idle() && game.turn === 0, 'effondrement avec unité présente')
+  const collapse = observations.filter(value => value.stage === 'collapse')
+  check(collapse.length && collapse.every(value => !value.projectile), 'effondrement réel sans projectile ni impact d’arme')
+  check(observations.some(value => value.label.includes('Effondrement du terrain')) && !observations.some(value => value.label.includes('NOYADE')), 'perte annoncée comme effondrement, pas comme noyade')
+  observer.disconnect()
+  report('Perte d’unité par effondrement avec lecture dédiée sans faux tir ni noyade')
+  api.finish(0)
+  check(get('#result-detail').textContent.includes('BOSS détruit') && get('#result-detail').textContent.includes('campagne terminée'), 'victoire finale explicitement nommée')
+  check(localStorage.getItem(PLAYER_SAVE_KEY) === saved, 'victoire BOSS Test sans modification de la sauvegarde')
+  get('#new-match').click()
+  await practice()
+  api.finish(1)
+  check(get('#result-label').textContent === 'Défaite', 'défaite BOSS Test lisible')
+  check(localStorage.getItem(PLAYER_SAVE_KEY) === saved, 'défaite BOSS Test sans modification indirecte de la sauvegarde')
+  check(win.economyErrors.length === 0, `aucune erreur : ${win.economyErrors.join('; ')}`)
+  report('Résultats victoire/défaite et sauvegarde de campagne conservée octet pour octet')
+  status.dataset.state = 'passed'; status.textContent = 'PASS — BOSS : accès, escorte, trois attaques, animation, arène, résultats et isolation'
+} catch (error) {
+  status.dataset.state = 'failed'; status.textContent = `FAIL — ${error.message}`; console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(PLAYER_SAVE_KEY)
+  else localStorage.setItem(PLAYER_SAVE_KEY, original)
+}
+</script>
+</html>

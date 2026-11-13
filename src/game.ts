@@ -12,10 +12,15 @@ export const UNIT_STATS = [
   { name: 'Mini-boss Cutter', health: 10, movement: 3, damage: 5, range: 1, pushes: true },
   { name: 'Mini-boss Rifle', health: 10, movement: 3, damage: 4, range: Infinity, pushes: false },
   { name: 'Mini-boss Grenade', health: 10, movement: 3, damage: 3, range: 5, pushes: false },
+  { name: 'BOSS', health: 50, movement: 3, damage: 5, range: 1, pushes: true },
 ] as const
 
 export function weaponID(unitID: UnitID): 0 | 1 | 2 | 3 | 4 | null {
-  return ([0, 1, 2, 3, 4, 3, null, 0, 1, 2] as const)[unitID]
+  return ([0, 1, 2, 3, 4, 3, null, 0, 1, 2, 0] as const)[unitID]
+}
+
+export function attackUnitID(unit: Pick<GameUnit, 'unitID' | 'bossAttack'>): UnitID {
+  return unit.unitID === 10 ? unit.bossAttack ?? 7 : unit.unitID
 }
 
 export const BUILDING_HEALTH = 4
@@ -30,17 +35,17 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, bossAttack?: 7 | 8 | 9, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
 export function unitMaxHealth(unit: GameUnit): number {
   return unit.maxHealth ?? UNIT_STATS[unit.unitID].health
 }
-export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number }
+export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number, destroyed?: boolean }
 export type StrikeEffect = {
   position: Position
   unit: GameUnit | null
   target: 'unit' | 'building'
   team: TeamID | null
-  cause: 'hit' | 'collision' | 'water' | 'reinforcement' | 'fire' | 'heal' | 'poison-apply' | 'poison'
+  cause: 'hit' | 'collision' | 'water' | 'reinforcement' | 'fire' | 'heal' | 'poison-apply' | 'poison' | 'collapse'
   damage: number
   healing?: number
   poisonDamage?: number
@@ -87,6 +92,7 @@ export type Game = {
     escortRouteIndex?: number
     escortMovedRound?: number
     civilianCount?: number
+    arena?: { threatened: Position[], nextDestructionTurn: number }
   }
   waveReport: string[]
   secondaryObjective: { id: typeof SECONDARY_OBJECTIVES[number]['id'], failed: boolean }
@@ -105,7 +111,7 @@ export type EnemyAttackPreview = {
 }
 export type EnemyAction =
   | { kind: 'move', from: Position, to: Position, path: Position[], effects?: StrikeEffect[], push?: { from: Position, to: Position } }
-  | { kind: 'attack' | 'spawn-block' | 'burn' | 'poison', from: Position, to: Position, damage: number, defeated: boolean, outcome: AttackForecast }
+  | { kind: 'attack' | 'spawn-block' | 'burn' | 'poison' | 'collapse', from: Position, to: Position, damage: number, defeated: boolean, outcome: AttackForecast }
 
 function liveBuilding(cell: GameCell): boolean {
   return cell.buildingHealth !== null && cell.buildingHealth > 0
@@ -129,7 +135,10 @@ function updateResult(game: Game) {
   const buildingHealth = targetBuilding ? game.map[targetBuilding.row][targetBuilding.column].buildingHealth ?? 0 : 0
   const escort = units.find(unit => unit.unitID === 6)
   const defense = objective?.startsWith('defend-')
-  if (objective?.startsWith('defend-building') && buildingHealth <= 0 || !objective && game.protectBuildings && protectedBuildings(game).length === 0) {
+  if (objective === 'boss' && !units.some(unit => unit.teamID === 1 && unit.unitID === 10)) {
+    game.winner = 0
+    game.resultReason = 'objective'
+  } else if (objective?.startsWith('defend-building') && buildingHealth <= 0 || !objective && game.protectBuildings && protectedBuildings(game).length === 0) {
     game.winner = 1
     game.resultReason = 'buildings'
   } else if (objective?.startsWith('defend-civilians') && !units.some(unit => unit.unitID === 5 && unit.teamID === 0)) {
@@ -181,6 +190,7 @@ export function createGame(map: Cell[][], random: () => number = Math.random, de
     secondaryObjective: { id: SECONDARY_OBJECTIVES[Math.floor(random() * SECONDARY_OBJECTIVES.length)].id, failed: false },
   }
   if (objective) configureObjective(game, objective, random, difficulty)
+  Array.from(advanceArena(game, random))
   if (deployment) {
     for (const row of gameMap) for (const cell of row) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) {
       pendingDeployment.push(cell.unit)
@@ -281,6 +291,22 @@ function configureObjective(game: Game, objective: ObjectiveID, random: () => nu
     game.mission.escortRoute = route
     game.mission.escortRouteIndex = 0
     game.mission.escortActive = false
+  } else if (objective === 'boss') {
+    game.mission.difficulty = 1
+    game.mission.arena = { threatened: [], nextDestructionTurn: 2 }
+    for (const cell of game.map.flat()) if (cell.unit?.teamID === 1) cell.unit = null
+    const candidates = free().filter(position => position.column >= Math.ceil(game.map[0].length / 2))
+    const center = { row: Math.floor(game.map.length / 2), column: Math.floor(game.map[0].length * .75) }
+    const boss = (candidates.length >= 4 ? candidates : free()).sort((a, b) => distance(a, center) - distance(b, center))[0]
+    if (!boss) throw new RangeError('No reachable cell for BOSS')
+    put(boss, 10, 1)
+    game.map[boss.row][boss.column].unit!.maxHealth = 50
+    const guards = free().sort((a, b) => distance(a, boss) - distance(b, boss))
+    for (const unitID of [7, 8, 9] as const) {
+      const position = guards.shift()
+      if (!position) throw new RangeError('No reachable cell for BOSS escort')
+      put(position, unitID, 1, true)
+    }
   } else if (objective === 'mini-boss') {
     for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit = null
     const { health, guards: [minimum, maximum] } = bossDifficulty!
@@ -313,7 +339,7 @@ export function deploymentCells(game: Game): Position[] {
   const key = ({ row, column }: Position) => `${row},${column}`
   // Occupation is temporary; only terrain determines whether a deployment pocket is isolated.
   const terrain = game.map.flatMap((cells, row) => cells.flatMap((cell, column) =>
-    cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3) ? [{ row, column }] : []))
+    !cell.destroyed && cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3) ? [{ row, column }] : []))
   const remaining = new Map(terrain.map(position => [key(position), position]))
   let connected: Position[] = []
   for (const start of terrain) {
@@ -456,6 +482,42 @@ function neighbors({ row, column }: Position): Position[] {
   ]
 }
 
+function* advanceArena(game: Game, random: () => number): Generator<EnemyAction, void> {
+  const arena = game.mission.arena
+  if (!arena || game.winner !== null) return
+  if (game.playerTurn === arena.nextDestructionTurn) {
+    const actions: EnemyAction[] = []
+    for (const position of arena.threatened) {
+      const cell = game.map[position.row][position.column]
+      const effects: StrikeEffect[] = []
+      if (cell.unit) damageAt(game, position, cell.unit.health, 'collapse', effects)
+      if (liveBuilding(cell)) damageAt(game, position, cell.buildingHealth!, 'collapse', effects, true)
+      cell.destroyed = true
+      cell.groundTypeID = 0
+      cell.buildingID = 0
+      cell.buildingHealth = null
+      delete cell.fireUntilRound
+      if (effects.length) actions.push({ kind: 'collapse', from: position, to: position,
+        damage: effects.reduce((total, effect) => total + effect.damage, 0), defeated: true,
+        outcome: { damage: effects[0].damage, remainingHealth: 0, defeated: true, effects, push: null } })
+    }
+    game.waveReport = [`Effondrement : ${arena.threatened.length} case(s) détruite(s).`]
+    arena.threatened = []
+    arena.nextDestructionTurn += 2
+    updateResult(game)
+    yield* actions
+  } else if (game.playerTurn === arena.nextDestructionTurn - 1 && !arena.threatened.length) {
+    const eligible = game.map.flatMap((cells, row) => cells.flatMap((cell, column) =>
+      !cell.destroyed && cell.groundTypeID !== 0 && cell.groundTypeID !== 1 && cell.buildingID !== 3 ? [{ row, column }] : []))
+    // Peel outer rings; permanent rivers/bridges and internal holes cannot hold back or expose inner rings.
+    const depth = ({ row, column }: Position) => Math.min(row, column, game.map.length - row - 1, game.map[row].length - column - 1)
+    const outer = eligible.reduce((minimum, position) => Math.min(minimum, depth(position)), Infinity)
+    const boundary = eligible.filter(position => depth(position) === outer)
+    const count = Math.min(1 + Math.floor(random() * 3), boundary.length)
+    for (let index = 0; index < count; index++) arena.threatened.push(boundary.splice(Math.floor(random() * boundary.length), 1)[0])
+  }
+}
+
 function cellsWithin(game: Game, center: Position, radius: number): Position[] {
   const cells: Position[] = [{ ...center }]
   for (let row = Math.max(0, center.row - radius); row <= Math.min(game.map.length - 1, center.row + radius); row++) {
@@ -476,7 +538,7 @@ function safeForBoss(game: Game, position: Position): boolean {
 
 function bossPosition(game: Game): Position | null {
   for (const [row, cells] of game.map.entries()) {
-    const column = cells.findIndex(cell => cell.unit?.teamID === 1 && cell.unit.unitID >= 7)
+    const column = cells.findIndex(cell => cell.unit?.teamID === 1 && (game.mission.objective === 'boss' ? cell.unit.unitID === 10 : cell.unit.unitID >= 7))
     if (column !== -1) return { row, column }
   }
   return null
@@ -484,7 +546,7 @@ function bossPosition(game: Game): Position | null {
 
 function canTraverse(game: Game, { row, column }: Position, teamID: TeamID): boolean {
   const cell = game.map[row]?.[column]
-  return cell !== undefined && (cell.unit === null || cell.unit.teamID === teamID) && (teamID === 0 || !liveBuilding(cell))
+  return cell !== undefined && !cell.destroyed && (cell.unit === null || cell.unit.teamID === teamID) && (teamID === 0 || !liveBuilding(cell))
     && cell.groundTypeID !== 4 && (cell.groundTypeID !== 1 || cell.buildingID === 3)
 }
 
@@ -499,7 +561,7 @@ function movementOptions(game: Game, from: Position): { position: Position, path
     if (path.length === UNIT_STATS[unit.unitID].movement) continue
     for (const next of neighbors(position)) {
       const key = `${next.row},${next.column}`
-      if (visited.has(key) || !canTraverse(game, next, unit.teamID) || unit.unitID >= 7 && !safeForBoss(game, next)) continue
+      if (visited.has(key) || !canTraverse(game, next, unit.teamID) || unit.unitID >= 7 && unit.unitID !== 10 && !safeForBoss(game, next)) continue
       visited.add(key)
       const step = { position: next, path: [...path, next] }
       if (game.map[next.row][next.column].unit === null) reachable.push(step)
@@ -577,13 +639,13 @@ function distance(a: Position, b: Position): number {
 export function attackRange(game: Game, from: Position): Position[] {
   const unit = game.map[from.row]?.[from.column]?.unit
   if (game.phase === 'deployment' || !unit || unit.attacked || unit.teamID !== game.turn || game.winner !== null) return []
-  const range = unit.unitID === 4 && !unit.darts ? 1 : UNIT_STATS[unit.unitID].range
+  const range = unit.unitID === 4 && !unit.darts ? 1 : UNIT_STATS[attackUnitID(unit)].range
   const positions: Position[] = []
   for (let row = Math.max(0, from.row - range); row <= Math.min(game.map.length - 1, from.row + range); row++) {
     for (let column = Math.max(0, from.column - range); column <= Math.min(game.map[row].length - 1, from.column + range); column++) {
       const position = { row, column }
       if ((distance(from, position) > 0 || unit.unitID === 4) && distance(from, position) <= range
-        && (weaponID(unit.unitID) !== 1 || row === from.row || column === from.column)) positions.push(position)
+        && (weaponID(attackUnitID(unit)) !== 1 || row === from.row || column === from.column)) positions.push(position)
     }
   }
   return positions
@@ -594,7 +656,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
   return attackRange(game, from).filter(({ row, column }) => {
     const target = game.map[row][column].unit
     if (unit!.unitID === 4) return target !== null && (target.teamID !== unit!.teamID || target.health < unitMaxHealth(target))
-    const weapon = weaponID(unit!.unitID)
+    const weapon = weaponID(attackUnitID(unit!))
     const buildingTarget = game.mission.objective === 'destroy-building' && game.mission.targetBuilding?.row === row
       && game.mission.targetBuilding.column === column && liveBuilding(game.map[row][column])
     return weapon === 1 || weapon === 2 || target !== null && (target.teamID !== unit!.teamID || weapon === 3)
@@ -648,9 +710,9 @@ function directImpact(game: Game, from: Position, to: Position): Position {
 // Both live attacks and cloned-state previews use this exact resolution order.
 function resolveStrike(game: Game, from: Position, to: Position): AttackForecast {
   const attacker = game.map[from.row][from.column].unit!
-  if (weaponID(attacker.unitID) === 1) to = directImpact(game, from, to)
-  const blast = weaponID(attacker.unitID) === 2
-    ? cellsWithin(game, to, attacker.unitID === 9 ? 2 : 1)
+  if (weaponID(attackUnitID(attacker)) === 1) to = directImpact(game, from, to)
+  const blast = weaponID(attackUnitID(attacker)) === 2
+    ? cellsWithin(game, to, attackUnitID(attacker) === 9 ? 2 : 1)
     : undefined
   const cell = game.map[to.row]?.[to.column]
   const protectedEscort = (unit: GameUnit | null | undefined) => attacker.teamID === 1 && unit?.unitID === 6 && !game.mission.escortActive
@@ -674,11 +736,11 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     return { impact: { ...to }, delivery, damage: 0, remainingHealth: defender.health, defeated: false, effects, push: null }
   }
   let push: AttackForecast['push'] = null
-  const damage = UNIT_STATS[attacker.unitID].damage
+  const damage = UNIT_STATS[attackUnitID(attacker)].damage
   if (blast) {
     for (const position of blast) {
       const affected = game.map[position.row][position.column]
-      const blastDamage = position.row === to.row && position.column === to.column ? damage : attacker.unitID === 9 ? 2 : 1
+      const blastDamage = position.row === to.row && position.column === to.column ? damage : attackUnitID(attacker) === 9 ? 2 : 1
       if (affected.unit && !protectedEscort(affected.unit)) damageAt(game, position, blastDamage, 'hit', effects)
       if (liveBuilding(affected)) damageAt(game, position, blastDamage, 'hit', effects, true)
     }
@@ -689,13 +751,13 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
       if (affected.unit && !protectedEscort(affected.unit)) burnUnit(game, affected.unit, position, effects)
     }
   } else if (!protectedEscort(cell?.unit)) damageAt(game, to, damage, 'hit', effects)
-  if (defender && defender.health > 0 && UNIT_STATS[attacker.unitID].pushes) {
+  if (defender && defender.health > 0 && UNIT_STATS[attackUnitID(attacker)].pushes) {
     const dr = to.row - from.row, dc = to.column - from.column
     const destination = Math.abs(dr) > Math.abs(dc)
       ? { row: to.row + Math.sign(dr), column: to.column }
       : { row: to.row, column: to.column + Math.sign(dc) }
     const next = game.map[destination.row]?.[destination.column]
-    const blocked = !next || next.unit !== null || liveBuilding(next) || next.groundTypeID === 4
+    const blocked = !next || next.destroyed === true || next.unit !== null || liveBuilding(next) || next.groundTypeID === 4
     push = { from: { ...to }, to: destination, blocked }
     if (blocked) {
       damageAt(game, to, COLLISION_DAMAGE, 'collision', effects)
@@ -703,7 +765,7 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     } else {
       cell!.unit = null
       next.unit = defender
-      if (next.groundTypeID === 1 && next.buildingID !== 3) damageAt(game, destination, defender.health, 'water', effects)
+      if (next.groundTypeID === 1 && next.buildingID !== 3 && defender.unitID !== 10) damageAt(game, destination, defender.health, 'water', effects)
       else if (next.fireUntilRound !== undefined) burnUnit(game, defender, destination, effects)
     }
   }
@@ -795,7 +857,9 @@ function enemyGoals(game: Game, unitID: UnitID): Position[] {
 }
 
 function nextTarget(game: Game, from: Position): Position | null {
-  return bestEnemyAttack(game, from)?.target ?? null
+  const choice = bestEnemyAttack(game, from)
+  if (choice?.bossAttack) game.map[from.row][from.column].unit!.bossAttack = choice.bossAttack
+  return choice?.target ?? null
 }
 
 function betterScore(score: number[], previous: number[]): boolean {
@@ -806,7 +870,7 @@ function betterScore(score: number[], previous: number[]): boolean {
 }
 
 function projectStrike(game: Game, from: Position, to: Position): { game: Game, outcome: AttackForecast } {
-  const unitID = game.map[from.row][from.column].unit!.unitID
+  const unitID = attackUnitID(game.map[from.row][from.column].unit!)
   const impact = weaponID(unitID) === 1 ? directImpact(game, from, to) : to
   const projected = { ...game, map: game.map.slice(), mission: { ...game.mission }, secondaryObjective: { ...game.secondaryObjective } }
   // Copy the source ammunition and every cell a strike can affect before simulating it.
@@ -839,7 +903,7 @@ function incomingDamage(game: Game, position: Position): number {
     let worst = 0
     // shortcut: assess current firing positions; add reachable-position search if deeper defense is needed.
     for (const target of attackableCells(view, from)) {
-      if (weaponID(cell.unit.unitID) !== 1 && distance(target, position) > (cell.unit.unitID === 9 ? 2 : 1)) continue
+      if (weaponID(attackUnitID(cell.unit)) !== 1 && distance(target, position) > (attackUnitID(cell.unit) === 9 ? 2 : 1)) continue
       const outcome = projectStrike(view, from, target).outcome
       const impact = outcome.impact!
       const harm = impact.row === position.row && impact.column === position.column ? outcome.damage
@@ -851,10 +915,24 @@ function incomingDamage(game: Game, position: Position): number {
   return Math.min(subject.health, damage)
 }
 
-function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { target: Position, score: number[] } | null {
+function bestEnemyAttack(game: Game, from: Position, protectAllies = true): { target: Position, score: number[], bossAttack?: 7 | 8 | 9 } | null {
+  const cell = game.map[from.row][from.column]
+  if (cell.unit?.unitID !== 10) return scoreEnemyAttack(game, from, protectAllies)
+  let best: ReturnType<typeof bestEnemyAttack> = null
+  for (const bossAttack of [7, 8, 9] as const) {
+    const view = { ...game, map: game.map.slice() }
+    view.map[from.row] = game.map[from.row].slice()
+    view.map[from.row][from.column] = { ...cell, unit: { ...cell.unit, bossAttack } }
+    const choice = scoreEnemyAttack(view, from, protectAllies)
+    if (choice && (!best || betterScore(choice.score, best.score))) best = { ...choice, bossAttack }
+  }
+  return best
+}
+
+function scoreEnemyAttack(game: Game, from: Position, protectAllies = true): { target: Position, score: number[] } | null {
   const cell = game.map[from.row][from.column]
   const unit = cell.unit!
-  const weapon = weaponID(unit.unitID)
+  const weapon = weaponID(attackUnitID(unit))
   const view = { ...game, turn: 1 as const, map: game.map.slice() }
   view.map[from.row] = game.map[from.row].slice()
   view.map[from.row][from.column] = { ...cell, unit: { ...unit, attacked: false } }
@@ -919,10 +997,11 @@ export function planEnemyAttacks(game: Game) {
   }))
   Array.from(escortTurnActions(projected))
   if (projected.winner !== null) return
-  attackers.sort((a, b) => Number(b.live.unitID >= 7) - Number(a.live.unitID >= 7))
+  attackers.sort((a, b) => Number(b.live.unitID === 10) - Number(a.live.unitID === 10) || Number(b.live.unitID >= 7) - Number(a.live.unitID >= 7))
   for (const attacker of attackers) {
     const from = unitPosition(projected, attacker.projected)
     const target = from ? nextTarget(projected, from) : null
+    if (attacker.live.unitID === 10) attacker.live.bossAttack = attacker.projected.bossAttack
     game.enemyIntents.push({ attacker: attacker.live, offset: from && target ? { row: target.row - from.row, column: target.column - from.column } : null, order: game.enemyIntents.length + 1, resolved: false })
     if (from && target) {
       resolvePlanningStrike(projected, from, target)
@@ -937,7 +1016,7 @@ function intentPreview(game: Game, intent: EnemyIntent, planning = false): Enemy
   const to = { row: from.row + intent.offset.row, column: from.column + intent.offset.column }
   const cell = game.map[to.row]?.[to.column]
   if (!cell) return { order: intent.order, from, to, status: 'off-map', outcome: null, target: null }
-  const impact = weaponID(intent.attacker.unitID) === 1 ? directImpact(game, from, to) : to
+  const impact = weaponID(attackUnitID(intent.attacker)) === 1 ? directImpact(game, from, to) : to
   const victim = game.map[impact.row]?.[impact.column]
   const target = { unitID: victim?.unit?.unitID ?? null, buildingID: victim?.buildingID ?? 0 }
   if (intent.attacker.unitID === 4 && !attackableCells({ ...game, turn: 1 }, from).some((position) => position.row === to.row && position.column === to.column)) {
@@ -1074,14 +1153,14 @@ function positionedGame(game: Game, from: Position, to: Position): Game {
 }
 
 function supportAt(game: Game, from: Position, target: Position): number {
-  const melee = UNIT_STATS[game.map[from.row][from.column].unit!.unitID].pushes
+  const melee = UNIT_STATS[attackUnitID(game.map[from.row][from.column].unit!)].pushes
   let support = 0
   game.map.forEach((cells, row) => cells.forEach((cell, column) => {
     const ally = cell.unit
-    if (ally?.teamID !== 1 || UNIT_STATS[ally.unitID].pushes === melee) return
+    if (ally?.teamID !== 1 || UNIT_STATS[attackUnitID(ally)].pushes === melee) return
     const position = { row, column }
-    if (distance(position, target) > UNIT_STATS[ally.unitID].range || weaponID(ally.unitID) === 1 && position.row !== target.row && position.column !== target.column) return
-    const impact = weaponID(ally.unitID) === 1 ? directImpact(game, position, target) : target
+    if (distance(position, target) > UNIT_STATS[attackUnitID(ally)].range || weaponID(attackUnitID(ally)) === 1 && position.row !== target.row && position.column !== target.column) return
+    const impact = weaponID(attackUnitID(ally)) === 1 ? directImpact(game, position, target) : target
     if (impact.row === target.row && impact.column === target.column) support++
   }))
   return support
@@ -1111,7 +1190,8 @@ function beforeEnemyAttack(game: Game, from: Position): { game: Game, from: Posi
 
 function pathToGoal(game: Game, from: Position, firstOptions: ReturnType<typeof movementOptions>, escortNext?: Position): Position[] {
   const unitID = game.map[from.row][from.column].unit!.unitID
-  const range = UNIT_STATS[unitID].range + (weaponID(unitID) === 2 ? unitID === 9 ? 2 : 1 : 0)
+  const attackID = attackUnitID(game.map[from.row][from.column].unit!)
+  const range = UNIT_STATS[attackID].range + (weaponID(attackID) === 2 ? attackID === 9 ? 2 : 1 : 0)
   const targets = escortNext ? [escortNext] : enemyGoals(game, unitID)
   let nearest = { path: [] as Position[], distance: Math.min(...targets.map(target => distance(from, target))) }
   const queue: { position: Position, path: Position[] }[] = [{ position: from, path: [] }]
@@ -1140,10 +1220,17 @@ function pathToGoal(game: Game, from: Position, firstOptions: ReturnType<typeof 
 
 function enemyMovementPath(game: Game, from: Position): Position[] {
   const unit = game.map[from.row][from.column].unit!
-  const ranged = !UNIT_STATS[unit.unitID].pushes
+  const ranged = !UNIT_STATS[attackUnitID(unit)].pushes
   const route = game.mission.escortActive ? game.mission.escortRoute : undefined
   const escortNext = route?.[(game.mission.escortRouteIndex ?? 0) + 1]
   let options = [{ position: from, path: [] as Position[] }, ...movementOptions(game, from)]
+  if (unit.unitID === 10) {
+    const threatened = new Set((game.mission.arena?.threatened ?? []).map(position => `${position.row},${position.column}`))
+    const fireIsLethal = unit.health === 1 && unit.burnUntilRound === undefined && unit.lastBurnRound !== game.playerTurn
+    const safe = options.filter(option => !threatened.has(`${option.position.row},${option.position.column}`)
+      && (!fireIsLethal || !option.path.some(({ row, column }) => game.map[row][column].fireUntilRound !== undefined)))
+    if (safe.length) options = safe
+  }
   if (unit.guard) {
     const boss = bossPosition(game)
     if (!boss) return []
@@ -1157,7 +1244,8 @@ function enemyMovementPath(game: Game, from: Position): Position[] {
   }
   if (unit.unitID >= 7) {
     const guards = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.guard ? [{ position: { row, column }, unit: cell.unit }] : []))
-    options = options.filter(option => guards.every(guard => distance(guard.position, option.position) <= 3 + UNIT_STATS[guard.unit.unitID].movement))
+    const guarded = options.filter(option => guards.every(guard => distance(guard.position, option.position) <= 3 + UNIT_STATS[guard.unit.unitID].movement))
+    if (unit.unitID !== 10 || guarded.length) options = guarded
   }
   const staying = beforeEnemyAttack(game, from)
   if (game.winner !== null) return []
@@ -1179,10 +1267,13 @@ function enemyMovementPath(game: Game, from: Position): Position[] {
   if (target && !enemyGoals(game, unit.unitID).some(player => distance(player, target) <= 6)) {
     return options.sort((a, b) => distance(a.position, target) - distance(b.position, target) || a.path.length - b.path.length)[0].path
   }
-  return pathToGoal(game, from, options, escortNext)
+  const path = pathToGoal(game, from, options, escortNext)
+  if (unit.unitID === 10 && !path.length && !options.some(option => !option.path.length)) return options[0]?.path ?? []
+  return path
 }
 
 function* poisonActions(game: Game): Generator<EnemyAction, void> {
+  const simultaneous: EnemyAction[] = []
   for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
     const unit = cell.unit
     if (!unit?.poisonTurns || unit.lastPoisonRound === game.playerTurn) continue
@@ -1195,9 +1286,17 @@ function* poisonActions(game: Game): Generator<EnemyAction, void> {
       delete unit.poisonDamage
     }
     damageAt(game, position, damage, 'poison', effects)
+    const action = statusAction(position, effects[0], 'poison')
+    if (game.mission.objective === 'boss') simultaneous.push(action)
+    else {
+      updateResult(game)
+      yield action
+      if (game.winner !== null) return
+    }
+  }
+  if (game.mission.objective === 'boss') {
     updateResult(game)
-    yield statusAction(position, effects[0], 'poison')
-    if (game.winner !== null) return
+    yield* simultaneous
   }
 }
 
@@ -1239,12 +1338,15 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
   updateResult(game)
   if (game.winner !== null) return
   game.playerTurn = game.completedRounds + 1
+  yield* advanceArena(game, random)
+  if (game.winner !== null) return
   for (const cells of game.map) for (const cell of cells) {
     if (cell.fireUntilRound !== undefined && cell.fireUntilRound <= game.playerTurn) {
       cell.groundTypeID = 2
       delete cell.fireUntilRound
     }
   }
+  const simultaneousBurns: EnemyAction[] = []
   for (const [row, cells] of game.map.entries()) for (const [column, cell] of cells.entries()) {
     const unit = cell.unit
     if (unit?.burnUntilRound === undefined || unit.burnUntilRound > game.playerTurn) continue
@@ -1253,8 +1355,17 @@ export function* enemyTurnActions(game: Game, random: () => number = Math.random
     unit.lastBurnRound = game.playerTurn
     damageAt(game, position, 1, 'fire', effects)
     delete unit.burnUntilRound
+    const action = statusAction(position, effects[0])
+    if (game.mission.objective === 'boss') simultaneousBurns.push(action)
+    else {
+      updateResult(game)
+      yield action
+      if (game.winner !== null) return
+    }
+  }
+  if (game.mission.objective === 'boss') {
     updateResult(game)
-    yield statusAction(position, effects[0])
+    yield* simultaneousBurns
     if (game.winner !== null) return
   }
   refreshTeam(game, 0)

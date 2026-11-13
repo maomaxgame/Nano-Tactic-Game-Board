@@ -11,9 +11,10 @@ li { margin-block: 8px; }
 </style>
 <h1 id="status" role="status">Contrôles en cours…</h1>
 <ol id="results"></ol>
-<iframe title="Jeu : map-monde" src="/tests/world-map-frame.html"></iframe>
+<iframe title="Jeu : map-monde"></iframe>
 <script type="module">
 const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const campaignKey = 'nano-tactic:player', originalCampaign = localStorage.getItem(campaignKey)
 const check = (value, message) => { if (!value) throw new Error(message) }
 async function until(predicate, message) {
   const deadline = performance.now() + 20000
@@ -28,6 +29,8 @@ function report(message) {
   results.append(item)
 }
 try {
+  localStorage.removeItem(campaignKey)
+  frame.src = '/tests/world-map-frame.html'
   await until(() => frame.contentDocument?.querySelector('#menu-test'), 'chargement du jeu')
   const doc = frame.contentDocument, win = frame.contentWindow
   win.focus()
@@ -125,6 +128,8 @@ try {
   status.textContent = `FAIL: ${error.message}`
   status.dataset.state = 'failed'
   console.error(error)
+} finally {
+  if (originalCampaign === null) localStorage.removeItem(campaignKey); else localStorage.setItem(campaignKey, originalCampaign)
 }
 </script>
 </html>
