@@ -501,7 +501,7 @@ test('escort wave capacity and occupied markers retain cancellation, damage and 
     const arrival = g.mission.nextWaveTurn!
     put(g, p(3, 6), 0, 0)
     const actions = tick(g)
-    assert.equal(blocker.health, 8)
+    assert.equal(blocker.health, 9)
     assert.equal(actions.filter(action => action.kind === 'spawn-block').length, 1)
     assert.equal(g.map[first.row][first.column].unit, blocker)
     for (const { position, unitID } of announced.slice(1)) assert.equal(g.map[position.row][position.column].unit?.unitID, unitID)

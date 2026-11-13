@@ -680,7 +680,7 @@ try {
     const arrival = game.mission.nextWaveTurn
     get('#end-turn').click()
     await until(() => ready() && game.turn === 0 && game.playerTurn === arrival, 'première arrivée malgré escorte immobile')
-    check(game.mission.escortRouteIndex === 1 && blocker.health === before - 2 && game.map[blocked.row][blocked.column].unit === blocker, 'escorte : attente sans report et blocage individuel avec coût existant')
+    check(game.mission.escortRouteIndex === 1 && blocker.health === before - 1 && game.map[blocked.row][blocked.column].unit === blocker, 'escorte : attente sans report et blocage individuel à 1 PV')
     for (const { position, unitID } of announced.slice(1)) check(game.map[position.row][position.column].unit?.unitID === unitID, 'escorte : les autres renforts arrivent aux cases annoncées')
     check(game.waveReport.length === waves && !get('#wave-report').hidden && !game.mission.spawns.length && get('#wave-announcement').hidden && game.mission.nextWaveTurn === arrival + interval, 'escorte : arrivée résolue et prochaine vague à la bonne fréquence')
     while (game.playerTurn < arrival + interval - 1) {

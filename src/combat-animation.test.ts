@@ -233,12 +233,13 @@ console.log('✓ pending warnings track hit, push, death, resolution and idle st
 
 for (const defeated of [false, true]) {
   const effects: import('./game.js').StrikeEffect[] = [{
-    position: { row: 1, column: 1 }, unit: { unitID: 0, teamID: 0, health: defeated ? 2 : 12, moved: false, attacked: false },
-    target: 'unit', team: 0, cause: 'reinforcement', damage: 2, remainingHealth: defeated ? 0 : 10, defeated,
+    position: { row: 1, column: 1 }, unit: { unitID: 0, teamID: 0, health: defeated ? 1 : 12, moved: false, attacked: false },
+    target: 'unit', team: 0, cause: 'reinforcement', damage: 1, remainingHealth: defeated ? 0 : 11, defeated,
   }]
-  const outcome = { effects, damage: 2, remainingHealth: defeated ? 0 : 10, defeated, push: null }
+  const outcome = { effects, damage: 1, remainingHealth: defeated ? 0 : 11, defeated, push: null }
   const stages = animation.strikeSequence(outcome)
   assert(stages.map(({ kind }) => kind).join(',') === (defeated ? 'hit,death' : 'hit'), 'spawn blocking must show actual damage and optional death without an invented attack/travel')
+  assert(stages[0].effects[0].damage === 1, 'blocking feedback must preserve the actual one-HP damage')
   for (const unitID of [0, 1, 2, 3, 4] as const) {
     const feedback = animation.strikeFeedback(unitID, stages[0])
     assert(feedback.cue === 'strike-impact' && feedback.impact === 'melee', 'blocking damage must retain its original impact regardless of the blocker weapon')

@@ -25,7 +25,7 @@ export function attackUnitID(unit: Pick<GameUnit, 'unitID' | 'bossAttack'>): Uni
 
 export const BUILDING_HEALTH = 4
 export const COLLISION_DAMAGE = 1
-export const SPAWN_BLOCK_DAMAGE = 2
+export const SPAWN_BLOCK_DAMAGE = 1
 export const SECONDARY_OBJECTIVES = [
   { id: 'no-unit-loss', label: 'Aucune unité perdue' },
   { id: 'no-building-loss', label: 'Aucun bâtiment détruit' },
@@ -760,8 +760,9 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     const blocked = !next || next.destroyed === true || next.unit !== null || liveBuilding(next) || next.groundTypeID === 4
     push = { from: { ...to }, to: destination, blocked }
     if (blocked) {
-      damageAt(game, to, COLLISION_DAMAGE, 'collision', effects)
-      if (next && !protectedEscort(next.unit) && !(defender.teamID !== attacker.teamID && next.unit?.teamID === attacker.teamID)) damageAt(game, destination, COLLISION_DAMAGE, 'collision', effects)
+      const allyBlocksEnemy = defender.teamID !== attacker.teamID && next?.unit?.teamID === attacker.teamID
+      damageAt(game, to, allyBlocksEnemy ? 2 : COLLISION_DAMAGE, 'collision', effects)
+      if (next && !protectedEscort(next.unit) && !allyBlocksEnemy) damageAt(game, destination, COLLISION_DAMAGE, 'collision', effects)
     } else {
       cell!.unit = null
       next.unit = defender

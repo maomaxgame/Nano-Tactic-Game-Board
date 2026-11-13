@@ -154,10 +154,43 @@ test('Pusher preserves blocked collisions, terrain deaths and safe bridges', () 
     if (scenario === 'water') assert(outcome.defeated && game.map[2][3].unit === null && outcome.effects[0].cause === 'water', 'open water must destroy the pushed enemy')
     else if (scenario === 'bridge') assert(!outcome.push?.blocked && game.map[2][3].unit?.health === 12, 'bridge must support an unharmed pushed enemy')
     else {
-      assert(outcome.push?.blocked === true && game.map[2][2].unit?.health === 11, 'blocked victim loses only one collision HP and stays put')
+      assert(outcome.push?.blocked === true && game.map[2][2].unit?.health === (scenario === 'unit' ? 10 : 11), 'blocked victim takes the expected collision damage and stays put')
       if (scenario === 'unit') assert(game.map[2][3].unit?.health === 10, 'blocker allied to Pusher is immune to opposing collision')
       if (scenario === 'building') assert(hp(game, 2, 3) === 3, 'blocking building suffers existing collision damage')
     }
+  }
+})
+
+test('opposing units pushed into an attacker ally take two collision HP on both teams', () => {
+  for (const team of [0, 1] as const) for (const unitID of [0, 3] as const) for (const afterHit of [0, 1, 2, 3, 12]) {
+    const directDamage = engine.UNIT_STATS[unitID].damage
+    if (directDamage + afterHit === 0) continue
+    const map = field()
+    map[2][1].unit = { unitID, teamID: team }
+    map[2][2].unit = { unitID: 0, teamID: team === 0 ? 1 : 0 }
+    map[2][3].unit = { unitID: 1, teamID: team }
+    const game = createGame(map)
+    validateMovement(game, p(2, 1))
+    game.turn = team
+    const victim = game.map[2][2].unit!, blocker = game.map[2][3].unit!
+    victim.health = directDamage + afterHit
+    const before = JSON.stringify(game), blockerBefore = JSON.stringify(blocker)
+    const forecast = attackForecast(game, p(2, 1), p(2, 2))!
+    const remaining = Math.max(0, afterHit - 2)
+    assert(forecast.remainingHealth === remaining && forecast.damage === directDamage + afterHit - remaining, 'collision adds two HP to direct damage, capped to remaining health')
+    assert(forecast.defeated === (remaining === 0), 'collision and direct kills must report the actual defeat')
+    const collisions = forecast.effects.filter(({ cause }) => cause === 'collision')
+    assert(collisions.length === (afterHit ? 1 : 0), 'only a living victim collides; the attacker ally takes no collision damage')
+    if (afterHit) {
+      assert(collisions[0].damage === Math.min(2, afterHit) && collisions[0].position.column === 2, 'collision effect must report actual damage to the pushed unit')
+      assert(forecast.push?.blocked === true && forecast.push.to.column === 3, 'collision stays blocked against the allied occupant')
+    } else assert(forecast.push === null, 'a direct kill must not push a corpse')
+    assert(JSON.stringify(game) === before, 'collision forecast must not mutate any game state')
+    const outcome = engine.attackOutcome(game, p(2, 1), p(2, 2))
+    assert(JSON.stringify(outcome) === JSON.stringify(forecast), 'collision forecast and committed outcome must agree exactly')
+    assert(victim.health === remaining && game.map[2][2].unit === (remaining ? victim : null), 'survivors stay put and defeated victims are removed')
+    assert(game.map[2][3].unit === blocker && JSON.stringify(blocker) === blockerBefore && game.map[2][4].unit === null, 'blocking ally stays intact without displacement or chain pushing')
+    assert(game.map[2][1].unit!.attacked, 'collision must consume the attack action')
   }
 })
 

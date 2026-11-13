@@ -154,7 +154,7 @@ try {
         await advanceAssault()
       }
       check(game.winner === null && game.mission.spawns.length === 2, 'éliminer les ennemis présents ne termine pas l’assaut et ne bloque pas les renforts')
-      check(!get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes('2 ennemis') && get('#wave-announcement').textContent.includes('2 PV'), 'annonce au tour 4 avec effectif et coût du blocage')
+      check(!get('#wave-announcement').hidden && get('#wave-announcement').textContent.includes('2 ennemis') && get('#wave-announcement').textContent.includes('1 PV'), 'annonce au tour 4 avec effectif et coût du blocage')
       check(get('#mission-wave').textContent.includes('dans 1 tour'), 'assaut : décompte numérique au tour précédent')
       const spawn = game.mission.spawns[0].position
       check(doc.querySelectorAll('.spawn-marker').length === 2 && cell(spawn).getAttribute('aria-label').includes('Renfort au prochain tour'), 'marqueur et description accessible concordent avec l’annonce')
@@ -177,9 +177,9 @@ try {
       await until(() => ready() && game.map[spawn.row][spawn.column].unit === hero, 'déplacement réel sur le marqueur')
       check(get('.spawn-marker') && get('#wave-announcement').textContent.includes('2 ennemis'), 'déplacement sans nouveau tirage de la vague')
       await advanceAssault()
-      check(game.playerTurn === 5 && hero.health === 3 && game.map[spawn.row][spawn.column].unit === hero, 'arrivée T5 bloquée : 2 PV perdus, aucune unité de remplacement')
+      check(game.playerTurn === 5 && hero.health === 4 && game.map[spawn.row][spawn.column].unit === hero, 'arrivée T5 bloquée : 1 PV perdu, aucune unité de remplacement')
       check(!get('.spawn-marker') && get('#wave-announcement').hidden && get('#mission-wave').textContent.includes('dans 5 tours'), 'annonce retirée et prochaine vague au tour 10')
-      check(!get('#wave-report').hidden && get('#wave-report').textContent.includes('annulé') && get('#wave-report').textContent.includes('3 PV restants'), 'historique du blocage et PV restants accessibles')
+      check(!get('#wave-report').hidden && get('#wave-report').textContent.includes('annulé') && get('#wave-report').textContent.includes('4 PV restants'), 'historique du blocage et PV restants accessibles')
       check(game.map.flat().filter(tile => tile.unit?.teamID === 1).length === 1, 'seul le renfort non bloqué arrive, aucun remplacement du renfort annulé')
       // Isolate the next warning and terminal check from the surviving reinforcement's combat.
       for (const tile of game.map.flat()) if (tile.unit?.teamID === 1) tile.unit = null

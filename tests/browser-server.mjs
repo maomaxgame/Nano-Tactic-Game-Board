@@ -88,7 +88,7 @@ const server = await createServer({
           }
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
-          if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 2
+          if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 1
           if (mode.startsWith('medic')) {
             if (mode !== 'medic-full') { game.map[4][1].unit.health = 2; game.map[4][2].unit.health = 3; game.map[4][4].unit.health = 4 }
             if (mode === 'medic-empty') game.map[4][1].unit.darts = 0

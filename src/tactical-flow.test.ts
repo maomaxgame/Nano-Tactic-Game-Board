@@ -150,7 +150,7 @@ test('collision protects the pushing camps blocker and damages same-camp victims
     const forecast = engine.attackForecast(game, p(3, 1), p(3, 2))
     assert(JSON.stringify(game) === before, 'collision forecast is immutable')
     assert(JSON.stringify(engine.attackOutcome(game, p(3, 1), p(3, 2))) === JSON.stringify(forecast), 'collision forecast equals action')
-    assert(game.map[3][2].unit?.health === 4, 'pushed enemy loses one')
+    assert(game.map[3][2].unit?.health === (sameCamp ? 4 : 3), 'pushed enemy loses two HP against the attacker ally, otherwise one')
     assert(game.map[3][3].unit?.health === (sameCamp ? 4 : 5), 'blocker immunity follows pushing camp')
   }
 })

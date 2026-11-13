@@ -211,13 +211,15 @@ test('blocking cancels only occupied spawn, applies damage once, and departure a
     else {
       game.map[5][0].unit = null
       target.unit = blocker
-      if (scenario === 'lethal') { blocker.health = 2; game.map[4][0].unit = { ...blocker, health: 12 } }
+      if (scenario === 'lethal') { blocker.health = 1; game.map[4][0].unit = { ...blocker, health: 12 } }
       if (scenario === 'depart') {
         game.map[5][0].unit = blocker
         target.unit = null
       }
     }
+    const health = blocker.health
     engine.endTurn(game)
+    assert(blocker.health === health, 'ending the player turn must not apply spawn damage before the reinforcement action')
     const events = Array.from(actions(game, () => 0))
     const blocks = events.filter((event) => (event.kind as string) === 'spawn-block')
     assert(blocks.length === (scenario === 'block' || scenario === 'lethal' ? 1 : 0), 'only a player-blocked spawn must yield one damage animation action')
@@ -225,8 +227,8 @@ test('blocking cancels only occupied spawn, applies damage once, and departure a
     for (const { position } of rest) assert(game.map[position.row][position.column].unit?.teamID === 1, 'other members must still arrive')
     assert(scenario === 'depart' ? target.unit?.teamID === 1 : scenario === 'lethal' || scenario === 'terrain' ? target.unit === null : target.unit?.teamID === (scenario === 'enemy' ? 1 : 0), 'blocked enemy must never move, postpone or replace occupant')
     if (scenario === 'block') {
-      assert(blocker.health === 10, 'blocking costs exactly 2 HP')
-      assert(game.waveReport.some(message => message.includes('10 PV restants')), 'reinforcement history must preserve remaining health in French PV')
+      assert(blocker.health === 11, 'blocking costs exactly 1 HP')
+      assert(game.waveReport.some(message => message.includes('1 dégâts') && message.includes('11 PV restants')), 'reinforcement history must preserve actual damage and remaining health in French PV')
     }
     if (scenario === 'depart') assert(blocker.health === 12, 'departed blocker must take no damage')
     if (scenario === 'enemy') assert(target.unit?.health === 12, 'enemy obstruction takes no blocking damage')
@@ -245,7 +247,7 @@ test('lethal last-unit blocking clears announcements and prevents later arrivals
   const blocker = game.map[5][0].unit!
   game.map[5][0].unit = null
   game.map[first.row][first.column].unit = blocker
-  blocker.health = 2
+  blocker.health = 1
   const count = enemyCount(game)
   tick(game)
   assert(game.winner === 1 && game.mission.spawns.length === 0 && game.mission.nextWaveTurn === null, 'defeat clears all pending reinforcement state')

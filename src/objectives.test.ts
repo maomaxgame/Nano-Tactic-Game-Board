@@ -204,7 +204,8 @@ test('assault blocking preserves damage, cancellation, departure and individual 
     else {
       game.map[0][0].unit = null
       target.unit = blocker
-      if (scenario === 'lethal') blocker.health = 2
+      if (scenario === 'block') blocker.health = 2
+      if (scenario === 'lethal') blocker.health = 1
       if (scenario === 'depart') {
         game.map[0][0].unit = blocker
         target.unit = null
@@ -212,9 +213,11 @@ test('assault blocking preserves damage, cancellation, departure and individual 
     }
     const health = blocker.health
     assert(endTurn(game), 'announced turn can end')
+    assert(blocker.health === health, 'spawn damage must wait for the reinforcement action')
     const events = Array.from(enemyTurnActions(game))
     assert(events.filter(event => event.kind === 'spawn-block').length === (scenario === 'block' || scenario === 'lethal' ? 1 : 0), 'only a friendly blocker takes one animated hit')
-    assert(blocker.health === health - (scenario === 'block' || scenario === 'lethal' ? 2 : 0), 'blocking costs exactly 2 PV and departing costs none')
+    assert(blocker.health === health - (scenario === 'block' || scenario === 'lethal' ? 1 : 0), 'blocking costs exactly 1 PV and departing costs none')
+    if (scenario === 'block') assert(blocker.health === 1 && target.unit === blocker, 'a 2-HP blocker survives at 1 HP without allowing the canceled enemy spawn')
     assert(scenario === 'depart' ? target.unit?.teamID === 1 : scenario === 'lethal' || scenario === 'terrain' ? target.unit === null : target.unit?.teamID === (scenario === 'enemy' ? 1 : 0), 'canceled spawn never replaces an occupant or moves elsewhere')
     for (const { position } of rest) assert(game.map[position.row][position.column].unit?.teamID === 1, 'unblocked members still arrive')
     assert(game.winner === null && !game.mission.spawns.length && game.mission.nextWaveTurn === 10, 'partial cancellation preserves the next wave')
@@ -280,7 +283,7 @@ test('last-soldier blocking defeat stops the remaining assault wave during its f
   game.map[0][0].unit = null
   game.map[1][0].unit = null
   game.map[first.position.row][first.position.column].unit = blocker
-  blocker.health = 2
+  blocker.health = 1
   assert(endTurn(game), 'blocking turn starts')
   const sequence = enemyTurnActions(game)
   const hit = sequence.next()
@@ -300,7 +303,7 @@ test('assault HUD shows recurring warnings without a mission deadline and hides 
   while (game.playerTurn < 4) tick(game)
   const warning = missionCountdowns(game)
   assert(warning?.imminent && !warning.ending && warning.wave.includes('dans 1 tour'), 'warning is numeric and urgent for the wave, never for a mission deadline')
-  assert(warning.announcement.includes('2 ennemis') && warning.announcement.includes('2 PV'), 'announcement exposes the count and existing blocking cost')
+  assert(warning.announcement.includes('2 ennemis') && warning.announcement.includes('1 PV'), 'announcement exposes the count and existing blocking cost')
   tick(game)
   const arrived = missionCountdowns(game)
   assert(arrived?.wave.includes('dans 5 tours') && !arrived.imminent && !arrived.announcement && !arrived.ending, 'arrival replaces the warning with the next-wave countdown')

@@ -95,10 +95,11 @@ try {
   await reset(); cell(3, 2).click(); await act(4, 4)
   win.fixtureValidateMovement(6, 4); hover(5, 4)
   check(text().includes('bloquée') && text().includes('collision'), 'blocked push must explain collateral damage')
+  check(text().includes('2 dégâts au total') && text().includes('PV 7 → 5'), 'blocked opposing unit must preview exactly two collision damage')
   check(cell(5, 4).parentElement.dataset.preview === 'blocked' && !get('[data-preview="destination"]'), 'blocked cell must not be shown as landing')
   check(cell(4, 4).parentElement.dataset.preview !== 'collateral' && get('.preview-block'), 'immune blocking ally must retain the stopped arrow without a damage mark')
   await act(5, 4)
-  check(health(5, 4, '6/7 PV') && health(4, 4, '5/5 PV'), 'collision must hurt the enemy once and preserve the blocking ally without moving either')
+  check(health(5, 4, '5/7 PV') && health(4, 4, '5/5 PV'), 'collision must deal two HP to the enemy and preserve the blocking ally without moving either')
   report('Blocked push marks collision instead of a false destination and predicts enemy damage and allied immunity')
 
   await reset(); cell(6, 4).click(); await act(5, 3); hover(5, 4)

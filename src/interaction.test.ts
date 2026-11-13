@@ -597,7 +597,7 @@ test('survival countdown includes current turn, warns a full turn ahead and ends
   game.playerTurn = 6
   game.mission.spawns = [{ position: { row: 1, column: 2 }, unitID: 0 }, { position: { row: 1, column: 3 }, unitID: 1 }]
   countdown = helpers.missionCountdowns(game)!
-  assert(countdown.imminent && countdown.wave === 'Prochaine vague : dans 1 tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('2 PV'), 'imminent wave must show numeric countdown, count and blocking cost')
+  assert(countdown.imminent && countdown.wave === 'Prochaine vague : dans 1 tour' && countdown.announcement.includes('Renforts au prochain tour : 2 ennemis') && countdown.announcement.includes('1 PV'), 'imminent wave must show numeric countdown, count and blocking cost')
   game.playerTurn = 10
   game.completedRounds = 9
   game.mission.nextWaveTurn = null
@@ -622,7 +622,7 @@ test('escort HUD explains the delayed first reinforcements and recurring waves w
   game.playerTurn += 4
   game.mission.spawns = [{ position: { row: 0, column: 5 }, unitID: 2 }]
   countdown = interactionExports.missionCountdowns(game)!
-  assert(countdown.imminent && countdown.announcement.includes('1 ennemi') && countdown.announcement.includes('2 PV'), 'existing count and spawn-block warning remain available')
+  assert(countdown.imminent && countdown.announcement.includes('1 ennemi') && countdown.announcement.includes('1 PV'), 'existing count and spawn-block warning remain available')
   game.winner = 0
   assert(interactionExports.missionCountdowns(game) === null, 'terminal escort hides reinforcement countdown')
 })

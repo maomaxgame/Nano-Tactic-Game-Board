@@ -215,7 +215,7 @@ test('hard waves retain blocked-cell damage and reduced placement capacity', () 
   const position = game.mission.spawns[0].position
   game.map[position.row][position.column].unit = { unitID: 1, teamID: 0, health: 7, moved: false, attacked: false }
   tick(game)
-  assert(game.map[position.row][position.column].unit?.health === 5, 'blocking costs exactly 2 HP')
+  assert(game.map[position.row][position.column].unit?.health === 6, 'blocking costs exactly 1 HP')
   assert(enemies(game).length === 3 && game.waveReport.some(line => line.includes('blocage')), 'one canceled arrival, other two arrive')
   const reduced = create(3)
   quiet(reduced)
@@ -381,9 +381,9 @@ test('civilian waves keep blocked-cell damage and stop when the last civilian bl
     const civilian = civilianCell.unit!
     civilianCell.unit = null
     game.map[position.row][position.column].unit = civilian
-    if (lethal) civilian.health = 2
+    if (lethal) civilian.health = 1
     tick(game)
-    assert(civilian.health === (lethal ? 0 : 3), 'blocking costs exactly 2 HP')
+    assert(civilian.health === (lethal ? 0 : 4), 'blocking costs exactly 1 HP')
     assert(game.winner === (lethal ? 1 : null), 'only lethal last-civilian block defeats')
     assert(enemies(game).length === (lethal ? 1 : 3), 'remaining arrivals canceled on defeat, otherwise continue')
     assert(game.waveReport.some(line => line.includes('blocage')), 'blocking feedback preserved')
@@ -581,7 +581,7 @@ test('mini-boss blocked arrivals retain damage and cancellation, including defea
     const ally = game.map[0][0].unit!
     game.map[0][0].unit = null
     if (lethal) game.map[1][0].unit = null
-    ally.health = lethal ? 2 : 5
+    ally.health = lethal ? 1 : 5
     game.map[position.row][position.column].unit = ally
     const count = enemies(game).length
     bossTick(game)
@@ -589,7 +589,7 @@ test('mini-boss blocked arrivals retain damage and cancellation, including defea
       assert(game.winner === 1 && game.resultReason === 'elimination' && enemies(game).length === count, 'last ally lost stops remaining arrivals')
       assert(game.mission.nextWaveTurn === null && !game.mission.spawns.length && missionCountdowns(game) === null, 'defeat clears pending wave and warnings')
     } else {
-      assert(ally.health === 3 && enemies(game).length === count + 2 && game.waveReport.some(message => message.includes('Renfort annulé')), 'blocked spawn costs two PV, no replacement')
+      assert(ally.health === 4 && enemies(game).length === count + 2 && game.waveReport.some(message => message.includes('Renfort annulé')), 'blocked spawn costs one PV, no replacement')
       assert(game.mission.nextWaveTurn === 10, 'recurring calendar continues after cancellation')
     }
   }
@@ -714,7 +714,7 @@ test('assault levels announce and spawn inclusive recurring waves on exact turns
       const countdown = missionCountdowns(game)!
       assert(countdown.end.includes(`tous les ${interval} tours`) && !countdown.ending && !countdown.end.includes('Fin de partie'), 'HUD cadence follows selected level without a deadline')
       assert(countdown.imminent === warning && countdown.wave.includes(`dans ${next - turn} tour`), 'countdown and urgency match actual date')
-      if (warning) assert(countdown.announcement.includes(`${count} ennemis`) && countdown.announcement.includes('2 PV'), 'warning includes actual count and blocking damage')
+      if (warning) assert(countdown.announcement.includes(`${count} ennemis`) && countdown.announcement.includes('1 PV'), 'warning includes actual count and blocking damage')
       const announced = structuredClone(game.mission.spawns)
       assaultTick(game, roll)
       assert(enemies(game).length === announced.length, 'exact announced count arrives, none on other turns')
@@ -783,7 +783,7 @@ test('all assault levels retain reduced waves, blocking cost and lethal cancella
       const ally = game.map[0][0].unit!
       game.map[0][0].unit = null
       game.map[announced[0].position.row][announced[0].position.column].unit = ally
-      if (mode === 'lethal') { ally.health = 2; game.map[1][0].unit = null }
+      if (mode === 'lethal') { ally.health = 1; game.map[1][0].unit = null }
     }
     assert(endTurn(game), 'announced turn ends')
     game.enemyIntents = []
@@ -793,7 +793,7 @@ test('all assault levels retain reduced waves, blocking cost and lethal cancella
       assert(game.winner === null && game.mission.nextWaveTurn === interval * 2, 'reduced/blocked waves keep fixed cadence')
       if (mode === 'block') {
         const first = announced[0].position
-        assert(game.map[first.row][first.column].unit?.health === 3 && enemies(game).length === announced.length - 1, 'blocked enemy cancelled for two damage without replacement')
+        assert(game.map[first.row][first.column].unit?.health === 4 && enemies(game).length === announced.length - 1, 'blocked enemy cancelled for one damage without replacement')
       } else assert(enemies(game).length === announced.length, 'available members arrive')
     }
   }
