@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disposition des menus — contrôles navigateur</title>
+<style>body{margin:16px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{display:block;width:100%;height:800px;border:0}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol>
+<iframe title="Jeu : disposition des menus"></iframe>
+<script type="module">
+const key = 'nano-tactic:player', original = localStorage.getItem(key)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS : ${message}`; document.querySelector('#results').append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(requestAnimationFrame) }
+}
+try {
+  localStorage.removeItem(key)
+  frame.src = '/'
+  await until(() => frame.contentDocument?.querySelector('#menu-new'), 'menu chargé')
+  const doc = frame.contentDocument, get = selector => doc.querySelector(selector)
+  async function size(width, height) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  }
+  function fits(selector, width, height) {
+    const panel = get(selector), box = panel.getBoundingClientRect()
+    check(box.left >= 0 && box.top >= 0 && box.right <= width + 1 && box.bottom <= height + 1, `${selector} contenu dans ${width} × ${height}`)
+    check(panel.scrollWidth <= panel.clientWidth + 1, `${selector} sans débordement horizontal à ${width} × ${height}`)
+  }
+  function reachable(selector, panelSelector) {
+    const control = get(selector), panel = get(panelSelector)
+    control.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const box = control.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
+    check(box.left >= bounds.left && box.right <= bounds.right + 1 && box.top >= bounds.top && box.bottom <= bounds.bottom + 1, `${selector} entièrement accessible dans ${panelSelector} à ${frame.contentWindow.innerWidth} × ${frame.contentWindow.innerHeight}`)
+    for (let parent = control.parentElement; parent && parent !== panel; parent = parent.parentElement) {
+      if (['auto', 'scroll', 'hidden', 'clip'].includes(frame.contentWindow.getComputedStyle(parent).overflowY)) {
+        const clip = parent.getBoundingClientRect()
+        check(box.top >= clip.top && box.bottom <= clip.bottom + 1, `${selector} visible dans sa zone de défilement à ${frame.contentWindow.innerWidth} × ${frame.contentWindow.innerHeight}`)
+      }
+    }
+    check(control.scrollWidth <= control.clientWidth + 1, `${selector} sans libellé tronqué`)
+    control.focus()
+    check(doc.activeElement === control, `${selector} accessible au clavier`)
+  }
+
+  get('#menu-new').click()
+  await until(() => get('#world-back') && !get('#world-map-host').hidden, 'campagne créée')
+  get('#world-back').click()
+  get('#menu-new').click()
+  check(get('#new-game-dialog').open && doc.activeElement === get('#cancel-new-game'), 'confirmation avec annulation au focus par défaut')
+  for (const [width, height] of [[1440,900], [768,1024], [320,480], [640,360], [360,240]]) {
+    await size(width, height)
+    fits('#new-game-dialog', width, height)
+    reachable('#cancel-new-game', '#new-game-dialog')
+    reachable('#confirm-new-game', '#new-game-dialog')
+  }
+  get('#cancel-new-game').click()
+  check(!get('#new-game-dialog').open && doc.activeElement === get('#menu-new'), 'annulation conserve campagne et restaure focus')
+  check(!get('#menu-continue').hidden, 'campagne conservée après annulation')
+  report('Confirmation et libellés longs accessibles sur ordinateur, tablette, mobile et paysage court')
+
+  for (const [width, height] of [[1440,900], [320,480], [640,360], [360,240]]) {
+    await size(width, height)
+    get('#menu-options').click()
+    fits('#options-dialog', width, height)
+    reachable('#music-toggle', '#options-dialog')
+    reachable('#sfx-toggle', '#options-dialog')
+    reachable('#options-back', '#options-dialog')
+    get('#options-back').click()
+    check(doc.activeElement === get('#menu-options'), 'retour au déclencheur des options')
+  }
+  report('Options défilables avec actions et retour accessibles')
+
+  await size(320, 480)
+  get('#menu-test').click()
+  for (const [width, height] of [[360,240], [640,360], [320,480]]) {
+    await size(width, height)
+    for (const service of ['clinic', 'barracks']) {
+      const panel = `#test-${service}-dialog`
+      get(`#test-open-${service}`).click()
+      check(get(panel).open, `${service} ouvert`)
+      fits(panel, width, height)
+      reachable(`${panel} .clinic-action .button`, panel)
+      reachable(`#test-${service}-back`, panel)
+      reachable(`#test-${service}-close`, panel)
+      get(`#test-${service}-back`).click()
+      check(!get(panel).open && doc.activeElement === get(`#test-open-${service}`), `${service} : retour et focus conservés`)
+    }
+  }
+  report('Clinique et caserne : actions, retour et fermeture accessibles, même à 360 × 240')
+  fits('#objective-dialog', 320, 480)
+  reachable('#test-open-clinic', '#objective-dialog')
+  reachable('#test-open-barracks', '#objective-dialog')
+  reachable('#choose-objective', '#objective-dialog')
+  get('#choose-objective').click()
+  fits('#team-dialog', 320, 480)
+  reachable('#team-back', '#team-dialog')
+  check(get('#start-mission').disabled, 'équipe vide toujours bloquée')
+  get('#team-back').click()
+  check(get('#objective-dialog').open, 'retour aux objectifs conservé')
+  get('#objective-back').click()
+  check(!get('#main-menu').hidden && doc.activeElement === get('#menu-test'), 'retour au menu et focus du mode Test')
+  report('Services, objectif et équipe restent accessibles à 320 × 480')
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — disposition des menus (fenêtre ${innerWidth} × ${innerHeight} CSS px, DPR ${devicePixelRatio})`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL — ${error.message}`
+  console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(key)
+  else localStorage.setItem(key, original)
+}
+</script>
+</html>

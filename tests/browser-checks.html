@@ -13,10 +13,10 @@ await new Promise((resolve) => document.querySelector('#run').addEventListener('
 document.querySelector('#run').remove()
 status.textContent = `Running browser regression suite (${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'normal'} motion)…`
 const scenarios = new URLSearchParams(location.search).has('world')
-  ? ['services', 'services-integration', 'panel-clarity', 'clinic', 'campaign', 'economy', 'world-map-viewport', 'boss-campaign', 'world-map-cards', 'world-map-navigation', 'world-map', 'menu-flow', 'objectives', 'boss', 'difficulty', 'tactical-flow', 'missions']
+  ? ['services', 'services-integration', 'panel-clarity', 'clinic', 'campaign', 'economy', 'world-map-viewport', 'boss-campaign', 'world-map-cards', 'world-map-navigation', 'world-map', 'menu-flow', 'menu-layout', 'objectives', 'boss', 'difficulty', 'tactical-flow', 'missions']
   : new URLSearchParams(location.search).has('hud')
   ? ['objectives', 'boss', 'objective-visibility', 'hud-clarity', 'tactical-readability', 'tactical-flow', 'forest-fire', 'missions', 'deployment', 'unit-selection']
-  : ['services', 'services-integration', 'panel-clarity', 'clinic', 'campaign', 'economy', 'world-map-viewport', 'boss-campaign', 'world-map-cards', 'world-map-navigation', 'world-map', 'menu-flow', 'difficulty', 'objectives', 'boss', 'objective-visibility', 'poison-display', 'hud-clarity', 'tactical-readability', 'medic', 'deployment', 'tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
+  : ['services', 'services-integration', 'panel-clarity', 'clinic', 'campaign', 'economy', 'world-map-viewport', 'boss-campaign', 'world-map-cards', 'world-map-navigation', 'world-map', 'menu-flow', 'menu-layout', 'difficulty', 'objectives', 'boss', 'objective-visibility', 'poison-display', 'hud-clarity', 'tactical-readability', 'medic', 'deployment', 'tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
 let failures = 0
 for (const name of scenarios) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
