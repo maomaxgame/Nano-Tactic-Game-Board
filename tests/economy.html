@@ -50,15 +50,15 @@ try {
   await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'carte du monde')
   check(get('#world-coins')?.textContent === '0', 'solde initial accessible dans le HUD')
 
-  const primary = [[15,25,35],[10,20,30],[15,25,35],[10,20,30],[20,30,40],[10,20,30],[15,25,35]]
-  const secondary = [[5,10,20],[5,10,20],[5,10,20],[5,10,20],[10,15,25],[5,10,20],[5,10,20]]
+  const primary = [[25,35,45],[20,30,40],[25,35,45],[20,30,40],[30,40,50],[20,30,40],[25,35,45]]
+  const secondary = [[20,25,35],[20,25,35],[20,25,35],[20,25,35],[25,30,40],[20,25,35],[20,25,35]]
   for (const [index, objective] of OBJECTIVES.filter(objective => objective.id !== 'boss').entries()) for (const difficulty of [1, 2, 3]) {
     const offer = { region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, objective.id, difficulty) }
     await api.showOffers([offer])
     get('.world-capital[data-mission=true]').click()
     check(get('#world-reward-primary').textContent === `${primary[index][difficulty - 1]} pièces`, `${objective.id}/${difficulty}: récompense principale`)
     check(get('#world-reward-secondary').textContent === `+${secondary[index][difficulty - 1]} pièces`, `${objective.id}/${difficulty}: bonus secondaire`)
-    check(get('#world-reward-building').textContent === `+${[2,3,5][difficulty - 1]} pièces / bâtiment`, `${objective.id}/${difficulty}: bonus par bâtiment`)
+    check(get('#world-reward-building').textContent === `+${[4,5,7][difficulty - 1]} pièces / bâtiment`, `${objective.id}/${difficulty}: bonus par bâtiment`)
     check(coins() === 0, 'consulter une fiche ne crédite aucune pièce')
     frame.style.width = '320px'; frame.style.height = '480px'
     win.dispatchEvent(new win.Event('resize'))
@@ -92,23 +92,23 @@ try {
   await until(() => api.zoom > zoomBefore, 'zoom changé')
   const zoomKept = api.zoom
   api.finish(0)
-  check(coins() === 24 && get('#result-rewards').textContent.includes('24 pièces'), 'victoire : 15 + 5 + 2 × 2 pièces, rapport affiché')
+  check(coins() === 53 && get('#result-rewards').textContent.includes('53 pièces'), 'victoire : 25 + 20 + 2 × 4 pièces, rapport affiché')
   const completedGame = api.game
   check(get('#restart-match').disabled, 'recommencer désactivé après résultat')
   get('#restart-match').click()
   check(api.game === completedGame, 'recommencer ne peut pas relancer une mission terminée')
   api.render(); api.render()
-  check(coins() === 24, 'plusieurs rendus ne doublent pas la récompense')
+  check(coins() === 53, 'plusieurs rendus ne doublent pas la récompense')
   const oldOffers = api.offers
   get('#new-match').click()
   await until(() => !get('#world-map-host').hidden, 'continuer après victoire')
-  check(get('#world-coins').textContent === '24' && api.offers !== oldOffers, 'continuer conserve le solde et propose de nouvelles missions')
+  check(get('#world-coins').textContent === '53' && api.offers !== oldOffers, 'continuer conserve le solde et propose de nouvelles missions')
   await launch()
   api.finish(1)
-  check(coins() === 24 && !get('#result-earned') && !get('#result-rewards dl') && get('#result-balance').textContent === '24 pièces', 'défaite sans gains affichés ni perte du solde')
+  check(coins() === 53 && !get('#result-earned') && !get('#result-rewards dl') && get('#result-balance').textContent === '53 pièces', 'défaite sans gains affichés ni perte du solde')
   get('#new-match').click()
   await until(() => !get('#world-map-host').hidden, 'continuer après défaite')
-  check(get('#world-coins').textContent === '24', 'défaite mène aux nouvelles missions avec solde conservé')
+  check(get('#world-coins').textContent === '53', 'défaite mène aux nouvelles missions avec solde conservé')
   report('Tentative recommencée, victoire, crédit unique, défaite et continuation avec nouvelles missions')
 
   get('#world-back').click()
@@ -119,7 +119,7 @@ try {
   const save = JSON.parse(localStorage.getItem(key))
   localStorage.setItem(key, JSON.stringify({ ...save, inventory: ['future'] }))
   get('#menu-new').click()
-  check(get('#new-game-dialog').open && coins() === 24, 'avertissement avant effacement sans changement du solde')
+  check(get('#new-game-dialog').open && coins() === 53, 'avertissement avant effacement sans changement du solde')
   get('#confirm-new-game').click()
   await until(() => !get('#world-map-host').hidden, 'nouvelle partie')
   check(get('#world-coins').textContent === '0' && coins() === 0 && !('inventory' in JSON.parse(localStorage.getItem(key))), 'nouvelle partie remet toutes les données de progression à zéro')
@@ -144,7 +144,7 @@ try {
   api.finish(0)
   get('#new-match').click()
   await until(() => !get('#world-map-host').hidden, 'solde en mémoire')
-  check(get('#world-coins').textContent === '24', 'stockage refusé : victoire conserve les pièces en mémoire')
+  check(get('#world-coins').textContent === '53', 'stockage refusé : victoire conserve les pièces en mémoire')
   check(win.economyErrors.length === 0, `erreurs sans stockage : ${win.economyErrors.join('; ')}`)
   report('Rechargement sans double crédit et jeu utilisable avec sauvegarde refusée')
   status.textContent = `PASS — ${results.children.length} groupes de contrôles économiques`

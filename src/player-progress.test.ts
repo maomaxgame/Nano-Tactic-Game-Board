@@ -48,7 +48,7 @@ for (const selection of [[], [ids[0], ids[0]], ['foreign'], [...ids, 'foreign', 
   assert(storage.getItem(PLAYER_SAVE_KEY) === untouched, 'invalid selection never changes saved progression')
 }
 const attempt = progress.startMission(source, ids)
-assert(Reflect.get(progress, 'hasActiveMission') === true, 'active snapshot is exposed without rebuilding the saved game so menus can block replacement')
+assert(Reflect.get(progress, 'hasActiveMission') === true, 'active snapshot is exposed without rebuilding the saved game so menus can guard competing missions')
 assert(attempt.game.pendingDeployment.length === 3 && source.pendingDeployment.length === 5, 'only selected units deploy and authored source is untouched')
 assert(attempt.game.pendingDeployment.every(unit => ids.includes(unit.rosterId!)), 'combat units carry stable roster identities')
 attempt.game.pendingDeployment[0].health = 1
@@ -62,21 +62,21 @@ assert(progress.coins === 0 && progress.resumeMission() !== null, 'ongoing missi
 const victory = finish(restart.game)
 victory.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 2
 progress.completeMission(attempt.id, victory)
-assert(Number(progress.coins) === 24 && progress.units.find(unit => unit.id === ids[0])!.health === 2, 'victory preserves wounds and pays all existing rewards')
+assert(Number(progress.coins) === 53 && progress.units.find(unit => unit.id === ids[0])!.health === 2, 'victory preserves wounds and pays all existing rewards')
 assert(progress.resumeMission() === null, 'completed mission clears restart snapshot')
 assert(Reflect.get(progress, 'hasActiveMission') === false, 'settled result releases the campaign mission lock')
 progress.completeMission(attempt.id, victory)
 const reloaded = new PlayerProgress(storage)
 reloaded.completeMission(attempt.id, victory)
-assert(reloaded.coins === 24, 'repeated and reloaded results never pay twice')
+assert(reloaded.coins === 53, 'repeated and reloaded results never pay twice')
 const next = reloaded.startMission(source, ids)
 assert(next.game.pendingDeployment[0].health === 2, 'next mission starts with the actual wound')
 reloaded.completeMission(next.id, finish(next.game, 1))
-assert(reloaded.coins === 24 && reloaded.hasGame, 'defeat keeps surviving units and existing balance without reward')
+assert(reloaded.coins === 53 && reloaded.hasGame, 'defeat keeps surviving units and existing balance without reward')
 const third = reloaded.startMission(source, ids)
 reloaded.completeMission(third.id, finish(third.game))
 progress.completeMission(attempt.id, victory)
-assert(new PlayerProgress(storage).coins === 48, 'stale instance cannot overwrite newer progression with an old result')
+assert(new PlayerProgress(storage).coins === 106, 'stale instance cannot overwrite newer progression with an old result')
 
 const reserveStorage = new MemoryStorage()
 const reserves = new PlayerProgress(reserveStorage)
@@ -122,7 +122,7 @@ const pairVictory = finish(pair.game)
 pairVictory.mission.difficulty = 3
 kill(pairVictory, pair.game.pendingDeployment[0].rosterId!)
 bonusProgress.completeMission(pair.id, pairVictory)
-assert(bonusProgress.coins === 75 && bonusProgress.units.length === 2, 'hard two-unit victory with one survivor pays base 65 plus 10 and preserves reserve')
+assert(bonusProgress.coins === 104 && bonusProgress.units.length === 2, 'hard two-unit victory with one survivor pays base 94 plus 10 and preserves reserve')
 
 progress.reset(() => .999999)
 assert(progress.units.map(unit => unit.unitID).join(',') === '3,2,1', 'random source cannot change the fixed starting team')
@@ -140,6 +140,23 @@ assert(!('inventory' in JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!)) && !('wou
 assert(storage.getItem('another-app') === 'keep' && storage.getItem('nano-tactic:preferences') === 'keep settings', 'reset preserves foreign storage and preferences')
 future.completeMission(attempt.id, victory)
 assert(future.coins === 0, 'pre-reset attempt cannot reward new campaign')
+
+const activeResetStorage = new MemoryStorage()
+const activeReset = new PlayerProgress(activeResetStorage)
+activeReset.reset(() => 0)
+const abandoned = activeReset.startMission(source, activeReset.units.map(unit => unit.id))
+const abandonedVictory = finish(abandoned.game)
+const staleOwner = new PlayerProgress(activeResetStorage)
+activeReset.reset(() => 0)
+const replacementSave = activeResetStorage.getItem(PLAYER_SAVE_KEY)
+activeReset.completeMission(abandoned.id, abandonedVictory)
+staleOwner.completeMission(abandoned.id, abandonedVictory)
+assert(activeResetStorage.getItem(PLAYER_SAVE_KEY) === replacementSave && !activeReset.hasActiveMission, 'reset during combat rejects old results from current and stale instances without changing new campaign')
+const replacementAttempt = activeReset.startMission(source, activeReset.units.map(unit => unit.id))
+const activeReplacementSave = activeResetStorage.getItem(PLAYER_SAVE_KEY)
+staleOwner.completeMission(abandoned.id, abandonedVictory)
+assert(activeResetStorage.getItem(PLAYER_SAVE_KEY) === activeReplacementSave && activeReset.resumeMission()?.id === replacementAttempt.id, 'old campaign cannot reward or consume the replacement campaign mission')
+
 const validSave = JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!) as Record<string, unknown>
 for (const [objective, field] of [['destroy-building', 'targetBuilding'], ['defend-building-timed', 'targetBuilding'], ['escort', 'extraction'], ['escort', 'escortRoute']] as const) {
   const damagedStorage = new MemoryStorage()
@@ -161,7 +178,7 @@ for (const raw of ['{', 'null', '[]', '{}', '{"version":1,"coins":24,"activeMiss
   recovered.reset(() => 0)
   const fresh = recovered.startMission(source, recovered.units.map(unit => unit.id))
   recovered.completeMission(fresh.id, finish(fresh.game))
-  assert(Number(recovered.coins) === 24, 'recovered save remains playable and writable')
+  assert(Number(recovered.coins) === 53, 'recovered save remains playable and writable')
 }
 for (const brokenStorage of [null, { getItem() { throw new Error('denied') }, setItem() { throw new Error('quota') } }, { getItem() { return null }, setItem() { throw new Error('quota') } }]) {
   const memory = new PlayerProgress(brokenStorage)
@@ -169,7 +186,7 @@ for (const brokenStorage of [null, { getItem() { throw new Error('denied') }, se
   const local = memory.startMission(source, memory.units.map(unit => unit.id))
   memory.completeMission(local.id, finish(local.game))
   memory.completeMission(local.id, finish(local.game))
-  assert(memory.coins === 24 && !memory.persistent && memory.units.length === 3, 'absent, denied or quota-limited storage retains exactly-once in-memory play')
+  assert(memory.coins === 53 && !memory.persistent && memory.units.length === 3, 'absent, denied or quota-limited storage retains exactly-once in-memory play')
 }
 storage.setItem(PLAYER_SAVE_KEY, JSON.stringify({ ...validSave, coins: Number.MAX_SAFE_INTEGER - 1 }))
 const limit = new PlayerProgress(storage)
@@ -284,11 +301,11 @@ for (const storage of [null, { getItem() { throw new Error('denied') }, setItem(
   const result = finish(earning.game)
   result.map.flat().find(cell => cell.unit?.rosterId === ids[0])!.unit!.health = 7
   memory.completeMission(earning.id, result)
-  assert(memory.admitToClinic(ids[0]) === null && memory.coins === 9, 'memory-only campaign pays clinic once without storage')
+  assert(memory.admitToClinic(ids[0]) === null && memory.coins === 38, 'memory-only campaign pays clinic once without storage')
   const recovery = memory.startMission(source, [ids[1]])
   memory.completeMission(recovery.id, finish(recovery.game, 1))
   memory.completeMission(recovery.id, finish(recovery.game, 1))
-  assert(!memory.persistent && memory.units[0].health === 10 && !memory.units[0].inClinic && memory.coins === 9, 'denied storage still heals once after combat and retains balance')
+  assert(!memory.persistent && memory.units[0].health === 10 && !memory.units[0].inClinic && memory.coins === 38, 'denied storage still heals once after combat and retains balance')
 }
 console.log('✓ clinic prices, payment, capacity, reserves, locks, reload, migration, validation, defeats and exactly-once healing')
 
@@ -348,8 +365,8 @@ for (const brokenStorage of [null, { getItem() { throw new Error('denied') }, se
   result.map.flat().find(cell => cell.unit?.rosterId === patient.id)!.unit!.health = 7
   memoryRefund.completeMission(battle.id, result)
   assert(memoryRefund.admitToClinic(patient.id) === null, 'memory-only patient pays admission normally')
-  assert(withdraw(memoryRefund, patient.id) === null && memoryRefund.coins === 24 && memoryRefund.units[0].health === 7, 'memory-only cancellation restores exact balance and wounds')
-  assert(withdraw(memoryRefund, patient.id) !== null && memoryRefund.coins === 24, 'storage failure cannot repeat a refund')
+  assert(withdraw(memoryRefund, patient.id) === null && memoryRefund.coins === 53 && memoryRefund.units[0].health === 7, 'memory-only cancellation restores exact balance and wounds')
+  assert(withdraw(memoryRefund, patient.id) !== null && memoryRefund.coins === 53, 'storage failure cannot repeat a refund')
   assert(memoryRefund.startMission(source, [reserve.id]).game.pendingDeployment.length === 1, 'memory-only withdrawal preserves usable campaign')
 }
 const quotaRefundSource = clinicFixture(30)

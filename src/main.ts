@@ -1307,10 +1307,8 @@ function updateMainMenu() {
   if (playerProgress.campaignWon && !document.querySelector<HTMLElement>('#new-unavailable')!.textContent) {
     document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Victoire finale : BOSS détruit. Campagne terminée. Commencez une nouvelle partie.'
   }
-  menuNew.disabled = playerProgress.hasActiveMission
   menuTest.disabled = playerProgress.hasActiveMission
   menuWorldMap.disabled = playerProgress.hasActiveMission || worldScreenLoading
-  menuNew.title = playerProgress.hasActiveMission ? 'Terminez votre mission en cours avant de commencer une nouvelle partie.' : ''
 }
 
 function showMainMenu(message = '') {
@@ -1330,7 +1328,6 @@ function showMainMenu(message = '') {
 
 function startNewCampaign() {
   playerProgress.refresh()
-  if (playerProgress.hasActiveMission) return
   clearTimers()
   finishPan()
   playerProgress.reset()
@@ -1347,7 +1344,6 @@ function startNewCampaign() {
 
 menuNew.addEventListener('click', () => {
   playerProgress.refresh()
-  if (playerProgress.hasActiveMission) return
   if (playerProgress.hasGame) newGameDialog.showModal()
   else startNewCampaign()
 })

@@ -3,13 +3,13 @@ import type { Difficulty, ObjectiveID } from './objectives.js'
 
 // primary, secondary, per surviving building; source: documents/my_request/economical_system/economical_mission.md
 const missionRewards = {
-  'defend-building-timed': [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
-  'defend-building-unlimited': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
-  'defend-civilians-timed': [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
-  'defend-civilians-unlimited': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
-  'mini-boss': [[20, 10, 2], [30, 15, 3], [40, 25, 5]],
-  'destroy-building': [[10, 5, 2], [20, 10, 3], [30, 20, 5]],
-  escort: [[15, 5, 2], [25, 10, 3], [35, 20, 5]],
+  'defend-building-timed': [[25, 20, 4], [35, 25, 5], [45, 35, 7]],
+  'defend-building-unlimited': [[20, 20, 4], [30, 25, 5], [40, 35, 7]],
+  'defend-civilians-timed': [[25, 20, 4], [35, 25, 5], [45, 35, 7]],
+  'defend-civilians-unlimited': [[20, 20, 4], [30, 25, 5], [40, 35, 7]],
+  'mini-boss': [[30, 25, 4], [40, 30, 5], [50, 40, 7]],
+  'destroy-building': [[20, 20, 4], [30, 25, 5], [40, 35, 7]],
+  escort: [[25, 20, 4], [35, 25, 5], [45, 35, 7]],
   boss: [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
 } as const
 

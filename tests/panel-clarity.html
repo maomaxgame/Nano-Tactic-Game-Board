@@ -105,10 +105,10 @@ async function run() {
 
   await launch()
   api.finish(0)
-  check(get('#result-earned')?.textContent.trim() === '+29 pièces', 'gain total structuré : 29 pièces')
-  check(get('#result-balance')?.textContent.trim() === '129 pièces', 'solde distinct : 100 + 29 pièces')
+  check(get('#result-earned')?.textContent.trim() === '+58 pièces', 'gain total structuré : 58 pièces')
+  check(get('#result-balance')?.textContent.trim() === '158 pièces', 'solde distinct : 100 + 58 pièces')
   const rows = all('#result-rewards dl > div')
-  check(rows.length === 4 && rows.map(row => row.querySelector('dd').textContent.trim()).join('|') === '+15 pièces|+5 pièces|+4 pièces|+5 pièces', 'quatre composantes exactes, dont bâtiments et groupe réduit')
+  check(rows.length === 4 && rows.map(row => row.querySelector('dd').textContent.trim()).join('|') === '+25 pièces|+20 pièces|+8 pièces|+5 pièces', 'quatre composantes exactes, dont bâtiments et groupe réduit')
   check(rows[2].querySelector('dt').textContent.includes('2'), 'nombre de bâtiments sauvés conservé')
   check(get('#result-secondary').dataset.state === 'complete' && get('.result-secondary-status').textContent === 'Réussi' && get('.result-secondary-mark').textContent.trim() === '✓', 'réussite : état, texte et icône')
   check(get('.result-secondary-name').textContent === 'Aucune unité perdue' && get('#result-detail').textContent.length > 0, 'condition secondaire et raison principale conservées')
@@ -137,7 +137,7 @@ async function run() {
   await size(1200,820); await load(); await launch()
   api.game.secondaryObjective.id = 'masterpiece'; api.game.secondaryObjective.failed = true
   api.finish(0)
-  check(get('#result-earned').textContent.trim() === '+24 pièces' && get('#result-balance').textContent.trim() === '124 pièces', 'bonus secondaire échoué exclu du total')
+  check(get('#result-earned').textContent.trim() === '+38 pièces' && get('#result-balance').textContent.trim() === '138 pièces', 'bonus secondaire échoué exclu du total')
   check(get('#result-secondary').dataset.state === 'failed' && get('.result-secondary-status').textContent === 'Échoué' && get('.result-secondary-mark').textContent.trim() === '×', 'échec : état, texte et icône')
   check(get('.result-secondary-name').textContent === 'Masterpiece : unités et bâtiments intacts', 'condition longue conservée')
   check(all('#result-rewards dd')[1].textContent.trim() === '+0 pièces', 'bonus nul visible')

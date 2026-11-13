@@ -45,7 +45,7 @@ try {
   const practiceVictory = createGame(createExampleMap(), () => 0, true, 'defend-building-timed', 1)
   practiceVictory.winner = 0
   completePracticeCombat.call(progress, practiceVictory)
-  assert(Number(progress.coins) === 314 - price, 'Test victory credits the same twenty-four displayed mission coins')
+  assert(Number(progress.coins) === 343 - price, 'Test victory credits the same fifty-three displayed mission coins')
   const independent = createServiceTestProgress()
   assert(independent.coins === 300 && independent.units.length === 3 && independent.units.every(unit => !unit.inClinic), 'new page session has its own isolated initial test state')
   assert(campaignReads === 0 && campaignWrites === 0 && entries.get(PLAYER_SAVE_KEY) === original, 'test services never read or write campaign storage')

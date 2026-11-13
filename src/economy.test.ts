@@ -28,13 +28,13 @@ function finished(objective: ObjectiveID = 'defend-building-timed', difficulty: 
 
 // Literal payouts for two surviving neutral buildings, from the supplied balancing document.
 const cases: [ObjectiveID, number[], number[], number[]][] = [
-  ['defend-building-timed', [15, 25, 35], [5, 10, 20], [24, 41, 65]],
-  ['defend-building-unlimited', [10, 20, 30], [5, 10, 20], [19, 36, 60]],
-  ['defend-civilians-timed', [15, 25, 35], [5, 10, 20], [24, 41, 65]],
-  ['defend-civilians-unlimited', [10, 20, 30], [5, 10, 20], [19, 36, 60]],
-  ['mini-boss', [20, 30, 40], [10, 15, 25], [34, 51, 75]],
-  ['destroy-building', [10, 20, 30], [5, 10, 20], [19, 36, 60]],
-  ['escort', [15, 25, 35], [5, 10, 20], [24, 41, 65]],
+  ['defend-building-timed', [25, 35, 45], [20, 25, 35], [53, 70, 94]],
+  ['defend-building-unlimited', [20, 30, 40], [20, 25, 35], [48, 65, 89]],
+  ['defend-civilians-timed', [25, 35, 45], [20, 25, 35], [53, 70, 94]],
+  ['defend-civilians-unlimited', [20, 30, 40], [20, 25, 35], [48, 65, 89]],
+  ['mini-boss', [30, 40, 50], [25, 30, 40], [63, 80, 104]],
+  ['destroy-building', [20, 30, 40], [20, 25, 35], [48, 65, 89]],
+  ['escort', [25, 35, 45], [20, 25, 35], [53, 70, 94]],
 ]
 for (const [objective, primary, secondary, totals] of cases) for (const difficulty of [1, 2, 3] as const) {
   const game = finished(objective, difficulty)
@@ -44,17 +44,17 @@ for (const [objective, primary, secondary, totals] of cases) for (const difficul
   const label = `${objective}, difficulty ${difficulty}`
   assert(earned.total === totals[difficulty - 1], `${label}: correct cumulative payout`)
   assert(earned.primary === primary[difficulty - 1] && earned.secondary === secondary[difficulty - 1], `${label}: correct reward components`)
-  assert(earned.savedBuildings === 2 && earned.buildings === [4, 6, 10][difficulty - 1], `${label}: count damaged/live neutral buildings, exclude dead/bridge/target`)
-  assert(rewards.primary === earned.primary && rewards.secondary === earned.secondary && rewards.building === [2, 3, 5][difficulty - 1], `${label}: preview agrees with earned amounts`)
+  assert(earned.savedBuildings === 2 && earned.buildings === [8, 10, 14][difficulty - 1], `${label}: count damaged/live neutral buildings, exclude dead/bridge/target`)
+  assert(rewards.primary === earned.primary && rewards.secondary === earned.secondary && rewards.building === [4, 5, 7][difficulty - 1], `${label}: preview agrees with earned amounts`)
   assert(JSON.stringify(game) === before, `${label}: reward calculation preserves game state`)
 }
 
 const game = finished()
 game.secondaryObjective.failed = true
-assert(missionEarnings(game).total === 19, 'failed secondary keeps primary and both building bonuses')
+assert(missionEarnings(game).total === 33, 'failed secondary keeps primary and both building bonuses')
 game.map[4][2].buildingHealth = 0
 game.map[8][9].buildingHealth = null
-assert(missionEarnings(game).total === 15, 'no eligible surviving buildings leaves primary only')
+assert(missionEarnings(game).total === 25, 'no eligible surviving buildings leaves primary only')
 for (const winner of [null, 1] as const) {
   game.winner = winner
   assert(missionEarnings(game).total === 0 && missionEarnings(game).savedBuildings === 0, 'ongoing or losing mission earns nothing')
