@@ -38,15 +38,15 @@ async function load(query = '') {
 }
 try {
   const api = await load()
-  const barracks = get('#world-barracks'), clinic = get('#world-clinic')
-  check(barracks && barracks.hidden && clinic.hidden, 'les deux services restent absents avant le premier combat')
+  const barracks = get('#world-barracks'), clinic = get('#world-clinic'), shop = get('#world-shop')
+  check(barracks && barracks.hidden && clinic.hidden && shop.hidden, 'les trois services restent absents avant le premier combat')
   barracks.focus(); check(frame.contentDocument.activeElement !== barracks, 'service masqué impossible à cibler au clavier')
   barracks.click(); check(!get('#barracks-dialog').open, 'service verrouillé impossible à ouvrir même par clic programmatique')
   report('Services verrouillés avant le premier résultat')
   api.finishFirst(1)
   api.open()
   const mapBefore = get('#world-map-viewport').getBoundingClientRect()
-  check(!barracks.hidden && clinic.hidden, 'apparition de la caserne avant celle de la clinique')
+  check(!barracks.hidden && clinic.hidden && shop.hidden, 'apparition de la caserne avant celle de la clinique')
   check(api.progress.servicesRevealed, 'introduction mémorisée dès son lancement')
   const focus = frame.contentDocument.activeElement
   check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne découverte') && get('#world-service-status').textContent.includes('recrutez'), 'annonce visible et utilité de la caserne pendant découverte')
@@ -57,15 +57,18 @@ try {
   check(!clinic.hidden && noticeVisible() && get('#world-service-status').textContent.includes('Clinique découverte'), 'annonce visible au moment où apparaît clinique')
   check(clinic.classList.contains('world-service-revealing') && !barracks.classList.contains('world-service-revealing'), 'mise en évidence passe de caserne à clinique')
   await finishPhase()
-  check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne et clinique disponibles'), 'récapitulatif visible après deux apparitions')
+  check(!shop.hidden && noticeVisible() && get('#world-service-status').textContent.includes('Boutique découverte'), 'annonce visible au moment où apparaît boutique')
+  check(shop.classList.contains('world-service-revealing') && !clinic.classList.contains('world-service-revealing'), 'mise en évidence passe de clinique à boutique')
   await finishPhase()
-  await until(() => !clinic.hidden && frame.contentDocument.getAnimations().length === 0, 'fin des deux apparitions')
+  check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne, clinique et boutique disponibles'), 'récapitulatif visible après trois apparitions')
+  await finishPhase()
+  await until(() => !clinic.hidden && !shop.hidden && frame.contentDocument.getAnimations().length === 0, 'fin des trois apparitions')
   verticalServices()
   check(get('#world-barracks .barracks-symbol') && !noticeVisible() && !get('.world-service-revealing'), 'pictogramme conservé et effets temporaires retirés')
   check(frame.contentDocument.activeElement === focus, 'découverte ne déplace pas focus')
   const mapAfter = get('#world-map-viewport').getBoundingClientRect()
   check(Math.abs(mapBefore.height - mapAfter.height) < 1 && Math.abs(mapBefore.top - mapAfter.top) < 1, `annonce ne redimensionne pas carte : ${mapBefore.height}/${mapAfter.height}, top ${mapBefore.top}/${mapAfter.top}`)
-  report('Défaite débloque caserne puis clinique, introduction persistée')
+  report('Défaite débloque caserne, clinique et boutique, introduction persistée')
 
   barracks.click()
   const dialog = get('#barracks-dialog')
@@ -82,7 +85,7 @@ try {
   get('#barracks-close').click()
   check(!dialog.open && frame.contentDocument.activeElement === barracks, 'fermeture restaure le focus du marqueur')
   api.screen.close(); api.reload()
-  check(!barracks.hidden && !clinic.hidden && frame.contentDocument.getAnimations().length === 0, 'réouverture après rechargement sans nouvelle animation')
+  check(!barracks.hidden && !clinic.hidden && !shop.hidden && frame.contentDocument.getAnimations().length === 0, 'réouverture après rechargement sans nouvelle animation')
   verticalServices()
   barracks.click()
   check(get('[data-recruit-unit="0"]').disabled && api.progress.coins === 50, 'vente et solde conservés après rechargement du modèle')
@@ -96,7 +99,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 80))
     const crop = get('.world-map-frame').getBoundingClientRect()
     verticalServices()
-    const labels = all('.world-capital .world-region-name, #world-barracks .world-region-name, #world-clinic .world-region-name').map(element => element.getBoundingClientRect())
+    const labels = all('.world-capital .world-region-name, #world-barracks .world-region-name, #world-clinic .world-region-name, #world-shop .world-region-name').map(element => element.getBoundingClientRect())
     for (const [index, bounds] of labels.entries()) check(bounds.left >= crop.left - 1 && bounds.right <= crop.right + 1 && bounds.top >= crop.top && bounds.bottom <= crop.bottom + 1, `libellé ${index} non coupé à ${width}×${height} : ${[bounds.left, bounds.top, bounds.right, bounds.bottom]} / carte ${[crop.left, crop.top, crop.right, crop.bottom]}`)
     for (const [index, a] of labels.entries()) for (const b of labels.slice(index + 1)) check(!(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top), `libellés séparés à ${width}×${height}`)
     barracks.click()
@@ -110,15 +113,16 @@ try {
     get('#barracks-back').click()
   }
   report('Marqueurs, libellés et panneau sur trois formats dont mobile et paysage court')
-  for (const phase of [1, 2]) for (const action of ['close', 'mission', 'service', 'hover']) {
+  for (const phase of [1, 2, 3]) for (const action of ['close', 'mission', 'service', 'group', 'hover']) {
     const interrupted = await load()
     interrupted.finishFirst(); interrupted.open()
-    if (phase === 2) await finishPhase()
+    for (let completed = 1; completed < phase; completed++) await finishPhase()
+    if (action === 'group') { get('#world-group').click(); check(get('#group-dialog').open, 'groupe utilisable pendant découverte'); get('#group-close').click() }
     if (action === 'close') { interrupted.screen.close(); interrupted.open() }
     if (action === 'mission') get('.world-capital[data-mission=true]').click()
     if (action === 'hover') get('.world-capital[data-mission=true]').dispatchEvent(new frame.contentWindow.PointerEvent('pointerenter', { pointerType: 'mouse' }))
     if (action === 'service') { get('#world-barracks').click(); check(get('#barracks-dialog').open, 'service reste utilisable pendant découverte'); get('#barracks-close').click() }
-    check(!get('#world-barracks').hidden && !get('#world-clinic').hidden && !noticeVisible() && frame.contentDocument.getAnimations().length === 0, `interruption ${action} à phase ${phase} nettoie toute séquence`)
+    check(!get('#world-barracks').hidden && !get('#world-clinic').hidden && !get('#world-shop').hidden && !noticeVisible() && frame.contentDocument.getAnimations().length === 0, `interruption ${action} à phase ${phase} nettoie toute séquence`)
     await new Promise(frame.contentWindow.requestAnimationFrame)
     interrupted.screen.close(); interrupted.reload()
     check(!noticeVisible() && !get('.world-service-revealing') && frame.contentDocument.getAnimations().length === 0, 'aucune reprise tardive après interruption/rechargement')
@@ -128,7 +132,7 @@ try {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
     const dense = await load('six')
     dense.finishFirst(); dense.open()
-    for (const phase of [1, 2]) {
+    for (const phase of [1, 2, 3]) {
       const notice = get('#world-service-status').getBoundingClientRect(), map = get('#world-map-viewport').getBoundingClientRect()
       check(noticeVisible() && notice.left >= 0 && notice.right <= width && notice.top >= 0 && notice.bottom <= map.top + 1, `annonce lisible hors des marqueurs à ${width}×${height}, phase ${phase}`)
       check(get('#world-service-status').scrollWidth <= get('#world-service-status').clientWidth + 1, 'annonce sans débordement horizontal')
@@ -146,8 +150,8 @@ try {
   const reduced = await load('reduced')
   reduced.finishFirst()
   reduced.open()
-  check(!get('#world-barracks').hidden && !get('#world-clinic').hidden && frame.contentDocument.getAnimations().length === 0, 'réduction des animations affiche immédiatement les deux services')
-  check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne et clinique disponibles'), 'réduction des animations conserve annonce visible')
+  check(!get('#world-barracks').hidden && !get('#world-clinic').hidden && !get('#world-shop').hidden && frame.contentDocument.getAnimations().length === 0, 'réduction des animations affiche immédiatement les trois services')
+  check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne, clinique et boutique disponibles'), 'réduction des animations conserve annonce visible')
   await until(() => !noticeVisible(), 'fin notification statique sans animation')
   check(frame.contentDocument.getAnimations().length === 0, 'aucun mouvement pour préférence réduite')
   verticalServices()

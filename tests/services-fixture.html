@@ -41,7 +41,7 @@ window.serviceFixture = {
 open()
 if (params.has('preview')) {
   finishFirst(); open()
-  const phases = params.get('preview') === 'clinic' ? 1 : params.get('preview') === 'summary' ? 2 : 0
+  const phases = params.get('preview') === 'clinic' ? 1 : params.get('preview') === 'shop' ? 2 : params.get('preview') === 'summary' ? 3 : 0
   for (let index = 0; index < phases; index++) {
     document.getAnimations().forEach(animation => animation.finish())
     await new Promise(requestAnimationFrame)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
+  <rect width="360" height="240" fill="#d0b678"/>
+  <text x="24" y="32" fill="#142128" font-family="sans-serif" font-size="16">Boutique — marqueur cartographique</text>
+  <g transform="translate(100 54) scale(4)" fill="#000">
+  <path fill-rule="evenodd" d="M7 2h26l6 10H1Zm2 3-3 5h6l1-5Zm8 0-1 5h8l-1-5Zm10 0 1 5h6l-3-5Z"/>
+  <path d="M3 14h4v15h26V14h4v19H3Zm8 4h8v8h-8Zm12 0h6v11h-6Z"/>
+  </g>
+  <text x="180" y="220" text-anchor="middle" fill="#142128" font-family="sans-serif" font-size="12">Auvent rayé · façade ouverte · silhouette noire</text>
+</svg>

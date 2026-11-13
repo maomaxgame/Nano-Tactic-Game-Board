@@ -2,6 +2,8 @@ import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVE
 import type { TeamID } from './map.js'
 import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
+import { unitAttackDamage } from './game.js'
+import { UPGRADES } from './upgrades.js'
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
@@ -72,7 +74,8 @@ export function compactAttackText(outcome: AttackForecast): string {
 }
 
 export function unitEffectsText(unit: GameUnit): string {
-  return [unit.unitID === 10 ? `Attaque annoncée : ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : '',
+  return [unit.upgrade ? `${UPGRADES[unit.upgrade].name} : ${UPGRADES[unit.upgrade].effect}` : '',
+    unit.unitID === 10 ? `Attaque annoncée : ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : '',
     unit.unitID === 4 ? `Fléchettes : ${unit.darts ?? 0}/3` : '',
     unit.poisonTurns ? `Poison : −${unit.poisonDamage} PV au début du tour ennemi · ${unit.poisonTurns} tour${unit.poisonTurns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
 }
@@ -93,7 +96,7 @@ export function enemyHoverPreview(game: Game, position: Position | null): { text
   }
   const { damage, remainingHealth, defeated, effects } = preview.outcome
   const directDamage = effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = preview.outcome.blast ? grenadeDescription(attackUnitID(unit)) : `${directDamage} dégâts directs`
+  const damageDescription = preview.outcome.blast ? grenadeDescription(unit) : `${directDamage} dégâts directs`
   const totalDamage = effects.reduce((total, effect) => total + effect.damage, 0)
   const impact = preview.outcome.impact ?? preview.to
   const objective = game.mission.targetBuilding
@@ -152,8 +155,9 @@ export function missionObjective(game: Game): string {
   return `${goal}${game.protectBuildings ? ' · Garder au moins 1 bâtiment' : ''}`
 }
 
-function grenadeDescription(unitID: NonNullable<Game['map'][number][number]['unit']>['unitID']): string {
-  return unitID === 9 ? '3 dégâts au centre · 2 dégâts dans un rayon de 2 cases' : `${UNIT_STATS[unitID].damage} dégâts au centre · 1 dégât adjacent`
+function grenadeDescription(unit: GameUnit): string {
+  const splash = unitAttackDamage(unit, true)
+  return `${unitAttackDamage(unit)} dégâts au centre · ${attackUnitID(unit) === 9 ? `${splash} dégâts dans un rayon de 2 cases` : `${splash} dégât${splash > 1 ? 's' : ''} adjacent${splash > 1 ? 's' : ''}`}`
 }
 
 export function secondaryObjectiveInfo(game: Game) {
@@ -207,7 +211,7 @@ export function attackPreview(game: Game, selected: Position | null, target: Pos
   const victim = game.map[impact.row]?.[impact.column]
   const health = victim?.unit?.health ?? victim?.buildingHealth ?? 0
   const directDamage = forecast.effects.find(({ cause }) => cause === 'hit')?.damage ?? 0
-  const damageDescription = forecast.blast ? grenadeDescription(game.map[selected.row][selected.column].unit!.unitID) : `${directDamage} dégâts directs`
+  const damageDescription = forecast.blast ? grenadeDescription(game.map[selected.row][selected.column].unit!) : `${directDamage} dégâts directs`
   const totalDamage = forecast.effects.reduce((total, effect) => total + effect.damage, 0)
   const push = forecast.push
   const support = forecast.delivery ? `${forecast.delivery === 'melee' ? 'Contact' : 'Fléchette'} ${forecast.effects.some(({ cause }) => cause === 'heal') ? 'soin' : 'poison'}` : null

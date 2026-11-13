@@ -1,5 +1,5 @@
 import './clinic-panel.css'
-import { UNIT_STATS } from './game'
+import { UNIT_STATS, unitMaxHealth } from './game'
 import type { PlayerProgress, RosterUnit } from './player-progress'
 
 export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerProgress | undefined, changed: () => void, backLabel = 'Retour à la carte', idPrefix = 'clinic') {
@@ -34,14 +34,15 @@ export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerPr
   function row(unit: RosterUnit, index: number) {
     const progress = getProgress()
     const stats = UNIT_STATS[unit.unitID]
+    const maximum = unitMaxHealth(unit)
     const item = document.createElement('div')
     item.className = 'clinic-unit'
     item.innerHTML = `<span class="tile-piece army-piece team-portrait clinic-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
-      <div class="clinic-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health} / ${stats.health} PV</span><small>${unit.inClinic ? `Soins payés · ${(stats.health - unit.health) * 5} pièces` : `${stats.health - unit.health} PV à récupérer`}</small></div>`
+      <div class="clinic-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health} / ${maximum} PV</span><small>${unit.inClinic ? `Soins payés · ${(maximum - unit.health) * 5} pièces` : `${maximum - unit.health} PV à récupérer`}</small></div>`
     const action = document.createElement('div')
     action.className = 'clinic-action'
     if (unit.inClinic) {
-      const refund = (stats.health - unit.health) * 5
+      const refund = (maximum - unit.health) * 5
       action.innerHTML = `<span>Disponible après 1 combat</span><small>Remboursement intégral : ${refund} pièces</small>`
       const button = document.createElement('button')
       button.type = 'button'
@@ -98,7 +99,7 @@ export function createClinicPanel(host: HTMLElement, getProgress: () => PlayerPr
     dialog.querySelector<HTMLElement>(`#${idPrefix}-save-warning`)!.hidden = !progress || progress.persistent
     status.textContent = progress?.hasGame ? '' : 'Commencez une partie pour utiliser la clinique.'
     for (const [selector, entries, empty] of [
-      [`#${idPrefix}-wounded`, units.filter(unit => !unit.inClinic && unit.health < UNIT_STATS[unit.unitID].health), 'Aucune unité blessée.'],
+      [`#${idPrefix}-wounded`, units.filter(unit => !unit.inClinic && unit.health < unitMaxHealth(unit)), 'Aucune unité blessée.'],
       [`#${idPrefix}-patients`, units.filter(unit => unit.inClinic), 'Aucune unité en soins.'],
     ] as const) {
       const list = dialog.querySelector<HTMLElement>(selector)!

@@ -1,3 +1,4 @@
+import { UPGRADES } from './upgrades'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
 import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
@@ -1525,9 +1526,10 @@ function openTeamSelection() {
     button.className = 'team-choice'
     button.dataset.teamUnit = unit.id
     const stats = UNIT_STATS[unit.unitID]
+    const maximum = unitMaxHealth(unit)
     button.innerHTML = `<span class="tile-piece army-piece team-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><strong>${stats.name}</strong>
-      <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${stats.health}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${stats.health} PV" style="--health-fill: ${unit.health / stats.health * 100}%">${unit.health} / ${stats.health} PV</span>
-      <span>Déplacement ${stats.movement}</span><span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
+      <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health} / ${maximum} PV</span>
+      <span>Déplacement ${stats.movement}</span>${'upgrade' in unit && unit.upgrade ? `<span>${UPGRADES[unit.upgrade].name} · ${UPGRADES[unit.upgrade].effect}</span>` : ''}<span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
     return button
   }))
   teamButtons = Array.from(teamChoices.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))

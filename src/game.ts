@@ -1,4 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
+import { canEquipUpgrade, type UpgradeID } from './upgrades.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
@@ -35,9 +36,14 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, bossAttack?: 7 | 8 | 9, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
-export function unitMaxHealth(unit: GameUnit): number {
-  return unit.maxHealth ?? UNIT_STATS[unit.unitID].health
+export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, upgrade?: UpgradeID, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, bossAttack?: 7 | 8 | 9, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export function unitMaxHealth(unit: Pick<GameUnit, 'unitID' | 'maxHealth' | 'upgrade'>): number {
+  return (unit.maxHealth ?? UNIT_STATS[unit.unitID].health) + (unit.upgrade === 'protection' && canEquipUpgrade(unit.unitID, unit.upgrade) ? 1 : 0)
+}
+
+export function unitAttackDamage(unit: GameUnit, splash = false): number {
+  const base = splash ? attackUnitID(unit) === 9 ? 2 : 1 : UNIT_STATS[attackUnitID(unit)].damage
+  return base + (unit.teamID === 0 && unit.rosterId && unit.upgrade === 'power' && canEquipUpgrade(unit.unitID, unit.upgrade) ? 1 : 0)
 }
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number, destroyed?: boolean }
 export type StrikeEffect = {
@@ -736,11 +742,11 @@ function resolveStrike(game: Game, from: Position, to: Position): AttackForecast
     return { impact: { ...to }, delivery, damage: 0, remainingHealth: defender.health, defeated: false, effects, push: null }
   }
   let push: AttackForecast['push'] = null
-  const damage = UNIT_STATS[attackUnitID(attacker)].damage
+  const damage = unitAttackDamage(attacker)
   if (blast) {
     for (const position of blast) {
       const affected = game.map[position.row][position.column]
-      const blastDamage = position.row === to.row && position.column === to.column ? damage : attackUnitID(attacker) === 9 ? 2 : 1
+      const blastDamage = position.row === to.row && position.column === to.column ? damage : unitAttackDamage(attacker, true)
       if (affected.unit && !protectedEscort(affected.unit)) damageAt(game, position, blastDamage, 'hit', effects)
       if (liveBuilding(affected)) damageAt(game, position, blastDamage, 'hit', effects, true)
     }

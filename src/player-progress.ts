@@ -2,16 +2,17 @@ import { planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type
 import { MAX_DIMENSION } from './map.js'
 import { BOSS_UNLOCK_COMBATS, OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
+import { canEquipUpgrade, isUpgradeID, UPGRADE_PRICE, type UpgradeID, type UpgradeInventory } from './upgrades.js'
 
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
 export const PLAYER_SAVE_VERSION = 3
-export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, inClinic?: true, clinicAdmissionId?: string }
+export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, upgrade?: UpgradeID, inClinic?: true, clinicAdmissionId?: string }
 export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
 export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
 type MissionAttempt = { id: string, game: Game }
 type PlayerStorage = Pick<Storage, 'getItem' | 'setItem'>
-export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost' | 'won', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[] }
-const emptySave = (): PlayerSave => ({ version: PLAYER_SAVE_VERSION, status: 'none', coins: 0, units: [], activeMission: null, completedCombats: 0, servicesRevealed: false, barracksStock: [] })
+export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost' | 'won', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[], upgradeInventory: UpgradeInventory }
+const emptySave = (): PlayerSave => ({ version: PLAYER_SAVE_VERSION, status: 'none', coins: 0, units: [], activeMission: null, completedCombats: 0, servicesRevealed: false, barracksStock: [], upgradeInventory: { protection: 0, power: 0 } })
 const integer = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 
@@ -22,6 +23,7 @@ export function createBarracksStock(random: () => number = Math.random): Barrack
 
 function validUnit(unit: GameUnit): boolean {
   return Boolean(unit && integer(unit.unitID, 0, 10) && (unit.teamID === 0 || unit.teamID === 1)
+    && (unit.upgrade === undefined || isUpgradeID(unit.upgrade) && canEquipUpgrade(unit.unitID, unit.upgrade) && unit.teamID === 0 && identifier(unit.rosterId))
     && (unit.maxHealth === undefined || integer(unit.maxHealth, 1)) && integer(unit.health, 1, unitMaxHealth(unit))
     && (unit.bossAttack === undefined || unit.unitID === 10 && [7, 8, 9].includes(unit.bossAttack))
     && typeof unit.moved === 'boolean' && typeof unit.attacked === 'boolean')
@@ -70,7 +72,7 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   }
   return Array.isArray(game.pendingDeployment) && integer(game.pendingDeployment.length, 1, 4)
     && new Set(game.pendingDeployment.map(unit => unit?.rosterId)).size === game.pendingDeployment.length
-    && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && !owned.inClinic))
+    && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && unit.maxHealth === undefined && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && owned.upgrade === unit.upgrade && !owned.inClinic))
 }
 
 export class PlayerProgress {
@@ -100,6 +102,7 @@ export class PlayerProgress {
   get servicesUnlocked() { return this.hasGame && this.completedCombats > 0 }
   get servicesRevealed() { return this.state.servicesRevealed }
   get barracksStock(): BarracksUnit[] { return structuredClone(this.state.barracksStock) }
+  get upgradeInventory(): UpgradeInventory { return { ...this.state.upgradeInventory } }
 
   refresh() {
     if (!this.persistent || !this.storage) return
@@ -119,8 +122,11 @@ export class PlayerProgress {
         || !Array.isArray(save.barracksStock) || save.barracksStock.length !== (save.completedCombats > 0 ? 3 : 0)
         || !save.barracksStock.every(item => item && integer(item.unitID, 0, 4) && typeof item.sold === 'boolean')
         || new Set(save.barracksStock.map(item => item.unitID)).size !== save.barracksStock.length
-        || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4) && integer(unit.health, 1, UNIT_STATS[unit.unitID].health)
-          && (unit.inClinic === undefined || unit.inClinic === true && unit.health < UNIT_STATS[unit.unitID].health)
+        || !Array.isArray(save.units) || !save.units.every(unit => unit && identifier(unit.id) && integer(unit.unitID, 0, 4)
+          && (unit as RosterUnit & { maxHealth?: unknown }).maxHealth === undefined
+          && (unit.upgrade === undefined || isUpgradeID(unit.upgrade) && canEquipUpgrade(unit.unitID, unit.upgrade))
+          && integer(unit.health, 1, unitMaxHealth({ unitID: unit.unitID, upgrade: unit.upgrade }))
+          && (unit.inClinic === undefined || unit.inClinic === true && unit.health < unitMaxHealth({ unitID: unit.unitID, upgrade: unit.upgrade }))
           && (unit.clinicAdmissionId === undefined || unit.inClinic === true && identifier(unit.clinicAdmissionId)))
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
         || save.units.filter(unit => unit.inClinic).length > 3
@@ -133,7 +139,15 @@ export class PlayerProgress {
         this.corrupt = true
         return
       }
-      this.state = { version: PLAYER_SAVE_VERSION, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission, completedCombats: save.completedCombats, servicesRevealed: save.servicesRevealed, barracksStock: save.barracksStock }
+      const inventory = save.upgradeInventory === undefined ? { protection: 0, power: 0 } : save.upgradeInventory
+      if (!inventory || Object.keys(inventory).some(key => !isUpgradeID(key))
+        || !integer(inventory.protection, 0, Number.MAX_SAFE_INTEGER - save.units.filter(unit => unit.upgrade === 'protection').length)
+        || !integer(inventory.power, 0, Number.MAX_SAFE_INTEGER - save.units.filter(unit => unit.upgrade === 'power').length)) {
+        this.state = emptySave()
+        this.corrupt = true
+        return
+      }
+      this.state = { version: PLAYER_SAVE_VERSION, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission, completedCombats: save.completedCombats, servicesRevealed: save.servicesRevealed, barracksStock: save.barracksStock, upgradeInventory: { protection: inventory.protection, power: inventory.power } }
       this.corrupt = false
     } catch { this.state = emptySave(); this.corrupt = true }
   }
@@ -151,6 +165,102 @@ export class PlayerProgress {
     if (!this.servicesUnlocked || this.state.servicesRevealed) return
     this.state.servicesRevealed = true
     this.write()
+  }
+
+  upgradeOffer(upgrade: UpgradeID, action: 'buy' | 'sell'): { cost: number, error: string | null } {
+    const error = !this.hasGame ? 'Commencez une partie pour utiliser la boutique.'
+      : !this.servicesUnlocked ? 'La boutique sera disponible après votre premier combat.'
+      : this.hasActiveMission ? 'Terminez votre mission en cours pour utiliser la boutique.'
+      : !isUpgradeID(upgrade) || action !== 'buy' && action !== 'sell' ? 'Amélioration indisponible.'
+      : action === 'buy' && this.coins < UPGRADE_PRICE ? 'Pièces insuffisantes.'
+      : action === 'buy' && this.state.upgradeInventory[upgrade] >= Number.MAX_SAFE_INTEGER - this.state.units.filter(unit => unit.upgrade === upgrade).length ? 'Inventaire maximal atteint.'
+      : action === 'sell' && this.state.upgradeInventory[upgrade] === 0 ? 'Aucun exemplaire disponible à vendre.'
+      : action === 'sell' && this.coins > Number.MAX_SAFE_INTEGER - UPGRADE_PRICE ? 'Solde maximal atteint.' : null
+    return { cost: UPGRADE_PRICE, error }
+  }
+
+  buyUpgrade(upgrade: UpgradeID): string | null {
+    this.refresh()
+    const { error } = this.upgradeOffer(upgrade, 'buy')
+    if (error) return error
+    this.state.coins -= UPGRADE_PRICE
+    this.state.upgradeInventory[upgrade]++
+    this.write()
+    return null
+  }
+
+  sellUpgrade(upgrade: UpgradeID): string | null {
+    this.refresh()
+    const { error } = this.upgradeOffer(upgrade, 'sell')
+    if (error) return error
+    this.state.coins += UPGRADE_PRICE
+    this.state.upgradeInventory[upgrade]--
+    this.write()
+    return null
+  }
+
+  private equipmentError(...units: (RosterUnit | undefined)[]): string | null {
+    return !this.hasGame ? 'Commencez une partie pour gérer le groupe.'
+      : this.hasActiveMission ? 'Terminez votre mission en cours pour modifier les équipements.'
+      : units.some(unit => !unit) ? 'Unité indisponible.' : null
+  }
+
+  private protectionRemovalError(unit: RosterUnit): string | null {
+    return unit.upgrade === 'protection' && unit.health === 1 ? "Retrait impossible : l'unité doit avoir au moins 2 PV." : null
+  }
+
+  private setUpgrade(unit: RosterUnit, upgrade?: UpgradeID) {
+    unit.health += (upgrade === 'protection' ? 1 : 0) - (unit.upgrade === 'protection' ? 1 : 0)
+    if (upgrade) unit.upgrade = upgrade
+    else delete unit.upgrade
+  }
+
+  equipUpgrade(id: string, upgrade: UpgradeID): string | null {
+    this.refresh()
+    const unit = this.state.units.find(unit => unit.id === id)
+    const error = this.equipmentError(unit)
+      ?? (!isUpgradeID(upgrade) ? 'Amélioration indisponible.' : !canEquipUpgrade(unit!.unitID, upgrade) ? 'Amélioration incompatible avec cette unité.' : null)
+    if (error) return error
+    if (unit!.upgrade === upgrade) return null
+    if (this.state.upgradeInventory[upgrade] === 0) return 'Aucun exemplaire disponible.'
+    const removalError = this.protectionRemovalError(unit!)
+    if (removalError) return removalError
+    this.state.upgradeInventory[upgrade]--
+    if (unit!.upgrade) this.state.upgradeInventory[unit!.upgrade]++
+    this.setUpgrade(unit!, upgrade)
+    this.write()
+    return null
+  }
+
+  removeUpgrade(id: string): string | null {
+    this.refresh()
+    const unit = this.state.units.find(unit => unit.id === id)
+    const error = this.equipmentError(unit) ?? this.protectionRemovalError(unit!)
+    if (error) return error
+    if (!unit!.upgrade) return null
+    this.state.upgradeInventory[unit!.upgrade]++
+    this.setUpgrade(unit!)
+    this.write()
+    return null
+  }
+
+  transferUpgrade(fromId: string, toId: string): string | null {
+    this.refresh()
+    const from = this.state.units.find(unit => unit.id === fromId)
+    const to = this.state.units.find(unit => unit.id === toId)
+    const error = this.equipmentError(from, to)
+    if (error) return error
+    if (!from!.upgrade) return 'Aucune amélioration à transférer.'
+    if (from === to) return null
+    if (!canEquipUpgrade(to!.unitID, from!.upgrade)) return 'Amélioration incompatible avec cette unité.'
+    const removalError = this.protectionRemovalError(from!) ?? this.protectionRemovalError(to!)
+    if (removalError) return removalError
+    const upgrade = from!.upgrade
+    if (to!.upgrade) this.state.upgradeInventory[to!.upgrade]++
+    this.setUpgrade(from!)
+    this.setUpgrade(to!, upgrade)
+    this.write()
+    return null
   }
 
   recruitmentOffer(unitID: number): { cost: number, error: string | null } {
@@ -179,7 +289,7 @@ export class PlayerProgress {
 
   clinicOffer(id: string): { cost: number, error: string | null } {
     const unit = this.state.units.find(unit => unit.id === id)
-    const cost = unit ? (UNIT_STATS[unit.unitID].health - unit.health) * 5 : 0
+    const cost = unit ? (unitMaxHealth(unit) - unit.health) * 5 : 0
     const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
       : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
       : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
@@ -207,7 +317,7 @@ export class PlayerProgress {
   withdrawFromClinic(id: string, admissionId?: string): string | null {
     this.refresh()
     const unit = this.state.units.find(unit => unit.id === id)
-    const refund = unit ? (UNIT_STATS[unit.unitID].health - unit.health) * 5 : 0
+    const refund = unit ? (unitMaxHealth(unit) - unit.health) * 5 : 0
     const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
       : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
       : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
@@ -233,7 +343,7 @@ export class PlayerProgress {
     for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0 && cell.unit.unitID <= 4) cell.unit = null
     game.pendingDeployment = unitIds.map(id => {
       const owned = this.state.units.find(unit => unit.id === id)!
-      return { rosterId: owned.id, unitID: owned.unitID, teamID: 0, health: owned.health, moved: false, attacked: false, ...(owned.unitID === 4 ? { darts: 3 } : {}) }
+      return { rosterId: owned.id, unitID: owned.unitID, teamID: 0, health: owned.health, ...(owned.upgrade ? { upgrade: owned.upgrade } : {}), moved: false, attacked: false, ...(owned.unitID === 4 ? { darts: 3 } : {}) }
     })
     // Initial snapshots have no movement history; enemy intent object references are rebuilt on resume.
     game.enemyIntents = []
@@ -256,7 +366,7 @@ export class PlayerProgress {
   private advanceCombatServices() {
     this.state.units = this.state.units.map(owned => {
       if (!owned.inClinic) return owned
-      const healed = { ...owned, health: UNIT_STATS[owned.unitID].health }
+      const healed = { ...owned, health: unitMaxHealth(owned) }
       delete healed.inClinic
       delete healed.clinicAdmissionId
       return healed
@@ -286,7 +396,9 @@ export class PlayerProgress {
       if (owned.inClinic) return [owned]
       if (!engaged.has(owned.id)) return [owned]
       const survivor = survivors.find(unit => unit.rosterId === owned.id && unit.unitID === owned.unitID && unit.health > 0)
-      return survivor ? [{ ...owned, health: Math.min(survivor.health, UNIT_STATS[owned.unitID].health) }] : []
+      if (survivor) return [{ ...owned, health: Math.min(survivor.health, unitMaxHealth(owned)) }]
+      if (owned.upgrade) this.state.upgradeInventory[owned.upgrade]++
+      return []
     })
     this.state.coins = Math.min(Number.MAX_SAFE_INTEGER, this.state.coins + missionEarnings(game, engaged.size).total)
     this.advanceCombatServices()

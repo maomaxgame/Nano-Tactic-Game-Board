@@ -97,3 +97,11 @@ The 2D reference model was traced as `docs/artwork/barracks/02-reference-model.s
 ## Final BOSS human commander (2026-11-13)
 
 Built-in ImageGen, four successive retained stages: original 2D artwork → actual derived neutral 2D reference model → isometric pixel-art base → coherent six-pose animation atlas. The ivory/crimson heavy human commander is distinct from all three coral/silver mini-bosses; his rifle, underbarrel grenade drum and cleaver bayonet represent only their existing attacks. Runtime: `src/assets/final-boss-animations.webp`, 1024 × 1536 RGBA, 2 × 3 square 512 px cells, two drawn frames each for idle, attack and hurt. Sources, exact prompts, references, alpha geometry, contact sheet and actual-scale playback: [final BOSS artwork](artwork/final-boss/README.md), [verbatim generation prompts](artwork/final-boss/generation-prompts.json). No CLI/API fallback. Runtime alpha is unchanged by WebP encoding; the six foot baselines are identical.
+
+## Shop world-map marker — 2026-11-13
+
+Original vector artwork, matching the established cartographic service icons. Brief: a small black storefront silhouette with a striped awning, open facade and clear doorway; restrained detail, transparent cutouts showing the map, no weapons, text or badge inside the runtime icon. No new tactical building or unit.
+
+Production order: `docs/artwork/shop/01-artwork.svg` establishes the silhouette and palette on a map-colored swatch; `docs/artwork/shop/02-reference-model.svg` derives the neutral 40 × 36 design from that artwork; `src/assets/shop-marker.svg` retains exactly the same geometry as the runtime base. These sources were constructed locally as SVG, following the existing vector marker system.
+
+As with the barracks marker, this cartographic interface marker remains flat and screen-aligned. It does not change the isometric tactical board. The native service-reveal animation reuses the runtime base, with zero additional drawn frames and reduced-motion support. Browser verification: `tests/services.html`, `tests/upgrades.html`; captures and acceptance evidence under `../documents/verification/2026-11-13-22h54-shop_upgrades/`.

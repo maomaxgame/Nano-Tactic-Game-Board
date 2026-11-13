@@ -18,6 +18,7 @@
 .world-progress-track svg { z-index: 1; flex: 0 0 24px; width: 24px; height: 24px; margin-left: 4px; background: #142128; }
 #world-boss-count { color: #c5d2ca; font-size: 10px; font-variant-numeric: tabular-nums; }
 .world-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.world-header-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .world-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .world-wallet { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin: 0; color: #f4df9b; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .world-wallet svg { flex: 0 0 23px; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -34,7 +35,7 @@
 .world-map-frame { position: relative; width: min(100cqw, calc(100cqh * 1280 / 696)); max-width: 100%; aspect-ratio: 1280 / 696; overflow: hidden; }
 .world-stage { position: absolute; top: calc(-100% * 48 / 696); width: 100%; height: calc(100% * 800 / 696); }
 .world-image { display: block; width: 100%; height: auto; border-radius: 3px; }
-.world-capital, .world-clinic, .world-barracks {
+.world-capital, .world-clinic, .world-barracks, .world-shop {
   position: absolute;
   z-index: 1;
   display: grid;
@@ -56,7 +57,7 @@
 .world-capital[data-mission='true'] .world-region-name { color: #f4f3b9; }
 .world-capital:hover:not(:disabled)::before, .world-capital[aria-expanded='true']::before { border-color: #fffed4; box-shadow: 0 0 18px #e6efa7a6; }
 .world-capital:focus-visible { outline-offset: 2px; }
-.world-clinic, .world-barracks { cursor: pointer; }
+.world-clinic, .world-barracks, .world-shop { cursor: pointer; }
 .world-barracks .world-region-name { left: calc(50% + var(--point-radius, 14px) + 6px); transform: none; }
 .world-service-revealing::after { position: absolute; z-index: -1; width: calc(2 * var(--point-radius, 14px) + 10px); height: calc(2 * var(--point-radius, 14px) + 10px); border: 2px solid #f4df9b; border-radius: 50%; box-shadow: 0 0 16px #f4df9b90; content: ''; pointer-events: none; }
 .world-service-revealing .world-region-name { color: #fff4bd; }
@@ -124,11 +125,12 @@
 .world-card .button { width: 100%; min-height: 44px; }
 .world-card-hint { margin: 10px 0 0; color: #afc2b8; font-size: 10px; text-align: center; }
 @media (max-height: 450px) {
-  .world-barracks .world-region-name, .world-clinic .world-region-name { padding-inline: 4px; font-size: 10px; }
+  .world-barracks .world-region-name, .world-clinic .world-region-name, .world-shop .world-region-name { padding-inline: 4px; font-size: 10px; }
 }
 @media (max-width: 600px) {
   .world-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
   .world-header-actions { display: contents; }
+  .world-header-buttons { grid-column: 1 / -1; }
   .world-wallet { grid-column: 2; grid-row: 1; margin-top: 10px; font-size: 14px; }
   .world-header .button { grid-column: 1 / -1; width: fit-content; min-height: 40px; }
   .world-instructions { margin-block: 14px; font-size: 12px; }
@@ -160,3 +162,7 @@
   .world-instructions { margin-block: 8px; line-height: 1.4; }
   .world-legend { gap: 10px; padding-block: 8px; }
 }
+
+.world-shop .shop-symbol { width: calc(var(--point-radius, 14px) * 1.7); height: calc(var(--point-radius, 14px) * 1.5); }
+.world-shop:hover .shop-symbol, .world-shop:focus-visible .shop-symbol { filter: drop-shadow(0 0 2px #ffffd4); }
+.world-legend .shop-symbol { width: 16px; height: 14px; filter: invert(1); }
