@@ -96,10 +96,14 @@ Baseline unit suite: exit 0, 51 passed, 1 existing opt-in audio signal test skip
 - [x] Write concise validation record: changed surfaces, capability mapping, before/after links, exact commands/results, browser sizes/scenarios, known limitations.
 - [x] Fresh whole-branch code review; fix material issues and rerun affected checks.
 - [x] Commit implementation on plan branch; merge latest local main into it and rerun required gates after integration.
-- [ ] Squash merge locally into main with `feat: restyle tactical menus`; rerun required checks on resulting main. Keep branch, do not push/deploy.
-- [ ] Audit every spec acceptance item and only then mark goal complete.
+- [x] Squash merge locally into main with `feat: restyle tactical menus`; rerun required checks on resulting main. Keep branch, do not push/deploy.
+- [x] Audit every spec acceptance item and only then mark goal complete.
 
 ## Acceptance criteria
 
 All scoped menus share restrained tactical hierarchy, rectangular panels and readable type. Existing capabilities and their accessible names remain available. No essential clipped text, unreachable actions or unwanted horizontal overflow at verified sizes. Map-world artwork/markers, combat artwork/projection, tile-bound indicators and combat HUD layout remain intact. Unit/lint/build and relevant browser scenarios pass; pre-existing warnings/skips and unavailable checks are reported accurately. Representative before/after screenshots and validation record exist. Local main contains the reviewed squash commit.
 
+
+## Completion evidence
+
+All steps completed. The functional squash `dbc3c2702c6338698899c32246d09aeeae4f0216` passed `pnpm test` (51 pass, 0 fail, 1 existing optional skip), `pnpm lint` and `pnpm build` on local main. Chrome passed 39/39 scenarios plus 5/5 audio groups. See `docs/menu-redesign-validation.md` and workspace preview `main-verification.json` for the final checkout record. No push or deployment; plan branch retained.
