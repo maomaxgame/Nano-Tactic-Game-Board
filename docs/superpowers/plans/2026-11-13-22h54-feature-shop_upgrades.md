@@ -95,6 +95,6 @@
 - [x] Revue indépendante du diff complet et chemins connectés ; corriger les défauts importants avec test de régression.
 - [x] Exécuter `pnpm test`, `pnpm lint`, `pnpm build` ; Chrome : upgrades, services, services-integration, clinic, economy, campaign, world-map, world-map-navigation, world-map-viewport, world-map-cards, world-map-progression, menu-flow, menu-layout, combat-preview, medic.
 - [x] Intégrer le dernier `main` local dans la branche du plan ; relancer les contrôles affectés si changements.
-- [ ] Squash merge local sur `main`, commit `feat: add shop and unit upgrades`, puis vérifier le résultat. Aucun push ni suppression de branche.
-- [ ] Rapport français : comportement, preuves, limites, chemin du plan, branche conservée et SHA du squash.
+- [x] Squash merge local sur `main`, commit `feat: add shop and unit upgrades`, puis vérifier le résultat. Aucun push ni suppression de branche.
+- [x] Rapport français : comportement, preuves, limites, chemin du plan, branche conservée et SHA du squash.
 

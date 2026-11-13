@@ -51,4 +51,14 @@ Le contrôle optionnel d'analyse du signal audio reste ignoré, comme au baselin
 
 Le serveur de fixtures a dû être redémarré après modification de `main.ts` : son module virtuel conservait la version précédente malgré le rechargement. La version effectivement servie a été comparée au fichier avant redémarrage. Le pilote clavier a également été corrigé pour émettre le caractère Entrée et son événement `keypress`, absents de sa première tentative ; aucune modification du jeu pour contourner ce défaut de test.
 
-L'intégration locale et les résultats après squash seront consignés après exécution. Aucun déploiement n'est prévu par cette demande.
+## Intégration locale terminée
+
+Squash fonctionnel sur `main` : `347ca18e4851f69cd233a5ec74a623056376b909`. La branche du plan est conservée. Node `v26.0.0`, pnpm `10.20.0`.
+
+Vérifications sur le résultat intégré : `pnpm test` **53 réussites, 0 échec, 1 contrôle audio optionnel ignoré** ; `pnpm lint` et `pnpm build` réussis. Les **15 scénarios Chrome** ont tous réussi, sans erreur JavaScript rapportée ; achat et équipement au clavier, focus/Échap, noms accessibles et neuf captures aux trois formats également validés. Le contrôle visuel de collision a confirmé la prévision puis le résultat réel à 2 PV.
+
+La première exécution Chrome après fusion a perdu une session CDP (`Session with given id not found.`) après sept scénarios réussis. La reprise complète isolée a réussi les quinze scénarios et les contrôles supplémentaires, sans changement du jeu.
+
+Preuves finales : [résultats Chrome](../../../documents/verification/2026-11-13-22h54-shop_upgrades/main-isolated-results.json), [clavier et formats](../../../documents/verification/2026-11-13-22h54-shop_upgrades/main-isolated-ui-review.json), [carte mobile](../../../documents/verification/2026-11-13-22h54-shop_upgrades/main-isolated-world-320x480.png), [boutique](../../../documents/verification/2026-11-13-22h54-shop_upgrades/main-isolated-shop-1280x720.png), [groupe](../../../documents/verification/2026-11-13-22h54-shop_upgrades/main-isolated-group-1280x720.png). Les journaux des commandes Node/lint/build sont conservés dans `.superpowers/shop-baseline/main-*.log`.
+
+Cet enregistrement final modifie uniquement le plan et le bilan de validation, après vérification du code intégré.
