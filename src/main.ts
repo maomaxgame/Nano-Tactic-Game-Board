@@ -334,7 +334,7 @@ document.addEventListener('keydown', unlockAudio, { capture: true })
 function syncMusic() {
   const track = !mainMenu.hidden ? null
     : !worldMapHost.hidden || (teamDialog.open && selectedWorldMission !== null) ? 'world-map'
-    : !appShell.hidden && resultPanel.hidden ? game.mission.objective === 'boss' ? 'boss' : 'battle' : null
+    : !appShell.hidden && resultPanel.hidden ? game.mission.objective === 'boss' || game.mission.objective === 'mini-boss' ? 'boss' : 'battle' : null
   music.setPlaying(track !== null && !document.hidden, track ?? 'battle')
 }
 document.addEventListener('visibilitychange', syncMusic)

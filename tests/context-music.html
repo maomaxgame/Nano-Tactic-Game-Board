@@ -33,7 +33,7 @@ async function visibility(hidden) {
   await until(() => hidden ? active().length === 0 && music.contexts[0].state === 'suspended' : trackIs('world-map'), 'visibilité de la map-monde')
   delete doc.hidden
 }
-async function launch(objective) {
+async function launch(objective, track) {
   await api.showOffers([{ region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, objective, 1) }])
   await until(() => trackIs('world-map'), 'BGM de la map-monde avant mission')
   const mapSource = active()[0].node
@@ -56,7 +56,7 @@ async function launch(objective) {
   for (const button of [...doc.querySelectorAll('[data-team-unit]')].slice(0, 4)) if (button.getAttribute('aria-pressed') !== 'true') button.click()
   get('#start-mission').click()
   await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'combat affiché')
-  await until(() => trackIs(objective === 'boss' ? 'boss' : 'battle'), `BGM ${objective}`)
+  await until(() => trackIs(track), `BGM ${objective} : piste ${track}`)
 }
 async function finish() {
   api.finish(0)
@@ -103,14 +103,15 @@ try {
   check(music.contexts.length === 1, 'un seul contexte après navigation répétée')
   report('Navigations rapides menu/map-monde : arrêt immédiat et une seule source active')
 
-  await launch('defend-building-timed')
+  await launch('defend-building-timed', 'battle')
   check(Math.abs(music.gains[0].gain.value - .2) < .000001, 'volume conservé en combat ordinaire')
   await finish()
   report('Combat ordinaire : BGM historique ; résultat silencieux ; retour à la BGM de la map-monde')
 
-  await launch('mini-boss')
+  await launch('mini-boss', 'boss')
+  check(Math.abs(music.gains[0].gain.value - .2) < .000001, 'le mini-boss doit utiliser la BGM boss au volume global conservé')
   await finish()
-  await launch('boss')
+  await launch('boss', 'boss')
   check(Math.abs(music.gains[0].gain.value - .2) < .000001, 'le gain du boss final doit rester inchangé au volume global conservé')
   check(music.contexts.length === 1 && active().length === 1, 'boss final sans deuxième contexte ni superposition')
   get('#music-toggle').click()
@@ -123,7 +124,7 @@ try {
   get('#music-toggle').click()
   await until(() => trackIs('world-map'), 'BGM réactivée sur la piste actuelle')
   check(music.gains[0].gain.value === 0, 'réactivation à volume nul conservé')
-  report('Mini-boss : BGM historique ; boss final : MP3 dédié ; désactivation et volume nul conservés entre écrans')
+  report('Mini-boss et boss final : MP3 boss dédié ; désactivation et volume nul conservés entre écrans')
 
   get('#sfx-toggle').click()
   check(trackIs('world-map'), 'désactiver les SFX ne doit pas arrêter la musique')
