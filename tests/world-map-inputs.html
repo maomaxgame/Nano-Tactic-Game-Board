@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clics et SFX de la carte du monde</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:800px;border:1px solid #82998e}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Vérification en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : clics et sons de la carte" src="/tests/fixture.html?fixture=music-context&amp;music=tracked"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+let doc, win
+const get = selector => doc.querySelector(selector)
+const all = selector => [...doc.querySelectorAll(selector)]
+const rightClick = target => target.dispatchEvent(new win.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true }))
+const hover = target => target.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+function sound(action, expected, message) {
+  const start = win.fixtureSounds.length
+  action()
+  const actual = win.fixtureSounds.slice(start).map(item => item.cue)
+  check(JSON.stringify(actual) === JSON.stringify(expected), `${message} : sons attendus ${expected}, reçus ${actual}`)
+}
+const coins = () => Number(get('#world-coins').textContent.replace(/\s/g, ''))
+const near = (actual, expected) => Math.abs(actual - expected) < .000001
+try {
+  await until(() => frame.contentWindow.fixtureReady && frame.contentWindow.economyFixture, 'jeu chargé')
+  win = frame.contentWindow; doc = frame.contentDocument
+  get('#menu-world-map').click()
+  await until(() => get('#world-map-image')?.naturalWidth && !get('#world-map-host').hidden, 'carte affichée')
+  const image = get('#world-map-image'), card = get('#world-mission-card')
+  const [first, second] = all('.world-capital[data-mission=true]')
+  rightClick(image)
+  check(!get('#world-map-host').hidden && get('#main-menu').hidden, 'le clic droit sans vignette doit rester sur la carte')
+  report('Clic droit sur carte vide sans retour au menu principal')
+
+  for (const [name, activate] of [['gauche', target => target.click()], ['droit', rightClick]]) {
+    hover(first)
+    check(!card.hidden, 'le survol doit ouvrir la vignette')
+    activate(image)
+    check(card.hidden && !get('#world-map-host').hidden, `clic ${name} extérieur vide : fermer sans quitter la carte`)
+    hover(first)
+    activate(second.querySelector('.world-dot'))
+    check(!card.hidden && card.dataset.region === second.dataset.region, `clic ${name} extérieur sur autre mission : activer avec le même clic`)
+    hover(first)
+    activate(get('#world-clinic .clinic-symbol'))
+    check(get('#clinic-dialog').open && card.hidden && !get('#world-map-host').hidden, `clic ${name} extérieur sur clinique : ouvrir avec le même clic`)
+    get('#clinic-close').click()
+  }
+  report('Clics extérieurs gauche/droit : fermeture seule ou activation immédiate de mission/service, y compris contenu imbriqué')
+
+  hover(first)
+  rightClick(get('#world-back'))
+  check(card.hidden && !get('#world-map-host').hidden && get('#main-menu').hidden, 'même sur le bouton Menu principal, le clic droit ne doit pas quitter la carte')
+
+  hover(first)
+  get('#world-primary').click()
+  check(!card.hidden, 'un clic dans la vignette ne doit pas la fermer')
+  get('#world-card-close').click()
+  check(card.hidden && doc.activeElement === first, 'X ferme la vignette et restaure le focus')
+  hover(first)
+  card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  check(card.hidden && doc.activeElement === first, 'Échap ferme seulement la vignette et restaure le focus')
+  first.click()
+  get('#world-launch').click()
+  check(get('#team-dialog').open && get('#world-map-host').hidden, 'le bouton de mission doit rester utilisable')
+  get('#team-back').click()
+  await until(() => !get('#world-map-host').hidden, 'retour depuis équipe')
+  report('Vignette intérieure, X, Échap, focus et lancement/retour équipe préservés')
+
+  sound(() => hover(first), [], 'survol silencieux')
+  sound(() => first.focus(), [], 'focus silencieux')
+  sound(() => first.querySelector('.world-dot').click(), ['confirm'], 'sélection mission depuis contenu imbriqué')
+  sound(() => get('#world-card-close').click(), ['back'], 'X de la vignette')
+  hover(first)
+  sound(() => image.click(), ['back'], 'fermeture extérieure gauche seule')
+  hover(first)
+  sound(() => rightClick(image), ['back'], 'fermeture extérieure droite seule')
+  hover(first)
+  sound(() => second.click(), ['confirm'], 'fermeture puis autre mission sans son doublé')
+  sound(() => rightClick(first), ['confirm'], 'fermeture puis autre mission au clic droit sans son doublé')
+  sound(() => rightClick(get('#world-back')), ['back'], 'clic droit ferme sans revenir au menu')
+  hover(first)
+  sound(() => card.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), ['back'], 'Échap sur vignette')
+  sound(() => get('.world-capital:disabled').click(), [], 'point désactivé silencieux')
+  report('SFX des missions, X, Échap, clics extérieurs simples/combinés ; survol/focus et points désactivés silencieux')
+
+  const wallet = coins()
+  sound(() => get('#world-clinic .clinic-symbol').click(), ['confirm'], 'ouvrir clinique')
+  const admission = get('[data-clinic-unit]:not(:disabled)')
+  const patient = admission.dataset.clinicUnit
+  sound(() => admission.click(), ['confirm'], 'soigner')
+  check(coins() === wallet - 10 && get('[data-clinic-withdraw]').dataset.clinicWithdraw === patient, 'soin payé une fois et patient admis')
+  sound(() => admission.click(), [], 'ancien bouton détaché sans deuxième SFX')
+  check(coins() === wallet - 10 && all('[data-clinic-withdraw]').length === 1, 'ancienne admission ne doit pas payer une seconde fois')
+  sound(() => get('[data-clinic-withdraw]').click(), ['back'], 'retirer du soin')
+  check(coins() === wallet && !get('[data-clinic-withdraw]'), 'retrait rembourse exactement une admission')
+  sound(() => get('#clinic-back').click(), ['back'], 'retour clinique')
+  report('Clinique : admission confirm, retrait back, paiement/remboursement uniques malgré le remplacement des boutons')
+
+  sound(() => get('#world-barracks img').click(), ['confirm'], 'ouvrir caserne')
+  const recruit = get('[data-recruit-unit]:not(:disabled)')
+  const price = Number(recruit.textContent.match(/(\d+) pièces/)[1])
+  const count = Number(get('#barracks-count').textContent)
+  sound(() => recruit.click(), ['confirm'], 'recruter')
+  check(Number(get('#barracks-count').textContent) === count + 1 && coins() === wallet - price, 'recrutement et paiement uniques')
+  sound(() => get('#barracks-close').click(), ['back'], 'X caserne')
+  report('Caserne : ouverture et recrutement confirm, fermeture back ; effectif et solde actualisés')
+
+  sound(() => get('#world-shop img').click(), ['confirm'], 'ouvrir boutique')
+  for (const upgrade of ['protection', 'power', 'movement']) sound(() => get(`[data-buy-upgrade="${upgrade}"]`).click(), ['confirm'], `acheter ${upgrade}`)
+  const beforeTrade = coins()
+  sound(() => get('[data-sell-upgrade="protection"]').click(), ['confirm'], 'vendre')
+  check(coins() === beforeTrade + 25, 'vente rembourse son prix une fois')
+  sound(() => get('[data-buy-upgrade="protection"]').click(), ['confirm'], 'racheter')
+  sound(() => get('[data-buy-upgrade="protection"]').click(), ['confirm'], 'deuxième exemplaire')
+  check(coins() === beforeTrade - 25, 'achats et vente conservent les tarifs')
+  sound(() => get('#shop-back').click(), ['back'], 'retour boutique')
+  report('Boutique : trois achats et vente confirm, retour back, tarifs et inventaire conservés')
+
+  sound(() => get('#world-group').click(), ['confirm'], 'ouvrir groupe')
+  sound(() => get('#group-inventory-next').click(), ['confirm'], 'page suivante')
+  sound(() => get('#group-inventory-prev').click(), ['confirm'], 'page précédente')
+  sound(() => get('#group-inventory-prev').click(), [], 'pagination désactivée silencieuse')
+  sound(() => get('[data-inventory-upgrade="protection"] .upgrade-badge').click(), ['confirm'], 'sélection amélioration imbriquée')
+  const slot = () => get('[data-upgrade-slot]:not(:disabled)')
+  for (const [label, cancel] of [
+    ['Annuler', () => get('#upgrade-confirm-cancel').click()],
+    ['X', () => get('#upgrade-confirm-close').click()],
+    ['Échap', () => get('#upgrade-confirm-dialog').dispatchEvent(new win.Event('cancel', { cancelable: true }))],
+    ['clic droit', () => rightClick(get('#upgrade-confirm-message'))],
+  ]) {
+    sound(() => slot().click(), ['confirm'], 'sélection unité/emplacement')
+    check(get('#upgrade-confirm-dialog').open, 'confirmation ouverte')
+    sound(cancel, ['back'], `annulation ${label}`)
+    check(!get('#upgrade-confirm-dialog').open && get('#group-dialog').open && !get('.upgrade-slot--occupied'), 'annulation conserve groupe et inventaire sans installation')
+  }
+  sound(() => slot().click(), ['confirm'], 'préparer installation')
+  sound(() => get('#upgrade-confirm-dialog').close(), [], 'fermeture programmatique silencieuse')
+  sound(() => get('#upgrade-confirm-accept').click(), [], 'validation périmée silencieuse')
+  check(!get('.upgrade-slot--occupied'), 'validation périmée ne consomme rien')
+  sound(() => slot().click(), ['confirm'], 'préparer installation valide')
+  const accept = get('#upgrade-confirm-accept')
+  sound(() => accept.click(), ['confirm'], 'installer')
+  sound(() => accept.click(), [], 'deuxième validation désactivée silencieuse')
+  check(all('.upgrade-slot--occupied').length === 1 && get('#group-dialog').open, 'installation unique dans le groupe resté ouvert')
+  sound(() => get('[data-inventory-upgrade="power"]').click(), ['confirm'], 'sélection Dégâts')
+  const incompatible = get('[data-upgrade-slot][aria-disabled=true]:not(:disabled)')
+  check(incompatible, 'emplacement incompatible accessible pour expliquer le refus')
+  sound(() => incompatible.click(), [], 'emplacement incompatible sans SFX de validation')
+  check(get('#group-status').textContent.includes('incompatible') && !get('#upgrade-confirm-dialog').open && all('.upgrade-slot--occupied').length === 1, 'refus expliqué sans installation ni consommation')
+  sound(() => get('#group-back').click(), ['back'], 'retour groupe')
+  report('Groupe : sélection, pagination et installation confirm ; quatre annulations back ; aucune double installation ni validation périmée')
+
+  for (const panel of ['clinic', 'barracks', 'shop', 'group']) {
+    for (const [label, dismiss] of [
+      ['X', () => get(`#${panel}-close`).click()],
+      ['retour', () => get(`#${panel}-back`).click()],
+      ['Échap', () => get(`#${panel}-dialog`).dispatchEvent(new win.Event('cancel', { cancelable: true }))],
+      ['clic droit', () => rightClick(get(`#${panel}-title`))],
+    ]) {
+      sound(() => get(`#world-${panel}`).click(), ['confirm'], `ouvrir ${panel}`)
+      sound(dismiss, ['back'], `${panel} ${label}`)
+      check(!get(`#${panel}-dialog`).open && !get('#world-map-host').hidden && doc.activeElement === get(`#world-${panel}`), `${panel} : retour carte et focus conservés`)
+    }
+  }
+  report('Quatre sous-menus : X, retour, Échap et clic droit jouent back une fois, avec restauration du focus')
+
+  doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+  win.fixtureMusic.controller.unlock()
+  await until(() => win.fixtureAudioElements.length === 14 && win.fixtureAudioElements.every(clip => clip.readyState >= 2) && win.fixtureMusic.sources.some(source => source.starts && !source.stops), 'audio natif chargé')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const source = win.fixtureMusic.sources.find(item => item.starts && !item.stops).node
+  const gain = win.fixtureMusic.gains[0].gain
+  let plays = win.fixtureMediaPlays.length
+  sound(() => get('#world-clinic').click(), ['confirm'], 'confirmation native')
+  await until(() => win.fixtureMediaPlays.slice(plays).some(item => item.source.includes('confirm.mp3') && near(item.volume, .5)), 'lecture réelle confirm.mp3')
+  plays = win.fixtureMediaPlays.length
+  sound(() => get('#clinic-back').click(), ['back'], 'retour natif')
+  await until(() => win.fixtureMediaPlays.slice(plays).some(item => item.source.includes('back.mp3') && near(item.volume, .5)), 'lecture réelle back.mp3')
+  get('#sfx-toggle').click()
+  plays = win.fixtureMediaPlays.length
+  sound(() => get('#world-clinic').click(), ['confirm'], 'action avec SFX désactivés')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  check(win.fixtureAudioElements.every(clip => clip.paused) && win.fixtureMediaPlays.length === plays && get('#clinic-dialog').open, 'SFX désactivés : action fonctionnelle, aucune lecture native')
+  const slider = get('#audio-volume')
+  slider.value = '37'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
+  check(win.fixtureAudioElements.every(clip => clip.paused && near(clip.volume, .185)) && near(gain.value, .2405), 'volume mis à jour sans réactiver SFX, avec gain carte +30 %')
+  slider.value = '0'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
+  get('#sfx-toggle').click()
+  sound(() => get('#clinic-back').click(), ['back'], 'retour à volume nul')
+  check(win.fixtureAudioElements.every(clip => clip.volume === 0) && gain.value === 0 && !get('#clinic-dialog').open, 'volume nul : aucun son audible, action conservée')
+  slider.value = '100'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
+  check(near(gain.value, .65) && win.fixtureMusic.sources.find(item => item.starts && !item.stops).node === source, 'SFX et volume ne redémarrent pas la BGM carte')
+  report('MP3 confirm/back réellement joués ; SFX désactivés et volume nul respectés ; BGM et hausse de 30 % préservées')
+
+  sound(() => first.click(), ['confirm'], 'mission avant choix équipe')
+  sound(() => get('#world-launch').click(), ['confirm'], 'lancement équipe sans double SFX de fermeture')
+  sound(() => get('[data-team-unit]').click(), ['confirm'], 'sélection équipe existante')
+  sound(() => get('#team-back').click(), ['back'], 'retour équipe existant')
+  await until(() => !get('#world-map-host').hidden, 'retour carte après contrôle équipe')
+  sound(() => get('#world-back').click(), ['back'], 'retour menu principal existant')
+  sound(() => get('#menu-world-map').click(), [], 'entrée depuis menu principal inchangée')
+  await until(() => !get('#world-map-host').hidden, 'carte rouverte')
+  report('Transitions carte/équipe/menu : sons existants conservés une seule fois, nettoyage interne silencieux')
+
+  get('.world-capital[data-mission=true]').click()
+  get('#world-launch').click()
+  for (const button of all('[data-team-unit]')) if (!button.disabled && button.getAttribute('aria-pressed') !== 'true') button.click()
+  sound(() => get('#start-mission').click(), ['confirm'], 'départ mission sans son doublé')
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'déploiement visible')
+  const game = win.economyFixture.game
+  for (const unit of [...game.pendingDeployment]) {
+    const destination = all('.tile--deployment .tile-button').find(button => !game.map[Number(button.dataset.row)][Number(button.dataset.column)].unit)
+    check(destination && game.pendingDeployment.includes(unit), 'case de déploiement libre disponible')
+    destination.click()
+  }
+  const friendly = all('.tile-button').find(button => game.map[Number(button.dataset.row)][Number(button.dataset.column)].unit?.teamID === 0)
+  friendly.click()
+  check(get('#action-feedback').textContent.includes('Unité sélectionnée'), 'une unité doit être sélectionnée avant de quitter')
+  get('#quit-match').click()
+  await until(() => !get('#world-map-host').hidden, 'retour carte avec ancienne sélection de combat')
+  hover(get('.world-capital[data-mission=true]'))
+  const hiddenBoard = get('#map-table').innerHTML, feedback = get('#action-feedback').textContent
+  sound(() => image.click(), ['back'], 'clic vide après mission quittée : un seul son de fermeture')
+  check(card.hidden && get('#map-table').innerHTML === hiddenBoard && get('#action-feedback').textContent === feedback, 'la fermeture de vignette ne doit pas modifier le combat masqué')
+  report('Mission quittée avec unité sélectionnée : fermeture de vignette unique, sans désélection ni rendu du combat masqué')
+  check(win.fixtureErrors.length === 0, `erreurs du jeu : ${win.fixtureErrors}`)
+  status.textContent = `PASS — ${results.children.length} groupes clics et SFX carte du monde`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally {
+  win?.fixtureMusic?.controller?.setEnabled(false)
+}
+</script>
+</html>

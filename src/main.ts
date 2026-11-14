@@ -1441,7 +1441,7 @@ async function openWorldMap(refresh = false) {
         worldScreen!.close()
         openTeamSelection()
         sounds.play('confirm')
-      }, closeWorldMap)
+      }, closeWorldMap, undefined, cue => sounds.play(cue))
     } catch (error) {
       document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'La carte du monde n’a pas pu être chargée. Réessayez.'
       console.error(error)
@@ -1738,7 +1738,7 @@ app.addEventListener('contextmenu', (event) => {
   else if (optionsDialog.open) closeOptions()
   else if (teamDialog.open) returnToObjectives()
   else if (objectiveDialog.open) closeObjectivePicker()
-  else if (!worldMapHost.hidden) closeWorldMap()
+  else if (!worldMapHost.hidden) return
   else if (settings.open) {
     settings.open = false
     sounds.play('back')
@@ -1759,7 +1759,7 @@ function isSimpleLeftClick(event: MouseEvent): boolean {
 app.addEventListener('click', (event) => {
   const target = event.target as Element
   const fromControl = event.composedPath().some((node) => node instanceof Element && node.matches('button, summary, input, label, select, textarea, dialog, a'))
-  if (playback.busy || fromControl || !selected) return
+  if (!worldMapHost.hidden || playback.busy || fromControl || !selected) return
   const team = game.map[selected.row]?.[selected.column]?.unit?.teamID
   if (team !== 0 && (team !== 1 || !isSimpleLeftClick(event) || target.closest('details'))) return
   selected = null

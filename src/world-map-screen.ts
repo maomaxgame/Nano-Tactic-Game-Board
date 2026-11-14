@@ -27,7 +27,7 @@ const objectiveEmblems = {
   escort: '<circle cx="8" cy="8" r="3"/><path d="M2 21v-4c0-6 12-6 12 0v4M7 27h7c7 0 7-15 12-15h4m-4-4 4 4-4 4"/>',
 }
 
-export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldMission) => void, back: () => void, progress?: PlayerProgress) {
+export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldMission) => void, back: () => void, progress?: PlayerProgress, playSound: (cue: 'confirm' | 'back') => void = () => {}) {
   let currentProgress = progress
   host.innerHTML = `
     <main class="world-screen" id="world-map-screen" lang="fr" aria-labelledby="world-title">
@@ -246,6 +246,42 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     points.forEach(point => point.setAttribute('aria-expanded', 'false'))
   }
 
+  function closeOutsideCard(event: MouseEvent) {
+    if (host.hidden || card.hidden || panels.some(panel => panel.isOpen) || !(event.target instanceof Node) || card.contains(event.target)) return false
+    closeCard()
+    return true
+  }
+
+  function clickedButton(event: Event) {
+    const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null
+    return button && screen.contains(button) && !button.disabled && !button.closest('[hidden], dialog:not([open])') ? button : null
+  }
+
+  document.addEventListener('click', event => {
+    if (closeOutsideCard(event) && !clickedButton(event)) playSound('back')
+  }, true)
+  document.addEventListener('contextmenu', event => {
+    if (host.hidden || panels.some(panel => panel.isOpen)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!closeOutsideCard(event)) return
+    const button = clickedButton(event)
+    if (button && button.id !== 'world-back') button.click()
+    else playSound('back')
+  }, true)
+
+  // Panel actions can replace or disable their button before the event bubbles.
+  screen.addEventListener('click', event => {
+    if (host.hidden) return
+    const button = clickedButton(event)
+    if (!button || button.getAttribute('aria-disabled') === 'true' || button.matches('#world-launch, #world-back')) return
+    playSound(button.matches('#world-card-close, .clinic-close, [id$="-back"], #upgrade-confirm-cancel, [data-clinic-withdraw]') ? 'back' : 'confirm')
+  }, true)
+  for (const type of ['cancel', 'contextmenu']) screen.addEventListener(type, event => {
+    const dialog = event.target instanceof Element ? event.target.closest('dialog') : null
+    if (dialog?.open && !host.hidden) playSound('back')
+  }, true)
+
   function showCard(point: HTMLButtonElement) {
     const mission = missions.find(item => item.region.id === point.dataset.region)
     if (!mission) return
@@ -319,7 +355,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     if (event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
-    if (!card.hidden) closeCard(true)
+    if (!card.hidden) { closeCard(true); playSound('back') }
     else back()
   })
   const position = () => { positionMarkers(); positionCard() }
