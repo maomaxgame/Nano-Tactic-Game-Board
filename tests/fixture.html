@@ -31,17 +31,21 @@ SoundEffects.prototype.play = function(cue) {
 const query = new URLSearchParams(location.search)
 if (query.has('music')) {
   const { BattleMusic } = await import('/src/music.ts')
-  const music = window.fixtureMusic = { controller: null, contexts: [], sources: [], gains: [], decodes: 0 }
+  const music = window.fixtureMusic = { controller: null, contexts: [], sources: [], gains: [], decodes: 0, buffers: [] }
   const setPlaying = BattleMusic.prototype.setPlaying
-  BattleMusic.prototype.setPlaying = function(playing) {
+  BattleMusic.prototype.setPlaying = function(...args) {
     music.controller = this
-    return setPlaying.call(this, playing)
+    return setPlaying.apply(this, args)
   }
   const NativeContext = window.AudioContext
   window.AudioContext = query.get('music') === 'blocked' ? function() { throw new Error('Web Audio deliberately unavailable') } : class extends NativeContext {
     constructor(...args) { super(...args); music.contexts.push(this) }
     createGain() { const gain = super.createGain(); music.gains.push(gain); return gain }
-    decodeAudioData(...args) { music.decodes++; return super.decodeAudioData(...args) }
+    decodeAudioData(...args) {
+      music.decodes++
+      const bytes = args[0].byteLength
+      return super.decodeAudioData(...args).then(buffer => { music.buffers.push({ buffer, bytes }); return buffer })
+    }
     createBufferSource() {
       const node = super.createBufferSource()
       const record = { node, starts: 0, stops: 0 }
@@ -78,7 +82,8 @@ if (query.get('audio') === 'blocked') {
     return clip
   }
 }
-await import(/* @vite-ignore */ `/tests/game-main.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}&run=${Date.now()}`)
+const main = query.get('fixture') === 'music-context' ? 'economy-main' : 'game-main'
+await import(/* @vite-ignore */ `/tests/${main}.ts?fixture=${encodeURIComponent(query.get('fixture') ?? 'authored')}&run=${Date.now()}`)
 while (document.querySelector('#map-table').getAttribute('aria-busy') === 'true') await new Promise((resolve) => setTimeout(resolve, 16))
 if (query.has('capture')) {
   const { ActionPlayback } = await import('/src/combat-animation.ts')

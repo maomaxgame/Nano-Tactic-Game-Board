@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BGM par écran et type de combat</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:800px;border:1px solid #82998e}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Vérification en cours…</h1>
+<ol id="results"></ol>
+<iframe title="Jeu : transitions musicales" src="/tests/fixture.html?fixture=music-context&amp;music=tracked"></iframe>
+<script type="module">
+import { createGame } from '/src/game.ts'
+import { createScenario } from '/src/map.ts'
+import { WORLD_REGIONS } from '/src/world-map.ts'
+
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+let doc, win, music, api
+const get = selector => doc.querySelector(selector)
+const active = () => music.sources.filter(source => source.starts && !source.stops)
+const bytes = {}
+function trackIs(track) {
+  const sources = active()
+  return sources.length === 1 && sources[0].node.loop && music.buffers.some(decoded => decoded.bytes === bytes[track] && decoded.buffer === sources[0].node.buffer)
+}
+async function visibility(hidden) {
+  Object.defineProperty(doc, 'hidden', { configurable: true, value: hidden })
+  doc.dispatchEvent(new win.Event('visibilitychange'))
+  await until(() => hidden ? active().length === 0 && music.contexts[0].state === 'suspended' : trackIs('world-map'), 'visibilité de la map-monde')
+  delete doc.hidden
+}
+async function launch(objective) {
+  await api.showOffers([{ region: WORLD_REGIONS[0], game: createGame(createScenario(), () => 0, true, objective, 1) }])
+  await until(() => trackIs('world-map'), 'BGM de la map-monde avant mission')
+  get('.world-capital[data-mission=true]').click()
+  get('#world-launch').click()
+  check(get('#team-dialog').open && active().length === 0, 'la sélection des unités doit arrêter la BGM de la map-monde')
+  for (const button of [...doc.querySelectorAll('[data-team-unit]')].slice(0, 4)) if (button.getAttribute('aria-pressed') !== 'true') button.click()
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'combat affiché')
+  await until(() => trackIs(objective === 'boss' ? 'boss' : 'battle'), `BGM ${objective}`)
+}
+async function finish() {
+  api.finish(0)
+  await until(() => !get('#battle-result').hidden && active().length === 0, 'fin de combat sans BGM')
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden && trackIs('world-map'), 'retour à la map-monde')
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady && frame.contentWindow.economyFixture, 'jeu chargé')
+  win = frame.contentWindow; doc = frame.contentDocument; music = win.fixtureMusic; api = win.economyFixture
+  for (const [track, name] of Object.entries({ battle: 'battle-bgm', 'world-map': 'menu-map-monde-bgm-v1', boss: 'battle-boss-bgm-v1' })) {
+    const response = await fetch(`/src/assets/music/${name}.mp3`)
+    check(response.ok, `MP3 ${track} accessible`)
+    bytes[track] = (await response.arrayBuffer()).byteLength
+  }
+  check(!get('#main-menu').hidden && active().length === 0 && music.contexts.length === 0, 'menu principal initial sans musique ni contexte audio')
+  doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+  check(music.contexts.length === 0, 'un événement synthétique ne doit pas déverrouiller le son')
+  music.controller.unlock()
+  check(music.contexts.length === 0, 'déverrouiller au menu ne doit pas lancer de musique')
+  get('#menu-world-map').click()
+  await until(() => !get('#world-map-host').hidden, 'map-monde visible')
+  await until(() => trackIs('world-map'), 'la map-monde doit jouer sa BGM dédiée')
+  report('Menu principal silencieux ; MP3 de la map-monde décodé et joué en boucle après activation')
+
+  const mapBuffer = active()[0].node.buffer
+  await visibility(true)
+  await visibility(false)
+  check(active()[0].node.buffer === mapBuffer, 'la reprise doit réutiliser le buffer de la map-monde')
+  const source = active()[0].node
+  const slider = get('#audio-volume')
+  slider.value = '40'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
+  check(Math.abs(music.gains[0].gain.value - .2) < .000001 && active()[0].node === source, 'volume global appliqué sans redémarrer la piste')
+  report('Masquage/reprise et volume global préservés pour la map-monde')
+
+  for (let i = 0; i < 4; i++) {
+    get('#world-back').click()
+    check(!get('#main-menu').hidden && active().length === 0, 'retour immédiat au menu sans BGM')
+    get('#menu-world-map').click()
+  }
+  await until(() => trackIs('world-map'), 'navigation rapide terminée')
+  check(music.contexts.length === 1, 'un seul contexte après navigation répétée')
+  report('Navigations rapides menu/map-monde : arrêt immédiat et une seule source active')
+
+  await launch('defend-building-timed')
+  check(Math.abs(music.gains[0].gain.value - .2) < .000001, 'volume conservé en combat ordinaire')
+  await finish()
+  report('Combat ordinaire : BGM historique ; résultat silencieux ; retour à la BGM de la map-monde')
+
+  await launch('mini-boss')
+  await finish()
+  await launch('boss')
+  check(music.contexts.length === 1 && active().length === 1, 'boss final sans deuxième contexte ni superposition')
+  get('#music-toggle').click()
+  await until(() => active().length === 0, 'boss final avec musique désactivée')
+  api.finish(0)
+  get('#new-match').click()
+  await until(() => !get('#world-map-host').hidden, 'retour map-monde avec BGM désactivée')
+  check(active().length === 0 && get('#music-toggle').getAttribute('aria-pressed') === 'false', 'désactivation conservée entre boss et map-monde')
+  slider.value = '0'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
+  get('#music-toggle').click()
+  await until(() => trackIs('world-map'), 'BGM réactivée sur la piste actuelle')
+  check(music.gains[0].gain.value === 0, 'réactivation à volume nul conservé')
+  report('Mini-boss : BGM historique ; boss final : MP3 dédié ; désactivation et volume nul conservés entre écrans')
+
+  get('#sfx-toggle').click()
+  check(trackIs('world-map'), 'désactiver les SFX ne doit pas arrêter la musique')
+  get('#world-back').click()
+  check(active().length === 0 && !get('#main-menu').hidden, 'menu principal final sans BGM')
+  get('#music-toggle').click(); get('#music-toggle').click()
+  await new Promise(requestAnimationFrame)
+  check(active().length === 0, 'réactiver la BGM au menu principal ne doit rien jouer')
+  check(music.decodes === 3 && music.contexts.length === 1, 'trois buffers mis en cache et un contexte pour tous les parcours')
+  check(win.fixtureErrors.length === 0, `erreurs du jeu : ${win.fixtureErrors}`)
+  report('SFX indépendants ; menu principal toujours silencieux ; trois pistes décodées une seule fois ; aucune erreur JS')
+  status.textContent = `PASS — ${results.children.length} groupes BGM contextuelles`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally {
+  music?.controller.setEnabled(false)
+}
+</script>
+</html>

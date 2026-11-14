@@ -3,9 +3,10 @@ import * as audio from './music.js'
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
+type MusicTrack = 'battle' | 'world-map' | 'boss'
 const api = audio as unknown as {
-  BattleMusic: new (createContext?: () => AudioContext, loadAudio?: () => Promise<ArrayBuffer>) => {
-    preload(): Promise<void>, unlock(): void, setPlaying(playing: boolean): void, setEnabled(enabled: boolean): void, setVolume(volume: number): void
+  BattleMusic: new (createContext?: () => AudioContext, loadAudio?: (track: MusicTrack) => Promise<ArrayBuffer>) => {
+    preload(track?: MusicTrack): Promise<void>, unlock(): void, setPlaying(playing: boolean, track?: MusicTrack): void, setEnabled(enabled: boolean): void, setVolume(volume: number): void
   }
 }
 assert(typeof api.BattleMusic === 'function', 'battle music controller must exist')
@@ -13,15 +14,18 @@ const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(
 
 function harness() {
   const sources: { loop: boolean, buffer: AudioBuffer | null, starts: number, stops: number, disconnects: number }[] = []
-  const state = { contexts: 0, fetches: 0, decodes: 0, resumes: 0, gain: 1, status: 'suspended', failFetch: false, failDecode: false, failResume: false, failStart: false, file: null as Promise<ArrayBuffer> | null }
-  const buffer = { duration: 64, length: 2822400, numberOfChannels: 2, sampleRate: 44100 } as AudioBuffer
+  const state = { contexts: 0, fetches: 0, decodes: 0, resumes: 0, gain: 1, status: 'suspended', failFetch: false, failDecode: false, failResume: false, failStart: false, file: null as Promise<ArrayBuffer> | null, decoding: null as Promise<AudioBuffer> | null, files: {} as Partial<Record<MusicTrack, Promise<ArrayBuffer>>>, requests: [] as MusicTrack[] }
+  const format = { duration: 64, length: 2822400, numberOfChannels: 2, sampleRate: 44100 }
+  const buffer = format as AudioBuffer
+  const buffers = { battle: buffer, 'world-map': { ...format, duration: 65 } as AudioBuffer, boss: { ...format, duration: 66 } as AudioBuffer }
+  const sizes = { battle: 8, 'world-map': 16, boss: 24 }
   const context = {
     get state() { return state.status },
     destination: {},
     createGain() { return { gain: { get value() { return state.gain }, set value(value: number) { state.gain = value } }, connect() {} } },
     resume() { state.resumes++; if (state.failResume) return Promise.reject(new Error('Autoplay blocked')); state.status = 'running'; return Promise.resolve() },
     suspend() { state.status = 'suspended'; return Promise.resolve() },
-    decodeAudioData() { state.decodes++; return state.failDecode ? Promise.reject(new Error('Decode failed')) : Promise.resolve(buffer) },
+    decodeAudioData(file: ArrayBuffer) { state.decodes++; return state.failDecode ? Promise.reject(new Error('Decode failed')) : state.decoding ?? Promise.resolve(file.byteLength === 16 ? buffers['world-map'] : file.byteLength === 24 ? buffers.boss : buffer) },
     createBufferSource() {
       const source = {
         loop: false, buffer: null as AudioBuffer | null, starts: 0, stops: 0, disconnects: 0,
@@ -34,11 +38,12 @@ function harness() {
       return source
     },
   } as unknown as AudioContext
-  const music = new api.BattleMusic(() => { state.contexts++; return context }, () => {
+  const music = new api.BattleMusic(() => { state.contexts++; return context }, (track = 'battle') => {
     state.fetches++
-    return state.failFetch ? Promise.reject(new Error('Network failed')) : state.file ?? Promise.resolve(new ArrayBuffer(8))
+    state.requests.push(track)
+    return state.failFetch ? Promise.reject(new Error('Network failed')) : state.files[track] ?? state.file ?? Promise.resolve(new ArrayBuffer(sizes[track]))
   })
-  return { music, state, sources, buffer }
+  return { music, state, sources, buffer, buffers }
 }
 
 const menu = harness()
@@ -133,6 +138,84 @@ assert(pending.sources.length === 0, 'a late fetch/decode must not start music a
 pending.music.setPlaying(true)
 await settle()
 assert(Number(pending.sources.length) === 1 && pending.state.fetches === 1, 'a cancelled load may be reused by the next active battle')
+
+const tracks = harness()
+await tracks.music.preload('world-map')
+tracks.music.setPlaying(true, 'world-map')
+tracks.music.unlock()
+await settle()
+assert(tracks.state.requests.join() === 'world-map' && tracks.sources[0].buffer === tracks.buffers['world-map'], 'world-map playback must reuse its own preload and decoded buffer')
+tracks.music.setVolume(.4)
+for (const track of ['battle', 'boss', 'world-map', 'boss', 'battle'] as const) {
+  const previous = tracks.sources.at(-1)!
+  tracks.music.setPlaying(true, track)
+  assert(previous.stops === 1 && previous.disconnects === 1, 'a track change must stop and disconnect the previous source synchronously')
+  await settle()
+  const active = tracks.sources.filter(source => source.starts > 0 && source.stops === 0)
+  assert(active.length === 1 && active[0].buffer === tracks.buffers[track] && active[0].loop, `only the selected ${track} buffer must loop`)
+  assert(tracks.state.gain === .2 && tracks.state.contexts === 1, 'track switches must preserve the shared context and master volume')
+}
+assert(tracks.state.fetches === 3 && tracks.state.decodes === 3, 'every track must download and decode only once across repeated switches')
+tracks.music.setEnabled(false)
+tracks.music.setPlaying(true, 'world-map')
+tracks.music.unlock()
+await settle()
+assert(tracks.sources.every(source => source.stops === 1), 'changing tracks and activating input must preserve the disabled preference')
+tracks.music.setVolume(0)
+tracks.music.setEnabled(true)
+await settle()
+assert(tracks.sources.at(-1)!.buffer === tracks.buffers['world-map'] && Number(tracks.state.gain) === 0, 're-enabling must use the current track and retained zero volume')
+
+const obsolete = harness()
+let finishOldTrack!: (value: ArrayBuffer) => void
+obsolete.state.files['world-map'] = new Promise(resolve => { finishOldTrack = resolve })
+obsolete.music.setPlaying(true, 'world-map')
+obsolete.music.unlock()
+await settle()
+obsolete.music.setPlaying(true, 'boss')
+await settle()
+finishOldTrack(new ArrayBuffer(16))
+await settle()
+assert(obsolete.sources.length === 1 && obsolete.sources[0].buffer === obsolete.buffers.boss, 'an obsolete world-map load must never play over the selected boss track')
+obsolete.music.setPlaying(true, 'world-map')
+obsolete.music.setPlaying(true, 'battle')
+obsolete.music.setPlaying(true, 'world-map')
+await settle()
+assert(obsolete.sources.filter(source => source.stops === 0).length === 1 && obsolete.sources.at(-1)!.buffer === obsolete.buffers['world-map'], 'rapid A-B-A switches must leave exactly the latest track playing')
+obsolete.music.setPlaying(false)
+await settle()
+assert(obsolete.sources.every(source => source.stops === 1), 'returning to a silent screen must stop every track')
+
+const obsoleteFailure = harness()
+let rejectOldTrack!: (reason: Error) => void
+obsoleteFailure.state.files['world-map'] = new Promise((_resolve, reject) => { rejectOldTrack = reject })
+obsoleteFailure.music.setPlaying(true, 'world-map')
+obsoleteFailure.music.unlock()
+await settle()
+obsoleteFailure.music.setPlaying(true, 'boss')
+await settle()
+rejectOldTrack(new Error('Old track unavailable'))
+await settle()
+obsoleteFailure.music.setPlaying(false)
+obsoleteFailure.music.setPlaying(true, 'boss')
+await settle()
+assert(obsoleteFailure.sources.at(-1)!.buffer === obsoleteFailure.buffers.boss && obsoleteFailure.state.requests.filter(track => track === 'boss').length === 1, 'an obsolete load failure must not invalidate the selected track cache')
+
+const decoding = harness()
+let finishDecode!: (buffer: AudioBuffer) => void
+decoding.state.decoding = new Promise(resolve => { finishDecode = resolve })
+decoding.music.setPlaying(true, 'boss')
+decoding.music.unlock()
+await settle()
+decoding.state.decoding = null
+decoding.music.setPlaying(true, 'world-map')
+await settle()
+finishDecode(decoding.buffers.boss)
+await settle()
+assert(decoding.sources.length === 1 && decoding.sources[0].buffer === decoding.buffers['world-map'], 'a late boss decode must not replace the active world-map source')
+decoding.music.setPlaying(true, 'boss')
+await settle()
+assert(decoding.sources.at(-1)!.buffer === decoding.buffers.boss && decoding.state.decodes === 2, 'a late decoded track must remain cached for the next matching screen')
 
 for (const failure of ['failFetch', 'failDecode', 'failResume', 'failStart'] as const) {
   const retry = harness()

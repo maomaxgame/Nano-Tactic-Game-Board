@@ -331,7 +331,11 @@ function unlockAudio(event: Event) {
 }
 document.addEventListener('pointerdown', unlockAudio, { capture: true })
 document.addEventListener('keydown', unlockAudio, { capture: true })
-function syncMusic() { music.setPlaying(!appShell.hidden && resultPanel.hidden && !document.hidden) }
+function syncMusic() {
+  const track = !mainMenu.hidden ? null : !worldMapHost.hidden ? 'world-map'
+    : !appShell.hidden && resultPanel.hidden ? game.mission.objective === 'boss' ? 'boss' : 'battle' : null
+  music.setPlaying(track !== null && !document.hidden, track ?? 'battle')
+}
 document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
@@ -1389,6 +1393,7 @@ function closeWorldMap() {
   worldOpenRequested = false
   worldScreen?.close()
   mainMenu.hidden = false
+  syncMusic()
   updateMainMenu()
   if (campaignMode) menuContinue.focus()
   else menuWorldMap.focus()
@@ -1536,6 +1541,7 @@ function openTeamSelection() {
   updateTeamSelection()
   if (!teamDialog.open) teamDialog.showModal()
   teamButtons[0]?.focus()
+  syncMusic()
 }
 
 function updateTeamSelection() {

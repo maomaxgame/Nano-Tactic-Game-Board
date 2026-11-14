@@ -1,23 +1,30 @@
-const musicFile = new URL('./assets/music/battle-bgm.mp3?no-inline', import.meta.url).href
+const musicFiles = {
+  battle: new URL('./assets/music/battle-bgm.mp3?no-inline', import.meta.url).href,
+  'world-map': new URL('./assets/music/menu-map-monde-bgm-v1.mp3?no-inline', import.meta.url).href,
+  boss: new URL('./assets/music/battle-boss-bgm-v1.mp3?no-inline', import.meta.url).href,
+}
+
+export type MusicTrack = keyof typeof musicFiles
 
 export class BattleMusic {
   private context: AudioContext | null = null
   private gain: GainNode | null = null
-  private buffer: AudioBuffer | null = null
-  private file: Promise<ArrayBuffer> | null = null
-  private loading: Promise<AudioBuffer> | null = null
+  private track: MusicTrack = 'battle'
+  private tracks = new Map<MusicTrack, {
+    buffer: AudioBuffer | null, file: Promise<ArrayBuffer> | null, loading: Promise<AudioBuffer> | null
+  }>()
   private source: AudioBufferSourceNode | null = null
   private unlocked = false
   private playing = false
   private enabled = true
   private volume = 1
   private createContext: () => AudioContext
-  private loadAudio: () => Promise<ArrayBuffer>
+  private loadAudio: (track: MusicTrack) => Promise<ArrayBuffer>
 
   constructor(
     createContext: () => AudioContext = () => new AudioContext(),
-    loadAudio: () => Promise<ArrayBuffer> = async () => {
-      const response = await fetch(musicFile)
+    loadAudio: (track: MusicTrack) => Promise<ArrayBuffer> = async (track) => {
+      const response = await fetch(musicFiles[track])
       if (!response.ok) throw new Error(`Music request failed: ${response.status}`)
       return response.arrayBuffer()
     },
@@ -26,9 +33,19 @@ export class BattleMusic {
     this.loadAudio = loadAudio
   }
 
-  async preload() {
-    try { await (this.file ??= this.loadAudio()) }
-    catch { this.file = null }
+  private getAudio(track: MusicTrack) {
+    let audio = this.tracks.get(track)
+    if (!audio) {
+      audio = { buffer: null, file: null, loading: null }
+      this.tracks.set(track, audio)
+    }
+    return audio
+  }
+
+  async preload(track: MusicTrack = 'battle') {
+    const audio = this.getAudio(track)
+    try { await (audio.file ??= this.loadAudio(track)) }
+    catch { audio.file = null }
   }
 
   unlock() {
@@ -36,7 +53,11 @@ export class BattleMusic {
     void this.update()
   }
 
-  setPlaying(playing: boolean) {
+  setPlaying(playing: boolean, track: MusicTrack = 'battle') {
+    if (this.track !== track) {
+      this.stopSource()
+      this.track = track
+    }
     this.playing = playing
     void this.update()
   }
@@ -52,18 +73,24 @@ export class BattleMusic {
     if (this.gain) this.gain.gain.value = .5 * this.volume
   }
 
+  private stopSource() {
+    const source = this.source
+    this.source = null
+    try {
+      source?.stop()
+      source?.disconnect()
+    } catch { /* An unavailable source must not interrupt the game. */ }
+  }
+
   private async update() {
     if (!this.playing || !this.enabled) {
-      const source = this.source
-      this.source = null
-      try {
-        source?.stop()
-        source?.disconnect()
-      } catch { /* An unavailable source must not interrupt the game. */ }
+      this.stopSource()
       try { await this.context?.suspend() } catch { /* Suspending unavailable audio is harmless. */ }
       return
     }
     if (!this.unlocked || this.source && this.context?.state === 'running') return
+    const track = this.track
+    const audio = this.getAudio(track)
     try {
       if (!this.context) {
         const context = this.createContext()
@@ -75,10 +102,10 @@ export class BattleMusic {
       }
       const context = this.context
       await context.resume()
-      if (!this.playing || !this.enabled || context.state !== 'running') return
-      const buffer = this.buffer ?? await (this.loading ??= (this.file ??= this.loadAudio()).then((file) => context.decodeAudioData(file.slice(0))))
-      this.buffer = buffer
-      if (!this.playing || !this.enabled || this.source || context.state !== 'running') return
+      if (!this.playing || !this.enabled || track !== this.track || context.state !== 'running') return
+      const buffer = audio.buffer ?? await (audio.loading ??= (audio.file ??= this.loadAudio(track)).then((file) => context.decodeAudioData(file.slice(0))))
+      audio.buffer = buffer
+      if (!this.playing || !this.enabled || track !== this.track || this.source || context.state !== 'running') return
       const source = context.createBufferSource()
       source.buffer = buffer
       source.loop = true
@@ -90,8 +117,8 @@ export class BattleMusic {
       this.source = source
     } catch {
       // Retry failed loading or playback on the next input without blocking combat.
-      this.loading = null
-      this.file = null
+      audio.loading = null
+      audio.file = null
     }
   }
 }
