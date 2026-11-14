@@ -57,6 +57,7 @@ export class BattleMusic {
     if (this.track !== track) {
       this.stopSource()
       this.track = track
+      this.setVolume(this.volume)
     }
     this.playing = playing
     void this.update()
@@ -70,7 +71,7 @@ export class BattleMusic {
   setVolume(volume: number) {
     if (!Number.isFinite(volume)) return
     this.volume = Math.max(0, Math.min(1, volume))
-    if (this.gain) this.gain.gain.value = .5 * this.volume
+    if (this.gain) this.gain.gain.value = (this.track === 'world-map' ? .65 : .5) * this.volume
   }
 
   private stopSource() {
@@ -95,10 +96,10 @@ export class BattleMusic {
       if (!this.context) {
         const context = this.createContext()
         const gain = context.createGain()
-        gain.gain.value = .5 * this.volume
         gain.connect(context.destination)
         this.context = context
         this.gain = gain
+        this.setVolume(this.volume)
       }
       const context = this.context
       await context.resume()

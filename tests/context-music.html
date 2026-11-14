@@ -63,6 +63,7 @@ async function finish() {
   await until(() => !get('#battle-result').hidden && active().length === 0, 'fin de combat sans BGM')
   get('#new-match').click()
   await until(() => !get('#world-map-host').hidden && trackIs('world-map'), 'retour à la map-monde')
+  check(Math.abs(music.gains[0].gain.value - .26) < .000001, 'le retour à la map-monde doit rétablir son gain majoré de 30 % au volume global conservé')
 }
 try {
   await until(() => frame.contentWindow.fixtureReady && frame.contentWindow.economyFixture, 'jeu chargé')
@@ -80,6 +81,7 @@ try {
   get('#menu-world-map').click()
   await until(() => !get('#world-map-host').hidden, 'map-monde visible')
   await until(() => trackIs('world-map'), 'la map-monde doit jouer sa BGM dédiée')
+  check(Math.abs(music.gains[0].gain.value - .65) < .000001, 'la map-monde doit appliquer un gain de 0,65, soit 30 % de plus que le gain de combat historique')
   report('Menu principal silencieux ; MP3 de la map-monde décodé et joué en boucle après activation')
 
   const mapBuffer = active()[0].node.buffer
@@ -89,7 +91,7 @@ try {
   const source = active()[0].node
   const slider = get('#audio-volume')
   slider.value = '40'; slider.dispatchEvent(new win.Event('input', { bubbles: true }))
-  check(Math.abs(music.gains[0].gain.value - .2) < .000001 && active()[0].node === source, 'volume global appliqué sans redémarrer la piste')
+  check(Math.abs(music.gains[0].gain.value - .26) < .000001 && active()[0].node === source, 'volume global et hausse de 30 % appliqués sans redémarrer la piste')
   report('Masquage/reprise et volume global préservés pour la map-monde')
 
   for (let i = 0; i < 4; i++) {
@@ -109,6 +111,7 @@ try {
   await launch('mini-boss')
   await finish()
   await launch('boss')
+  check(Math.abs(music.gains[0].gain.value - .2) < .000001, 'le gain du boss final doit rester inchangé au volume global conservé')
   check(music.contexts.length === 1 && active().length === 1, 'boss final sans deuxième contexte ni superposition')
   get('#music-toggle').click()
   await until(() => active().length === 0, 'boss final avec musique désactivée')
