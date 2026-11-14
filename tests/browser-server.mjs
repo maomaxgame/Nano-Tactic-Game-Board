@@ -44,6 +44,7 @@ const server = await createServer({
       if (path.endsWith('/game-main.ts')) {
         this.addWatchFile(`${root}src/main.ts`)
         const source = await readFile(`${root}src/main.ts`, 'utf8') + `
+          window.fixtureRender = () => renderMap()
           if (!${JSON.stringify(mode)}.startsWith('objectives')) {
             // Existing combat fixtures keep their authored startup; objective fixtures test the real picker.
             objectiveDialog.close()

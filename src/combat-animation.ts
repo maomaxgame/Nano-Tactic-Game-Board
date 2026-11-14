@@ -42,10 +42,23 @@ export function previewBadgePositions(boxes: BadgeBounds[], viewport: BadgeBound
       .filter((left) => left >= viewport.left && left + width <= viewport.right)
     const tops = [box.top, viewport.top, ...placed.flatMap((other) => [other.top - height - 2, other.bottom + 2])]
       .filter((top) => top >= viewport.top && top + height <= viewport.bottom)
-    const distance = ({ left, top }: { left: number, top: number }) => Math.abs(left - box.left) + Math.abs(top - box.top)
-    const candidates = lefts.flatMap((left) => tops.map((top) => ({ left, top }))).sort((a, b) => distance(a) - distance(b))
-    const { left, top } = candidates.find(({ left, top }) => placed.every((other) => left + width <= other.left || left >= other.right || top + height <= other.top || top >= other.bottom))
-      ?? { left: viewport.left, top: Math.max(viewport.top, ...placed.map((other) => other.bottom + 2)) }
+    const orderedLefts = [...new Set(lefts)].sort((a, b) => Math.abs(a - box.left) - Math.abs(b - box.left))
+    const orderedTops = [...new Set(tops)].sort((a, b) => Math.abs(a - box.top) - Math.abs(b - box.top))
+    let nearest: { left: number, top: number } | undefined
+    let distance = Infinity
+    for (const left of orderedLefts) {
+      const dx = Math.abs(left - box.left)
+      if (dx >= distance) break
+      for (const top of orderedTops) {
+        const candidateDistance = dx + Math.abs(top - box.top)
+        if (candidateDistance >= distance) break
+        if (placed.every((other) => left + width <= other.left || left >= other.right || top + height <= other.top || top >= other.bottom)) {
+          nearest = { left, top }
+          distance = candidateDistance
+        }
+      }
+    }
+    const { left, top } = nearest ?? { left: viewport.left, top: Math.max(viewport.top, ...placed.map((other) => other.bottom + 2)) }
     placed.push({ left, top, right: left + width, bottom: top + height })
     return { left, top }
   })

@@ -35,6 +35,10 @@ try {
   const placeArmy = () => { for (const row of [2, 4, 6, 8]) cell(row, 0).click() }
   check(get('#unit-roster'), 'friendly unit roster must exist')
   await until(deployReady, 'enemy arrival followed by editable deployment')
+  cell(2, 1).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(get('.deployment-ghost'), 'hovering a deployment cell must show the unit preview')
+  get('.map-scroll').dispatchEvent(new win.Event('scroll'))
+  check(win.fixtureErrors.length === 0, 'scrolling with a deployment ghost must preserve indicator layout without runtime errors')
   placeArmy()
   check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden, 'all friendly units stay listed without a selected card')
   check(get('#end-turn').disabled && get('#undo-move').disabled, 'combat controls must be locked during deployment')

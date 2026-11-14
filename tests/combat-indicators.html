@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Combat indicator browser checks</title>
+<style>body{margin:16px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{display:block;width:1200px;height:800px;border:1px solid #52605b}li{margin:5px 0}</style>
+<h1 id="status" role="status">Running combat indicator checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Combat indicator game fixture"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => {
+  const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item)
+}
+const until = async (predicate, message) => {
+  const start = performance.now()
+  while (!predicate()) {
+    check(performance.now() - start < 20000, `Timed out: ${message}`)
+    await new Promise(requestAnimationFrame)
+  }
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady, 'fixture ready')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const bar = (row, column) => cell(row, column).querySelector('.tile-health--1')
+  const text = (row, column) => bar(row, column)?.textContent.trim()
+  const render = () => win.fixtureRender()
+  const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
+  const unit = (unitID, teamID, health, maxHealth) => ({ unitID, teamID, health, maxHealth, moved: false, attacked: false })
+  for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
+  Object.assign(game, { turn: 0, winner: null, enemyIntents: [] })
+  Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
+  game.map[2][1].unit = unit(1, 0, 7, 7)
+  game.map[2][2].unit = unit(0, 1, 12, 20)
+  render()
+  check(text(2, 2) === '12 / 20 PV', `enemy health must be visible without selection: got ${JSON.stringify(text(2, 2))}`)
+  check(parseFloat(bar(2, 2).style.getPropertyValue('--health')) === 60, '12/20 health fill must be 60%')
+  check(cell(2, 2).getAttribute('aria-label').includes('12/20 PV'), 'existing accessible health description must remain')
+  report('Exact current/maximum health appears without hover or selection')
+
+  // A real Rifle deals three damage; keep the combat engine in this check.
+  win.fixtureValidateMovement(2, 1)
+  cell(2, 2).click()
+  await until(() => text(2, 2) === '9 / 20 PV', 'three damage reflected in enemy label')
+  check(parseFloat(bar(2, 2).style.getPropertyValue('--health')) === 45, '9/20 health fill must be 45%')
+  await until(ready, 'attack complete')
+  report('Real three-damage attack updates both numeric text and bar fill')
+
+  for (const health of [20, 1, 9, 11]) {
+    game.map[2][2].unit.health = health
+    render()
+    check(text(2, 2) === `${health} / 20 PV`, 'full, nearly empty and increased health must redraw from current state')
+  }
+  report('Full, one-HP and healed values redraw without stale text')
+
+  const enemies = [[0, 5], [1, 4], [2, 6], [3, 5], [4, 4], [7, 20], [8, 25], [9, 30], [10, 150]]
+  enemies.forEach(([unitID, maxHealth], index) => { game.map[4][index + 1].unit = unit(unitID, 1, maxHealth, maxHealth) })
+  Object.assign(game.map[4][3], { buildingID: 1, buildingHealth: 4 })
+  render()
+  enemies.forEach(([, maxHealth], index) => check(text(4, index + 1) === `${maxHealth} / ${maxHealth} PV`, 'each enemy type, including bosses, must use its own maximum'))
+  report('All enemy combat types, building occupants and three-digit bosses show their own health')
+
+  const map = doc.querySelector('.map-scroll')
+  const baseSize = parseFloat(map.style.getPropertyValue('--tile-size'))
+  for (const width of [1200, 390]) {
+    frame.style.width = `${width}px`
+    await until(() => doc.documentElement.clientWidth === width, 'viewport resized')
+    for (const zoom of [.5, 1, 2]) {
+      const desired = (width === 390 ? 28 : baseSize) * zoom
+      const wheel = deltaY => map.dispatchEvent(new win.WheelEvent('wheel', { deltaY, clientX: 150, clientY: 200, bubbles: true, cancelable: true }))
+      for (let step = 0; step < 12; step++) wheel(1000)
+      for (let target = .5; target < zoom - .00001;) {
+        const delta = Math.min(120, Math.log(zoom / target) / .0015)
+        wheel(-delta)
+        target *= Math.exp(delta * .0015)
+      }
+      await until(() => Math.abs(parseFloat(map.style.getPropertyValue('--tile-size')) - desired) < .01, 'zoom settled')
+      for (let index = 0; index < enemies.length; index++) {
+        const healthBar = bar(4, index + 1), rect = healthBar.getBoundingClientRect()
+        const style = win.getComputedStyle(healthBar)
+        check(rect.width > 0 && rect.height >= 12 && parseFloat(style.fontSize) >= 9, 'enemy health must stay readable at every supported zoom')
+        const label = healthBar.querySelector('b').getBoundingClientRect()
+        check(label.left >= rect.left && label.right <= rect.right + 1, `health text must fit its bar at ${width}px / ${zoom}: ${text(4, index + 1)}`)
+        check(style.pointerEvents === 'none', 'health overlay must not intercept targeting')
+        const [, offsetY = 0] = healthBar.style.translate.split(' ').map(value => parseFloat(value) || 0)
+        if (style.visibility === 'visible') check(offsetY <= .01, 'crowded in-board labels must stay above their anchors so foreground ground tiles cannot hide them')
+        const fill = healthBar.firstElementChild.getBoundingClientRect()
+        check(fill.width > 0 && Math.abs(fill.height - healthBar.clientHeight) < 1, 'graphical fill must remain inside the labelled bar')
+      }
+      const viewport = map.getBoundingClientRect()
+      const boxes = enemies.flatMap((_, index) => {
+        const origin = cell(4, index + 1).getBoundingClientRect()
+        return origin.right > viewport.left && origin.left < viewport.right && origin.bottom > viewport.top && origin.top < viewport.bottom ? [bar(4, index + 1).getBoundingClientRect()] : []
+      })
+      for (let first = 0; first < boxes.length; first++) for (let second = first + 1; second < boxes.length; second++) {
+        const a = boxes[first], b = boxes[second]
+        check(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'nearby enemy health labels must not overlap')
+      }
+    }
+  }
+  report('Adjacent enemies, occupied buildings and boss labels fit at desktop/narrow 50–200% zoom')
+
+  game.map[2][2].unit.health = 1
+  game.map[2][1].unit.moved = false
+  game.map[2][1].unit.attacked = false
+  render()
+  win.fixtureValidateMovement(2, 1)
+  cell(2, 2).click()
+  await until(ready, 'lethal attack complete')
+  check(!game.map[2][2].unit && !bar(2, 2), 'defeated enemy must leave no health overlay')
+  report('Defeated enemies leave no stale health bar')
+
+  frame.style.width = '1200px'
+  await until(() => doc.documentElement.clientWidth === 1200, 'desktop restored')
+  for (const row of game.map) for (const value of row) value.unit = null
+  Object.assign(game, { turn: 0, winner: null, enemyIntents: [] })
+  const equipped = (unitID, health, maxHealth, upgrades, rosterId) => ({ ...unit(unitID, 0, health, maxHealth), upgrades, rosterId })
+  game.map[6][1].unit = equipped(0, 5, 5, [null, null], 'none')
+  game.map[6][2].unit = equipped(1, 7, 7, ['power', null], 'one')
+  game.map[6][3].unit = equipped(2, 7, 6, ['movement', 'protection'], 'two')
+  game.map[6][4].unit = equipped(3, 12, 10, ['protection', 'protection'], 'duplicate')
+  game.map[6][5].unit = equipped(4, 4, 4, ['movement', null], 'medic')
+  game.map[6][9].unit = { ...unit(1, 1, 7, 7), upgrades: ['power', null] }
+  Object.assign(game.map[6][4], { buildingID: 1, buildingHealth: 4 })
+  render()
+  const badges = (row, column) => [...cell(row, column).querySelectorAll('.unit-group > .unit-upgrades > .upgrade-badge')]
+  const badgeText = (row, column) => badges(row, column).map(badge => badge.textContent).join(',')
+  check(badges(6, 1).length === 0 && badges(6, 9).length === 0, 'unupgraded players and enemies must not show player upgrade badges')
+  check(badgeText(6, 2) === 'D+', 'one installed power upgrade must appear directly on its player unit')
+  check(badgeText(6, 3) === 'M+,PV+' && badgeText(6, 4) === 'PV+,PV+' && badgeText(6, 5) === 'M+', 'both equipped slots, duplicates and all three types must remain visible')
+  for (const badge of doc.querySelectorAll('.unit-group .upgrade-badge')) {
+    check(win.getComputedStyle(badge).pointerEvents === 'none', 'map badges must not intercept pointer input')
+    check(parseFloat(win.getComputedStyle(badge).height) <= 14, 'map badges must use a compact size without restyling panel badges')
+  }
+  check(doc.querySelector('#unit-roster .upgrade-badge').getAttribute('aria-label').includes('+1 dégât'), 'detailed accessible upgrade descriptions must remain in the roster')
+  report('Only equipped player upgrades appear, including duplicate slots and all existing badge identities')
+
+  cell(6, 2).click()
+  cell(5, 2).click()
+  check(doc.querySelector('#map-table').dataset.stage === 'move', 'real movement must start')
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) check(doc.querySelector('.map-movement .upgrade-badge')?.textContent === 'D+', 'badge must travel inside the animated unit group')
+  await until(ready, 'upgraded player movement finished')
+  check(game.map[5][2].unit.rosterId === 'one' && badgeText(5, 2) === 'D+' && badges(6, 2).length === 0, 'movement must carry badges to the correct unit and clear the source')
+  report('Real movement carries badges through animation and clears the old cell')
+
+  game.map[6][9].unit = null
+  const pusher = { ...unit(3, 1, 10, 10), moved: true }
+  game.map[5][1].unit = pusher
+  game.enemyIntents = [{ attacker: pusher, offset: { row: 0, column: 1 }, order: 1, resolved: false }]
+  render()
+  doc.querySelector('#end-turn').click()
+  await until(() => doc.querySelector('#map-table').dataset.stage === 'push', 'enemy pushes upgraded player')
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) check(doc.querySelector('.map-movement .upgrade-badge')?.textContent === 'D+', 'badge must remain on the unit during push playback')
+  await until(ready, 'push finished')
+  check(game.map[5][3].unit?.rosterId === 'one' && badgeText(5, 3) === 'D+' && badges(5, 2).length === 0, 'a push must preserve equipped badges and remove stale source indicators')
+  report('Enemy pushes preserve upgrade ownership during and after playback')
+
+  cell(6, 4).focus()
+  cell(6, 4).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+  check(doc.activeElement === cell(6, 5), 'keyboard navigation must still focus the next unit')
+  cell(6, 4).click()
+  check(cell(6, 4).getAttribute('aria-pressed') === 'true' && badgeText(6, 4) === 'PV+,PV+', 'selection must preserve both badges on a building occupant')
+  check(win.fixtureErrors.length === 0, `fixture runtime errors: ${win.fixtureErrors}`)
+  report('Keyboard navigation and occupied-building selection work without JavaScript errors')
+  frame.style.width = '390px'
+  await until(() => doc.documentElement.clientWidth === 390, 'narrow edge-pan viewport')
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  game.map = Array.from({ length: 30 }, () => Array.from({ length: 30 }, () => ({ groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })))
+  game.map[15][15].unit = unit(10, 1, 150, 150)
+  game.map[20][15].unit = unit(0, 0, 5, 5)
+  Object.assign(game.map[29][29], { buildingID: 2, buildingHealth: 4 })
+  game.enemyIntents = [{ attacker: game.map[15][15].unit, offset: null, order: 1, resolved: false }]
+  render()
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  const origin = cell(15, 15).getBoundingClientRect(), viewport = map.getBoundingClientRect()
+  map.scrollLeft += origin.left + origin.width / 2 - (viewport.right - 20)
+  map.scrollTop += origin.top - (viewport.top + 90)
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  check(Math.abs(cell(15, 15).getBoundingClientRect().top - viewport.top - 90) < 2, 'edge-pan setup must actually place the boss near the top')
+  const visibleBar = doc.querySelector('.unit-indicator-overlay[data-row="15"][data-column="15"] .tile-health--1') ?? bar(15, 15)
+  const edgeBar = visibleBar.getBoundingClientRect()
+  check(win.getComputedStyle(visibleBar).visibility === 'visible' && visibleBar.textContent.trim() === '150 / 150 PV', 'edge label must remain visibly rendered with exact boss health')
+  window.edgeIndicatorState = { bar: edgeBar.toJSON(), cell: cell(15, 15).getBoundingClientRect().toJSON(), sprite: cell(15, 15).querySelector('.tile-unit').getBoundingClientRect().toJSON(), viewport: viewport.toJSON(), panel: doc.querySelector('.mission-panel').getBoundingClientRect().toJSON() }
+  check(edgeBar.top >= viewport.top && edgeBar.bottom <= viewport.bottom && edgeBar.left >= viewport.left && edgeBar.right <= viewport.right, `panning an enemy near a narrow viewport edge must keep its health visible: ${JSON.stringify(edgeBar.toJSON())}`)
+  report('Edge panning keeps visible boss health within the narrow viewport')
+  doc.querySelector('#map-table').dataset.stage = 'arrival-player'
+  check(win.getComputedStyle(visibleBar).visibility === 'visible', 'already visible enemy health must remain visible while player arrivals hide attack paths')
+  doc.querySelector('#map-table').dataset.stage = 'planning'
+  map.scrollTop -= 180
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  doc.querySelector('#end-turn').click()
+  await until(() => doc.querySelector('.map-movement .piece-unit-10') || win.matchMedia('(prefers-reduced-motion: reduce)').matches && ready(), 'edge boss movement')
+  if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const overlay = () => doc.querySelector('.unit-indicator-overlay:has(.tile-health--1)')
+    check(overlay(), 'movement from a constrained origin to a clear destination must start with a visible SVG health label')
+    const before = overlay().previousElementSibling.getAttribute('d')
+    const movingGroup = doc.querySelector('.map-movement .unit-group')
+    const beforeUnit = movingGroup.getBoundingClientRect().toJSON()
+    await until(() => movingGroup.getAnimations().some(animation => Number(animation.currentTime) > 30), 'edge movement animation advanced')
+    await new Promise(win.requestAnimationFrame)
+    check(overlay() ? overlay().previousElementSibling.getAttribute('d') !== before : win.getComputedStyle(movingGroup.querySelector('.tile-health--1')).visibility === 'visible', `fallback health must follow its unit and restore the local bar when room is available: ${JSON.stringify({ before, after: overlay()?.previousElementSibling.getAttribute('d'), beforeUnit, afterUnit: movingGroup.getBoundingClientRect().toJSON() })}`)
+  }
+  await until(ready, 'edge boss movement finished')
+  check(win.fixtureErrors.length === 0, `edge movement errors: ${win.fixtureErrors}`)
+  report('Edge fallback follows moving enemies without stale labels or tethers')
+  status.dataset.state = 'passed'
+  status.textContent = `PASS — ${results.children.length} combat indicator checks`
+} catch (error) {
+  status.dataset.state = 'failed'
+  status.textContent = `FAIL after ${results.children.length} checks: ${error.message}`
+  console.error(error)
+}
+</script>
+</html>

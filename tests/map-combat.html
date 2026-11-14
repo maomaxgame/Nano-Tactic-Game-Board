@@ -119,14 +119,17 @@ try {
 
   clickCell(3, 3)
   check(stage('aim') && health(3, 3) === 100, 'aim must keep target health unchanged')
+  check(cell(3, 3).querySelector('.tile-health--1').textContent.trim() === '5 / 5 PV', 'numeric enemy health must stay unchanged during aim')
   check(cell(3, 2).querySelector('.tile-unit').dataset.animation === 'attack' && cell(3, 3).querySelector('.tile-unit').dataset.animation === 'idle', 'drawn attack preparation must not injure its target')
   await until(() => stage('travel'), 'attack travel')
   check(health(3, 3) === 100, 'travel must keep target health unchanged')
+  check(cell(3, 3).querySelector('.tile-health--1').textContent.trim() === '5 / 5 PV', 'numeric enemy health must stay unchanged during travel')
   if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     check(win.getComputedStyle(doc.querySelector('.action-connection--travel .action-line')).animationName === 'none', 'reduced motion must keep the active attack trace static')
   }
   await until(() => stage('hit'), 'attack impact')
   check(Math.abs(health(3, 3) - 20) < .001, 'impact must apply exactly four damage to the five-health target')
+  check(cell(3, 3).querySelector('.tile-health--1').textContent.trim() === '1 / 5 PV', 'numeric enemy health must update at impact')
   check(cell(3, 3).querySelector('.tile-unit').dataset.animation === 'hurt', 'actual impact must play the damaged unit drawn hurt poses')
   check(doc.querySelector('.action-connection--hit'), 'impact must connect to the attacker')
   await until(ready, 'player attack completed')

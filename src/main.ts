@@ -562,7 +562,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison', 'collapse'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span></span></span>`
+    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}${cell.unit.teamID === 0 ? upgradeBadges(cell.unit) : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span>${cell.unit.teamID === 1 ? `<b>${cell.unit.health} / ${unitMaxHealth(cell.unit)} PV</b>` : ''}</span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / buildingMaximum * 100}%" aria-hidden="true"><span></span></span>` : ''
@@ -591,6 +591,71 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const routeForest = onEscortRoute && cell.groundTypeID === 3
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
   return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}"${cell.destroyed ? ' aria-disabled="true"' : ''}>${arenaThreat ? '<span class="arena-warning" aria-hidden="true">!</span>' : ''}${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${routeForest ? '' : terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span>${routeForest ? `<span class="tile-content tile-content--route-terrain">${terrain}</span>` : ''}</button></td>`
+}
+
+let indicatorFrame = 0
+
+function positionUnitIndicators() {
+  cancelAnimationFrame(indicatorFrame)
+  const viewport = mapScroll.getBoundingClientRect()
+  const all = Array.from(table.querySelectorAll<HTMLElement>('.tile-health--1, .unit-group > .unit-upgrades, .unit-poison'))
+  all.forEach((indicator) => {
+    indicator.style.translate = 'none'
+    indicator.style.visibility = ''
+    indicator.style.setProperty('--indicator-tether-length', '0px')
+  })
+  const indicators = all.filter((indicator) => {
+    const tile = indicator.closest('.tile')!.getBoundingClientRect()
+    return tile.right > viewport.left && tile.left < viewport.right && tile.bottom > viewport.top && tile.top < viewport.bottom
+  })
+  const boxes = indicators.map((indicator) => indicator.getBoundingClientRect())
+  const sprites = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:has(.tile-health)')).map((group) => {
+    const sprite = group.querySelector('.tile-unit')!.getBoundingClientRect()
+    return { group, left: sprite.left, right: sprite.right, top: group.querySelector('.tile-health')!.getBoundingClientRect().bottom + 2, bottom: sprite.bottom }
+  })
+  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit, .deployment-panel, .game-controls, .enemy-order:not([hidden]), .tile-health:not(.tile-health--1), .preview-badge'), (element) => element.getBoundingClientRect())]
+    .filter((box) => box.right > viewport.left && box.left < viewport.right && box.bottom > viewport.top && box.top < viewport.bottom)
+  const boardBounds = board.getBoundingClientRect()
+  const scale = boardBounds.width / boardExtent(game.map.length, game.map[0].length).width
+  indicators.forEach((indicator, index) => {
+    const box = boxes[index]
+    const ownSprite = indicator.classList.contains('unit-upgrades') ? sprites.find(({ group }) => group === indicator.parentElement) : undefined
+    const blocked = ownSprite ? obstacles.filter((obstacle) => obstacle !== ownSprite) : obstacles
+    // Keep displaced labels above their anchor so nearer ground cannot cover them.
+    const bottom = Math.max(viewport.top + box.height + 4, Math.min(viewport.bottom - 4, box.bottom))
+    let [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom }, blocked)
+    const overlay = position.top + box.height > bottom
+    if (overlay) [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, blocked)
+    obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
+    const dx = position.left - box.left, dy = position.top - box.top
+    indicator.style.translate = `${dx}px ${dy}px`
+    indicator.style.setProperty('--indicator-tether-length', `${Math.hypot(dx, dy)}px`)
+    indicator.style.setProperty('--indicator-tether-angle', `${Math.atan2(-dy, -dx)}rad`)
+    if (overlay) {
+      // The existing SVG layer keeps edge labels above nearer ground when no space remains above their unit.
+      const host = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
+      host.classList.add('unit-indicator-overlay')
+      const tile = indicator.closest('.tile-button')
+      host.setAttribute('data-row', tile?.getAttribute('data-row') ?? '')
+      host.setAttribute('data-column', tile?.getAttribute('data-column') ?? '')
+      host.setAttribute('transform', `translate(${(position.left - boardBounds.left) / scale} ${(position.top - boardBounds.top) / scale}) scale(${1 / scale})`)
+      host.setAttribute('width', String(box.width))
+      host.setAttribute('height', String(box.height))
+      const group = document.createElement('div')
+      group.className = 'unit-group'
+      group.style.opacity = getComputedStyle(indicator.closest('.unit-group')!).opacity
+      const copy = indicator.cloneNode(true) as HTMLElement
+      copy.style.cssText += `; position: relative; top: 0; left: 0; right: auto; transform: none; translate: none; width: ${box.width}px; height: ${box.height}px; font-size: ${getComputedStyle(indicator).fontSize}; --indicator-tether-length: 0px`
+      group.append(copy)
+      host.append(group)
+      const tether = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      tether.setAttribute('class', 'preview-tether unit-indicator-tether')
+      tether.setAttribute('d', `M ${(position.left + box.width / 2 - boardBounds.left) / scale} ${(position.top + box.height / 2 - boardBounds.top) / scale} L ${(box.left + box.width / 2 - boardBounds.left) / scale} ${(box.top + box.height / 2 - boardBounds.top) / scale}`)
+      badgeLayer.append(tether, host)
+      indicator.style.visibility = 'hidden'
+    }
+  })
+  if (table.querySelector('.map-movement') || arrivingTeam !== null) indicatorFrame = requestAnimationFrame(positionAttackPreview)
 }
 
 function positionDamagePreviews() {
@@ -624,6 +689,7 @@ function positionDamagePreviews() {
 
 function positionAttackPreview() {
   positionDamagePreviews()
+  positionUnitIndicators()
   const source = previewedTarget && table.querySelector<HTMLElement>(`[data-row="${previewedTarget.row}"][data-column="${previewedTarget.column}"]`)
   hoverPreview.hidden = !source || buildingPreview.hidden
   if (!source || hoverPreview.hidden) return
@@ -892,6 +958,9 @@ function renderMap(focus?: Position) {
     const parser = document.createElement('tr')
     cells.forEach((row, rowIndex) => row.forEach((markup, column) => {
       if (markup === renderedCells[rowIndex][column]) return
+      // Layout offsets are transient; compare authored content to preserve unchanged sprite nodes.
+      parser.innerHTML = renderedCells[rowIndex][column]
+      const previousContent = parser.firstElementChild!.firstElementChild!.innerHTML
       parser.innerHTML = markup
       const next = parser.firstElementChild as HTMLTableCellElement
       const current = table.tBodies[0].rows[rowIndex].cells[column]
@@ -901,7 +970,7 @@ function renderMap(focus?: Position) {
       for (const { name, value } of nextButton.attributes) {
         if (button.getAttribute(name) !== value) button.setAttribute(name, value)
       }
-      if (button.innerHTML !== nextButton.innerHTML) button.replaceChildren(...nextButton.childNodes)
+      if (previousContent !== nextButton.innerHTML) button.replaceChildren(...nextButton.childNodes)
     }))
   }
   renderedCells = cells
@@ -1003,6 +1072,8 @@ function clearTimers() {
   renderedCells = []
   highlightedEnemyOrder = null
   cancelAnimationFrame(zoomFrame)
+  cancelAnimationFrame(indicatorFrame)
+  indicatorFrame = 0
   zoomFrame = 0
   targetZoom = zoom
   zoomAnchor = null
@@ -1036,6 +1107,7 @@ async function presentArrivals(): Promise<void> {
         { transform: 'translateY(0)', opacity: 1 },
       ], { duration: 450, easing: 'cubic-bezier(.2, .7, .3, 1)', fill: 'both' }))
       animations.push(...arrivals)
+      positionAttackPreview()
       await Promise.all(arrivals.map((animation) => animation.finished.catch(() => {})))
     } })))
   } finally {
@@ -1095,6 +1167,7 @@ function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duratio
     facings.push({ ...facings[facings.length - 1], offset: 1 })
     sprite.animate(facings, timing)
   }
+  positionAttackPreview()
 }
 
 function actionSnapshot() {

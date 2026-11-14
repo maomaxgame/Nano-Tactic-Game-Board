@@ -35,6 +35,16 @@ try {
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
   const selectors = ['.tile-unit', '.unit-group .tile-health']
+  function anchoredBounds(element) {
+    const rect = element.getBoundingClientRect()
+    const [dx = 0, dy = 0] = (element.style.translate || '').split(' ').map(value => parseFloat(value) || 0)
+    if (dx || dy) {
+      const length = parseFloat(element.style.getPropertyValue('--indicator-tether-length'))
+      const angle = parseFloat(element.style.getPropertyValue('--indicator-tether-angle'))
+      check(Math.abs(dx + length * Math.cos(angle)) < 1 && Math.abs(dy + length * Math.sin(angle)) < 1, 'a displaced readable health bar must retain a visible tether to its original unit anchor')
+    }
+    return { left: rect.left - (dx || 0), top: rect.top - (dy || 0), right: rect.right - (dx || 0), bottom: rect.bottom - (dy || 0), width: rect.width, height: rect.height }
+  }
   const atlas = new win.Image(), units = new win.Image()
   atlas.src = '/src/assets/pieces-atlas.webp'
   units.src = '/src/assets/unit-animations.webp'
@@ -59,7 +69,7 @@ try {
     const buildingBounds = opaqueBounds(atlas, column - 2, 1, 4, 4, .14)
     for (const [piece, opaque, health] of [[unit, unitBounds, button.querySelector('.unit-group .tile-health')], [building, buildingBounds, button.querySelector('.tile-health--building')]]) {
       const rect = piece.getBoundingClientRect()
-      const healthBox = health.getBoundingClientRect()
+      const healthBox = anchoredBounds(health)
       const glyphTop = rect.top + rect.height * opaque.top, glyphBottom = rect.top + rect.height * opaque.bottom
       const gap = Math.max(glyphTop - healthBox.bottom, healthBox.top - glyphBottom)
       alignment.push({ row, column, kind: piece.classList.contains('tile-unit') ? 'unit' : 'building', gap: Number(gap.toFixed(2)), size })
@@ -105,7 +115,7 @@ try {
     return selectors.map((selector) => {
       const piece = button.querySelector(selector)
       check(piece, `Missing ${selector} at ${button.dataset.row},${button.dataset.column}`)
-      const rect = piece.getBoundingClientRect()
+      const rect = anchoredBounds(piece)
       return [rect.width, rect.height, rect.left - origin.left, rect.top - origin.top]
     })
   }
