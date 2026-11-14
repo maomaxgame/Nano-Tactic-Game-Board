@@ -332,7 +332,8 @@ function unlockAudio(event: Event) {
 document.addEventListener('pointerdown', unlockAudio, { capture: true })
 document.addEventListener('keydown', unlockAudio, { capture: true })
 function syncMusic() {
-  const track = !mainMenu.hidden ? null : !worldMapHost.hidden ? 'world-map'
+  const track = !mainMenu.hidden ? null
+    : !worldMapHost.hidden || (teamDialog.open && selectedWorldMission !== null) ? 'world-map'
     : !appShell.hidden && resultPanel.hidden ? game.mission.objective === 'boss' ? 'boss' : 'battle' : null
   music.setPlaying(track !== null && !document.hidden, track ?? 'battle')
 }

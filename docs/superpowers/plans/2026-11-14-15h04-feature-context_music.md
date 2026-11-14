@@ -18,7 +18,7 @@
 
 - `MusicTrack` values: `battle`, `world-map`, `boss`. Existing no-argument preload and `setPlaying(true)` retain battle behavior.
 - Copy the supplied MP3s unchanged to `src/assets/music/`; retain original source files. Use Vite `new URL(..., import.meta.url)` assets.
-- World-map BGM plays only while its screen is visible, including its existing contextual dialogs. Team selection is silent because the map has closed and combat has not started.
+- World-map BGM continues without stopping or restarting through its contextual dialogs and the pre-mission character/team selection opened from the world map. Returning from team selection to the map keeps the same active source. Switching to combat selects its appropriate track; the main menu and Test-mode selection remain silent.
 - Final-boss music starts when its combat screen becomes active, including deployment, matching existing battle music timing. Mini-boss missions retain ordinary battle music.
 - Main menu, results, hidden document and page exit stop BGM. Returning to an active screen restores its correct track without overlap.
 - Preserve current volume, independent BGM/SFX switches and existing persistence behavior. Do not add saved audio preferences, fades, controls, dependencies or unrelated refactors.
@@ -57,3 +57,15 @@
 Baseline logs: `../documents/validation/bgm/baseline-{test,lint,build}.log`. Record TDD, branch/main command results, browser reports and production asset evidence alongside these logs. Report actual verification and any remaining limits at completion.
 
 Branch evidence: all six targeted Chrome scenarios passed (30 reported result groups, including a scenario covering 44 mission cards); the production build served all three exact MP3s with HTTP 200, decoded each once, stopped on a real background-tab transition, and played the correct tracks for ordinary, mini-boss and final-boss missions. One shared AudioContext, no runtime errors. Independent review approved without findings. Final local-main results are recorded in `../documents/validation/bgm/verification.json` after the integration gate.
+
+## Follow-up: continuous map music during character selection
+
+User clarification: the world-map BGM must continue throughout character selection before a mission. The prior decision to silence this dialog is superseded.
+
+Files: `src/main.ts` (`syncMusic`), `tests/context-music.html`, and the request document outside the application repository. Keep the existing controller and all other audio behavior.
+
+1. Update the browser regression to require the exact same active source when opening character selection and returning to the world map, then confirm it fails before changing routing.
+2. Include an open team dialog with a selected world mission in the world-map audio context. Keep the main menu and Test-mode picker silent; preserve correct ordinary/mini-boss/final-boss tracks when launching.
+3. Check mute and hidden-tab behavior while selecting characters, then run `pnpm test`, `pnpm lint`, `pnpm build` and muted Google Chrome scenarios `context-music`, `music-integration`, `audio-options` and `menu-flow`. Reuse the branch and locally squash into `main` after checks pass.
+
+Validation evidence for this clarification: `../documents/validation/bgm-team-selection/` and `../documents/validation/bgm/team-*-browser.json`.
