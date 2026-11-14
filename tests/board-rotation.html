@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Board rotation checks</title>
+<style>body{margin:12px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1200px;height:800px;border:0}li{margin:6px}</style>
+<h1 id="status" role="status">Running board rotation checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Rotating tactical board"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'), status=document.querySelector('#status'), results=document.querySelector('#results')
+const check=(value,message)=>{if(!value)throw new Error(message)}
+const report=message=>{const item=document.createElement('li');item.textContent=`PASS: ${message}`;results.append(item)}
+const until=async(predicate,message)=>{const start=performance.now();while(!predicate()){check(performance.now()-start<20000,`Timeout: ${message}`);await new Promise(requestAnimationFrame)}}
+try {
+  await until(()=>frame.contentWindow.fixtureReady,'fixture')
+  const win=frame.contentWindow, doc=frame.contentDocument, game=win.fixtureGame
+  const get=selector=>doc.querySelector(selector), cell=(r,c)=>get(`#map-table [data-row="${r}"][data-column="${c}"]`)
+  const table=get('#map-table'), map=get('.map-scroll')
+  const left=get('#rotate-left'), right=get('#rotate-right')
+  check(left && right,'accessible left and right rotation buttons must exist')
+  check(left.getAttribute('aria-label').includes('90') && right.getAttribute('aria-label').includes('90'),'buttons explain their direction and quarter turn')
+  for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
+  game.map[4][4].unit={unitID:0,teamID:0,health:5,moved:false,attacked:false}
+  game.map[4][6].unit={unitID:1,teamID:1,health:7,moved:false,attacked:false}
+  game.map[9][11].buildingID=2;game.map[9][11].buildingHealth=4
+  game.map[9][0].groundTypeID=3
+  game.enemyIntents=[{attacker:game.map[4][6].unit,offset:{row:0,column:-1},order:1,resolved:false}]
+  win.fixtureRender()
+  cell(4,4).click();cell(4,4).focus()
+  const before=JSON.stringify(game), size=map.style.getPropertyValue('--tile-size')
+  const firstCells=[[0,0],[9,0],[9,11],[0,11]]
+  const nextCells=[[4,5],[3,4],[4,3],[5,4]]
+  for(let rotation=0;rotation<4;rotation++) {
+    check(Number(table.dataset.rotation)===rotation,'orientation follows exact clockwise quarter turns')
+    const first=table.tBodies[0].rows[0].cells[0].firstElementChild
+    check(Number(first.dataset.row)===firstCells[rotation][0] && Number(first.dataset.column)===firstCells[rotation][1],'rectangular view order preserves logical coordinate identity')
+    check(win.getComputedStyle(table).transform!=='none' && win.getComputedStyle(get('.mission-panel')).transform==='none','all orientations keep an isometric map and flat HUD')
+    check(cell(4,4).getAttribute('aria-pressed')==='true','selection survives view changes')
+    cell(4,4).focus()
+    cell(4,4).dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}))
+    check(doc.activeElement===cell(...nextCells[rotation]),'keyboard follows view columns')
+    for(const [r,c] of [[0,0],[0,11],[9,0],[9,11],[4,4]]) {
+      const target=cell(r,c);target.scrollIntoView({block:'center',inline:'center'})
+      const box=target.getBoundingClientRect()
+      const hit=doc.elementFromPoint(box.left+box.width/2,box.top+box.height/2)?.closest('.tile-button')
+      check(hit===target,`view ${rotation}: pointer must identify logical cell ${r},${c}`)
+    }
+    cell(4,4).focus();right.click()
+    check(doc.activeElement===cell(4,4),'rotation restores logical board focus')
+    check(JSON.stringify(game)===before,'view changes preserve complete combat state')
+    check(map.style.getPropertyValue('--tile-size')===size,'rotation preserves zoom')
+  }
+  check(table.dataset.rotation==='0','four right turns return to original orientation')
+  right.click();left.click()
+  check(table.dataset.rotation==='0','opposite rotations cancel exactly')
+  report('Four rectangular isometric views preserve state, selection, focus, pointer coordinates and keyboard direction')
+
+  left.click()
+  cell(4,4).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  cell(4,4).click();cell(4,5).click()
+  await until(()=>table.dataset.stage==='move' || win.matchMedia('(prefers-reduced-motion: reduce)').matches && game.map[4][5].unit,'rotated movement')
+  if(!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    check(right.disabled && left.disabled,'rotation is locked during playback')
+    const mover=get('.map-movement .unit-group'), animation=mover.getAnimations()[0]
+    animation.pause();animation.currentTime=0
+    const a=mover.getBoundingClientRect(), b=cell(4,4).getBoundingClientRect()
+    check(Math.abs(a.left+a.width/2-b.left-b.width/2)<2 && Math.abs(a.top+a.height/2-b.top-b.height/2)<2,'rotated movement starts on its logical source')
+    animation.play()
+    right.click();check(table.dataset.rotation==='3','disabled rotation cannot interrupt movement')
+  }
+  await until(()=>table.dataset.stage==='planning' && !right.disabled,'movement finished')
+  check(game.map[4][5].unit?.teamID===0 && !game.map[4][4].unit,'rotated movement reaches its logical destination')
+  report('Rotated movement follows projected route and locks view controls during playback')
+
+  frame.style.width='390px'
+  await until(()=>doc.documentElement.clientWidth===390,'narrow viewport')
+  for(let rotation=0;rotation<4;rotation++) {
+    for(const button of [left,right]) {
+      const box=button.getBoundingClientRect()
+      check(box.width>=40 && box.height>=40 && box.left>=0 && box.right<=390,'rotation buttons stay readable and reachable on narrow screens')
+    }
+    right.click()
+    check(win.getComputedStyle(get('.mission-panel')).transform==='none','responsive HUD remains flat after rotation')
+  }
+  report('Four orientations remain available on narrow screens')
+  frame.style.width='1200px'
+  await until(()=>doc.documentElement.clientWidth===1200,'desktop restored')
+  const ready=()=>table.dataset.stage==='planning' && !right.disabled
+  const reset=()=>{
+    cell(4,5).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
+    game.winner=null;game.turn=0;game.enemyIntents=[];game.movementHistory=[]
+    game.map[9][11].buildingID=2;game.map[9][11].buildingHealth=4
+  }
+  for(let orientation=0;orientation<4;orientation++) {
+    while(Number(table.dataset.rotation)!==orientation)right.click()
+    reset()
+    game.map[4][4].unit={unitID:0,teamID:0,health:5,moved:true,attacked:false}
+    game.map[4][5].unit={unitID:3,teamID:1,health:10,moved:false,attacked:false}
+    win.fixtureRender();cell(4,4).click();cell(4,5).click()
+    if(!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await until(()=>table.dataset.stage==='push','rotated push')
+      const mover=get('.map-movement .unit-group'),motion=mover.getAnimations()[0]
+      motion.pause();motion.currentTime=0
+      const a=mover.getBoundingClientRect(),b=cell(4,5).getBoundingClientRect()
+      check(Math.abs(a.left+a.width/2-b.left-b.width/2)<2 && Math.abs(a.top+a.height/2-b.top-b.height/2)<2,'push starts on its rotated source cell')
+      motion.play()
+    }
+    await until(ready,'push finished')
+    check(game.map[4][6].unit?.health===6 && !game.map[4][5].unit,'rotation preserves real Cutter damage and push destination')
+    reset()
+    game.map[4][3].unit={unitID:2,teamID:0,health:6,moved:true,attacked:false}
+    game.map[4][6].unit={unitID:1,teamID:1,health:7,moved:false,attacked:false}
+    game.map[3][6].unit={unitID:0,teamID:1,health:5,moved:false,attacked:false}
+    win.fixtureRender();cell(4,3).click();cell(4,6).click()
+    if(!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      await until(()=>get('.grenade-projectile animateMotion'),'rotated projectile')
+      const numbers=get('.grenade-projectile animateMotion').getAttribute('path').match(/-?\d+(?:\.\d+)?/g).map(Number)
+      const board=get('.board').getBoundingClientRect(),extent=get('#intent-paths').viewBox.baseVal,target=cell(4,6).getBoundingClientRect()
+      const x=board.left+numbers.at(-2)*board.width/extent.width,y=board.top+numbers.at(-1)*board.height/extent.height
+      check(Math.abs(x-target.left-target.width/2)/(target.width/2)+Math.abs(y-target.top-target.height/2)/(target.height/2)<=1.05,`rotated projectile must land inside its actual target diamond: orientation=${orientation}, point=${x},${y}, target=${JSON.stringify(target.toJSON())}`)
+    }
+    await until(ready,'grenade finished')
+    check(game.map[4][6].unit?.health===5 && game.map[3][6].unit?.health===4,'rotation preserves real grenade center and collateral damage')
+  }
+  report('Real pushes and grenade projectiles follow their logical targets in every orientation')
+  check(win.fixtureErrors.length===0,`runtime errors: ${win.fixtureErrors}`)
+  status.dataset.state='passed';status.textContent=`PASS — ${results.children.length} board rotation checks`
+}catch(error){status.dataset.state='failed';status.textContent=`FAIL: ${error.message}`}
+</script>
+</html>

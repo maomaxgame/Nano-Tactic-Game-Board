@@ -8,7 +8,7 @@ import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
 import { SoundEffects } from './sfx'
 import { BattleMusic } from './music'
-import { boardExtent, projectCell, projectVector, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
+import { boardExtent, projectCell, projectVector, rotateCell, SPRITE_HEADROOM, BOARD_DEPTH } from './isometric'
 import { unitAnimationState, unitFacing, unitSpriteGeometry, type UnitAnimationState } from './unit-animation'
 import unitArtworkUrl from './assets/unit-animations.webp'
 import medicArtworkUrl from './assets/medic-animations.png'
@@ -68,6 +68,10 @@ app.innerHTML = `
     </section>
     <nav class="unit-roster" aria-label="Unités du joueur" lang="fr">
       <p class="army-heading" id="army-status">Vos unités</p>
+      <details class="unit-overflow" id="unit-overflow" lang="fr" hidden>
+        <summary>Unités superposées</summary>
+        <div id="unit-overflow-list"></div>
+      </details>
       <ol id="unit-roster"></ol>
     </nav>
     <section class="selected-unit" id="selected-unit" aria-label="Unité sélectionnée" lang="fr" hidden>
@@ -102,6 +106,11 @@ app.innerHTML = `
       <p class="sr-only" id="movement-preview-status" role="status" aria-live="polite" lang="fr"></p>
       <p class="sr-only" id="deployment-preview-status" role="status" aria-live="polite" lang="fr"></p>
     </div>
+    <nav class="board-controls" aria-label="Orientation du plateau" lang="fr">
+      <button class="button button--secondary" id="rotate-left" type="button" aria-label="Tourner le plateau de 90° vers la gauche" title="Tourner de 90° vers la gauche"><span aria-hidden="true">↶</span></button>
+      <button class="button button--secondary" id="rotate-right" type="button" aria-label="Tourner le plateau de 90° vers la droite" title="Tourner de 90° vers la droite"><span aria-hidden="true">↷</span></button>
+      <span class="sr-only" id="board-orientation" role="status" aria-live="polite"></span>
+    </nav>
     <main class="map-area">
       <div class="map-scroll" role="region" aria-label="Carte tactique. Glissez pour déplacer la vue. Molette : zoom de 50 % à 200 %. Clic droit : annuler. Flèches : parcourir les cases. Entrée ou Espace : choisir. A : agir. P : lire les conséquences. Échap : revenir." tabindex="0">
         <div class="map-stage"><div class="board"><table class="map" id="map-table"></table><svg class="intent-paths" id="intent-paths" aria-hidden="true"></svg></div></div>
@@ -213,6 +222,14 @@ badgeLayer.id = 'badge-layer'
 actionLayer.after(badgeLayer)
 const mapScroll = document.querySelector<HTMLElement>('.map-scroll')!
 const board = document.querySelector<HTMLElement>('.board')!
+const indicatorLayer = document.createElement('div')
+indicatorLayer.className = 'unit-indicator-layer'
+board.append(indicatorLayer)
+const indicatorSources = new WeakMap<HTMLElement, HTMLElement>()
+const indicatorOverflow = document.querySelector<HTMLDetailsElement>('#unit-overflow')!
+const indicatorOverflowList = document.querySelector<HTMLElement>('#unit-overflow-list')!
+const rotateLeft = document.querySelector<HTMLButtonElement>('#rotate-left')!
+const rotateRight = document.querySelector<HTMLButtonElement>('#rotate-right')!
 const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
 const undoMoveButton = document.querySelector<HTMLButtonElement>('#undo-move')!
 const unitRoster = document.querySelector<HTMLOListElement>('#unit-roster')!
@@ -346,6 +363,7 @@ const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHeal
   artwork.src = url
   return artwork.decode().catch(() => {})
 }))
+let rotation = 0
 let zoom = 1
 let targetZoom = 1
 let zoomFrame = 0
@@ -405,7 +423,7 @@ enemyOrder.addEventListener('focusin', (event) => {
 enemyOrder.addEventListener('focusout', () => highlightEnemy(null))
 
 function directionSymbol(from: Position, to: Position): string {
-  const { x, y } = projectVector(from, to)
+  const { x, y } = projectVector(from, to, 100, rotation)
   return y === 0 ? (x > 0 ? '→' : '←') : x === 0 ? (y > 0 ? '↓' : '↑') : y > 0 ? (x > 0 ? '↘' : '↙') : (x > 0 ? '↗' : '↖')
 }
 
@@ -476,6 +494,9 @@ function unitSprite(unit: NonNullable<GameCell['unit']>, state: UnitAnimationSta
 }
 
 function renderCell(cell: GameCell, row: number, column: number, moves: Set<string>, range: Set<string>, targets: Set<string>, inspectingEnemy: boolean, plans: EnemyAttackPreview[], deployment: Set<string>, escortStep: Position | null, escortRoute: Set<string>): string {
+  const view = rotateCell({ row, column }, game.map.length, game.map[0].length, rotation)
+  const viewRows = rotation % 2 ? game.map[0].length : game.map.length
+  const viewColumns = rotation % 2 ? game.map.length : game.map[0].length
   const key = positionKey({ row, column })
   const arenaThreat = !cell.destroyed && game.mission.arena?.threatened.some(position => positionKey(position) === key)
   const primaryBuilding = game.mission.targetBuilding && positionKey(game.mission.targetBuilding) === key
@@ -551,18 +572,18 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     : cell.buildingID !== 0
       ? `<span class="tile-piece tile-building piece-building-${displayBuildingID}${protectedBuilding ? ' piece-building--protected' : ''}" aria-hidden="true">${protectedBuilding ? '<span class="protection-marker">◆</span>' : ''}</span>`
       : ''
-  const attackDelta = source ? projectVector(strike!.from, strike!.position) : { x: 0, y: 0 }
+  const attackDelta = source ? projectVector(strike!.from, strike!.position, 100, rotation) : { x: 0, y: 0 }
   const movement = visual?.kind === 'move' && moving ? visual : null
   const facingFrom = movement ? (reducedMotion.matches ? movement.path.at(-2) ?? movement.from : movement.from) : { row, column }
   const facingTarget = movement ? (reducedMotion.matches ? movement.to : movement.path[0] ?? movement.to)
     : source ? strike!.position : outgoing.find((plan) => plan.to)?.to
-  const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget) : 1
+  const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget, rotation) : 1
   const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
     selfHealing: Boolean(source && strike && positionKey(strike.from) === positionKey(strike.position) && strike.outcome.effects.some(({ cause }) => cause === 'heal')),
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison', 'collapse'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
   const unit = cell.unit !== null
-    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? `<span class="poison-motes"><i></i><i></i><i></i></span><span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}${cell.unit.teamID === 0 ? upgradeBadges(cell.unit) : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span>${cell.unit.teamID === 1 ? `<b>${cell.unit.health} / ${unitMaxHealth(cell.unit)} PV</b>` : ''}</span></span>`
+    ? `<span class="unit-group${protectedCivilian ? ' unit-group--protected' : ''}" data-unit-row="${row}" data-unit-column="${column}" aria-hidden="true">${unitSprite(cell.unit, state, row, column)}${protectedCivilian ? '<span class="protection-marker">◆</span>' : ''}${unitBurn ? '<span class="unit-burn" aria-hidden="true"></span>' : ''}${cell.unit.poisonTurns ? '<span class="poison-motes"><i></i><i></i><i></i></span>' : ''}<span class="unit-status">${cell.unit.poisonTurns ? `<span class="unit-poison"><span class="poison-icon">☠</span><b>−${cell.unit.poisonDamage}</b><span class="poison-duration">${cell.unit.poisonTurns} t</span></span>` : ''}${cell.unit.teamID === 0 ? upgradeBadges(cell.unit) : ''}<span class="tile-health tile-health--${cell.unit.teamID}" style="--health: ${Math.max(0, cell.unit.health) / unitMaxHealth(cell.unit) * 100}%"><span></span>${cell.unit.teamID === 1 ? `<b>${cell.unit.health} / ${unitMaxHealth(cell.unit)} PV</b>` : ''}</span></span></span>`
     : ''
   const marker = targets.has(key) ? '<span class="target-marker" aria-hidden="true">✛</span>' : ''
   const objective = cell.buildingHealth !== null && !isRuin ? `<span class="tile-health tile-health--building" style="--health: ${Math.max(0, cell.buildingHealth) / buildingMaximum * 100}%" aria-hidden="true"><span></span></span>` : ''
@@ -583,80 +604,142 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
   const originalBuildingHead = displayBuildingID === 1 ? 1 / 3 : .1770334928
   const buildingHead = primaryBuilding ? .9 + (originalBuildingHead - .9) * 1.2 : originalBuildingHead
-  const attackDirection = ` style="--depth: ${(row + column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
-  const impactDelta = strike ? projectVector(strike.from, strike.position) : { x: 0, y: 0 }
+  const attackDirection = ` style="--depth: ${(view.row + view.column) * 2}; --unit-head: ${unitHead}; --building-head: ${buildingHead}; --unit-facing: ${facing}; --attack-x: ${Math.sign(attackDelta.x) * 12}%; --attack-y: ${Math.sign(attackDelta.y) * 12}%"`
+  const impactDelta = strike ? projectVector(strike.from, strike.position, 100, rotation) : { x: 0, y: 0 }
   const hitEffect = impactOnTarget ? `<span class="combat-impact combat-impact--${impact}" style="--impact-angle: ${Math.atan2(impactDelta.y, impactDelta.x) * 180 / Math.PI}deg" aria-hidden="true"></span>` : ''
   const readiness = outgoing.some((plan) => plan.status === 'attack' || plan.status === 'miss') ? '<span class="readiness-marker" aria-hidden="true"></span>' : ''
-  const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${row === game.map.length - 1 ? ' tile-terrain--last-row' : ''}${column === game.map[row].length - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
+  const terrain = cell.groundTypeID === 3 || cell.groundTypeID === 4 ? `<span class="tile-piece tile-terrain piece-ground-${cell.groundTypeID}${view.row === viewRows - 1 ? ' tile-terrain--last-row' : ''}${view.column === viewColumns - 1 ? ' tile-terrain--last-column' : ''}" aria-hidden="true"></span>` : ''
   const routeForest = onEscortRoute && cell.groundTypeID === 3
   const fire = cell.fireUntilRound !== undefined ? '<span class="cell-fire" aria-hidden="true"></span>' : ''
   return `<td class="${classes}"${attackDirection}><button class="tile-button" type="button" data-row="${row}" data-column="${column}" tabindex="${positionKey(activeCell) === key ? 0 : -1}" aria-label="${description}" aria-pressed="${isSelected}"${cell.destroyed ? ' aria-disabled="true"' : ''}>${arenaThreat ? '<span class="arena-warning" aria-hidden="true">!</span>' : ''}${cell.buildingID === 3 ? building : ''}${onEscortRoute ? '<span class="escort-route" aria-hidden="true"></span>' : ''}${extraction ? '<span class="extraction-marker" aria-hidden="true">⇥</span>' : ''}${escortDestination ? '<span class="escort-intent" aria-hidden="true"></span>' : ''}<span class="tile-content">${routeForest ? '' : terrain}${cell.buildingID === 3 ? '' : building}${unit}${fire}${readiness}${marker}${objective}${spawn ? '<span class="spawn-marker" aria-hidden="true">⇣<small>+1</small></span>' : ''}${badge}${hitEffect}</span>${routeForest ? `<span class="tile-content tile-content--route-terrain">${terrain}</span>` : ''}</button></td>`
 }
 
 let indicatorFrame = 0
+let hoveredIndicator: HTMLButtonElement | null = null
 
 function positionUnitIndicators() {
-  cancelAnimationFrame(indicatorFrame)
   const viewport = mapScroll.getBoundingClientRect()
-  const all = Array.from(table.querySelectorAll<HTMLElement>('.tile-health--1, .unit-group > .unit-upgrades, .unit-poison'))
-  all.forEach((indicator) => {
-    indicator.style.translate = 'none'
-    indicator.style.visibility = ''
-    indicator.style.setProperty('--indicator-tether-length', '0px')
-  })
-  const indicators = all.filter((indicator) => {
-    const tile = indicator.closest('.tile')!.getBoundingClientRect()
-    return tile.right > viewport.left && tile.left < viewport.right && tile.bottom > viewport.top && tile.top < viewport.bottom
-  })
-  const boxes = indicators.map((indicator) => indicator.getBoundingClientRect())
-  const sprites = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:has(.tile-health)')).map((group) => {
+  const all = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:not(.movement-preview-unit) > .unit-status'))
+  const sprites = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:not(.movement-preview-unit):has(.tile-health)')).map((group) => {
     const sprite = group.querySelector('.tile-unit')!.getBoundingClientRect()
     return { group, left: sprite.left, right: sprite.right, top: group.querySelector('.tile-health')!.getBoundingClientRect().bottom + 2, bottom: sprite.bottom }
   })
-  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit, .deployment-panel, .game-controls, .enemy-order:not([hidden]), .tile-health:not(.tile-health--1), .preview-badge'), (element) => element.getBoundingClientRect())]
-    .filter((box) => box.right > viewport.left && box.left < viewport.right && box.bottom > viewport.top && box.top < viewport.bottom)
+  const visible = (box: DOMRect | { left: number, right: number, top: number, bottom: number }) => box.right > viewport.left && box.left < viewport.right && box.bottom > viewport.top && box.top < viewport.bottom
+  // Read geometry and styles together before placing any labels.
+  const indicators = all.map((indicator) => {
+    const group = indicator.parentElement!
+    const sprite = sprites.find((sprite) => sprite.group === group)!
+    const tile = indicator.closest('.tile')!.getBoundingClientRect()
+    return { indicator, group, sprite, tile, box: indicator.getBoundingClientRect(), opacity: getComputedStyle(group).opacity }
+  }).filter(({ tile, sprite }) => visible(tile) || visible(sprite))
+  const pinned = hoveredIndicator?.parentElement === indicatorLayer && !playback.busy && !zoomFrame && !mapScroll.classList.contains('map-scroll--dragging') ? hoveredIndicator.getBoundingClientRect() : null
+  const groundTargets = Array.from(table.querySelectorAll<HTMLElement>('.tile--move .tile-button, .tile--range .tile-button, .tile--target .tile-button, .tile--deployment .tile-button, .tile--escort-route .tile-button'), (button) => {
+    const box = button.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2
+    return { left: x - 1, right: x + 1, top: y - 1, bottom: y + 1 }
+  })
+  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...groundTargets, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit:not([hidden]), .deployment-panel:not([hidden]), .game-controls, .board-controls, .enemy-order:not([hidden]), .tile-health--building, .protection-marker, .preview-badge'), (element) => element.getBoundingClientRect()), ...pinned ? [pinned] : []].filter(visible)
   const boardBounds = board.getBoundingClientRect()
-  const scale = boardBounds.width / boardExtent(game.map.length, game.map[0].length).width
-  indicators.forEach((indicator, index) => {
-    const box = boxes[index]
-    const ownSprite = indicator.classList.contains('unit-upgrades') ? sprites.find(({ group }) => group === indicator.parentElement) : undefined
-    const blocked = ownSprite ? obstacles.filter((obstacle) => obstacle !== ownSprite) : obstacles
-    // Keep displaced labels above their anchor so nearer ground cannot cover them.
+  const extent = boardExtent(game.map.length, game.map[0].length)
+  const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * extent.width} ${(y - boardBounds.top) / boardBounds.height * extent.height}`
+  const existing = new Map([...indicatorLayer.querySelectorAll<HTMLButtonElement>('.unit-indicator-overlay'), ...indicatorOverflowList.querySelectorAll<HTMLButtonElement>('.unit-indicator-overlay')].map((host) => [host.dataset.anchor!, host]))
+  const tileSize = mapScroll.style.getPropertyValue('--tile-size')
+  if (indicatorOverflow.style.getPropertyValue('--tile-size') !== tileSize) indicatorOverflow.style.setProperty('--tile-size', tileSize)
+  for (const { indicator, group, sprite, box, opacity } of indicators) {
+    const blocked = obstacles.filter((obstacle) => obstacle !== sprite)
     const bottom = Math.max(viewport.top + box.height + 4, Math.min(viewport.bottom - 4, box.bottom))
     let [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom }, blocked)
-    const overlay = position.top + box.height > bottom
-    if (overlay) [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, blocked)
-    obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
-    const dx = position.left - box.left, dy = position.top - box.top
-    indicator.style.translate = `${dx}px ${dy}px`
-    indicator.style.setProperty('--indicator-tether-length', `${Math.hypot(dx, dy)}px`)
-    indicator.style.setProperty('--indicator-tether-angle', `${Math.atan2(-dy, -dx)}rad`)
-    if (overlay) {
-      // The existing SVG layer keeps edge labels above nearer ground when no space remains above their unit.
-      const host = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
-      host.classList.add('unit-indicator-overlay')
-      const tile = indicator.closest('.tile-button')
-      host.setAttribute('data-row', tile?.getAttribute('data-row') ?? '')
-      host.setAttribute('data-column', tile?.getAttribute('data-column') ?? '')
-      host.setAttribute('transform', `translate(${(position.left - boardBounds.left) / scale} ${(position.top - boardBounds.top) / scale}) scale(${1 / scale})`)
-      host.setAttribute('width', String(box.width))
-      host.setAttribute('height', String(box.height))
-      const group = document.createElement('div')
-      group.className = 'unit-group'
-      group.style.opacity = getComputedStyle(indicator.closest('.unit-group')!).opacity
+    if (position.overflow) [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, blocked)
+    if (pinned && hoveredIndicator && group.dataset.unitRow === hoveredIndicator.dataset.unitRow && group.dataset.unitColumn === hoveredIndicator.dataset.unitColumn) position = { left: pinned.left, top: pinned.top, overflow: false }
+    if (!position.overflow) obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
+    const row = group.dataset.unitRow!, column = group.dataset.unitColumn!, key = `${row}:${column}`
+    const host = existing.get(key) ?? document.createElement('button')
+    existing.delete(key)
+    host.type = 'button'
+    host.className = 'unit-indicator-overlay'
+    host.dataset.unitRow = row
+    host.dataset.unitColumn = column
+    host.dataset.anchor = key
+    host.tabIndex = position.overflow ? 0 : -1
+    host.disabled = playback.busy || game.turn !== 0 || game.winner !== null
+    const description = table.querySelector(`[data-row="${row}"][data-column="${column}"]`)?.getAttribute('aria-label') ?? ''
+    if (host.getAttribute('aria-label') !== description) host.setAttribute('aria-label', description)
+    for (const [property, value] of Object.entries({ position: position.overflow ? 'relative' : 'absolute', left: position.overflow ? '' : `${position.left - boardBounds.left}px`, top: position.overflow ? '' : `${position.top - boardBounds.top}px`, width: position.overflow ? '100%' : `${box.width}px`, height: position.overflow ? 'auto' : `${box.height}px`, opacity })) {
+      if (host.style.getPropertyValue(property) !== value) host.style.setProperty(property, value)
+    }
+    const container = position.overflow ? indicatorOverflowList : indicatorLayer
+    if (host.parentElement !== container) indicatorSources.delete(host)
+    if (indicatorSources.get(host) !== indicator) {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'unit-indicator-group'
+      if (position.overflow) wrapper.style.cssText = `position: relative; width: ${box.width}px; height: ${box.height}px; flex-shrink: 0`
       const copy = indicator.cloneNode(true) as HTMLElement
-      copy.style.cssText += `; position: relative; top: 0; left: 0; right: auto; transform: none; translate: none; width: ${box.width}px; height: ${box.height}px; font-size: ${getComputedStyle(indicator).fontSize}; --indicator-tether-length: 0px`
-      group.append(copy)
-      host.append(group)
+      copy.style.cssText = `position: relative; inset: auto; transform: none; translate: none; visibility: visible; width: ${box.width}px; height: ${box.height}px`
+      wrapper.append(copy)
+      host.replaceChildren(wrapper)
+      if (position.overflow) {
+        const unit = (viewMap ?? game.map)[Number(row)][Number(column)].unit!
+        const name = document.createElement('span')
+        name.className = 'unit-indicator-name'
+        name.textContent = `${unit.teamID === 0 ? 'Allié' : 'Ennemi'} ${UNIT_STATS[unit.unitID].name} · ${unit.health}/${unitMaxHealth(unit)} PV · ${Number(row) + 1},${Number(column) + 1}`
+        host.prepend(name)
+      }
+      indicatorSources.set(host, indicator)
+    } else {
+      const copy = host.querySelector<HTMLElement>('.unit-status')!
+      if (copy.style.width !== `${box.width}px`) copy.style.width = `${box.width}px`
+      if (copy.style.height !== `${box.height}px`) copy.style.height = `${box.height}px`
+      if (position.overflow) {
+        const wrapper = host.querySelector<HTMLElement>('.unit-indicator-group')!
+        if (wrapper.style.width !== `${box.width}px`) wrapper.style.width = `${box.width}px`
+        if (wrapper.style.height !== `${box.height}px`) wrapper.style.height = `${box.height}px`
+      }
+    }
+    if (host.parentElement !== container) container.append(host)
+    const dx = position.left - box.left, dy = position.top - box.top
+    if (!position.overflow && Math.abs(dx) + Math.abs(dy) > 2) {
       const tether = document.createElementNS('http://www.w3.org/2000/svg', 'path')
       tether.setAttribute('class', 'preview-tether unit-indicator-tether')
-      tether.setAttribute('d', `M ${(position.left + box.width / 2 - boardBounds.left) / scale} ${(position.top + box.height / 2 - boardBounds.top) / scale} L ${(box.left + box.width / 2 - boardBounds.left) / scale} ${(box.top + box.height / 2 - boardBounds.top) / scale}`)
-      badgeLayer.append(tether, host)
-      indicator.style.visibility = 'hidden'
+      tether.dataset.anchor = key
+      tether.setAttribute('d', `M ${point(position.left + box.width / 2, position.top + box.height / 2)} L ${point(box.left + box.width / 2, box.top + box.height / 2)}`)
+      badgeLayer.append(tether)
     }
-  })
+  }
+  for (const host of existing.values()) host.remove()
+  const count = indicatorOverflowList.childElementCount
+  indicatorOverflow.hidden = count === 0
+  if (!count) indicatorOverflow.open = false
+  const summary = indicatorOverflow.querySelector('summary')!
+  const summaryText = `Unités superposées (${count})`
+  if (summary.textContent !== summaryText) summary.textContent = summaryText
   if (table.querySelector('.map-movement') || arrivingTeam !== null) indicatorFrame = requestAnimationFrame(positionAttackPreview)
 }
+
+for (const type of ['pointerdown', 'pointerover', 'pointerout', 'click'] as const) {
+  for (const container of [indicatorLayer, indicatorOverflowList]) container.addEventListener(type, (event) => {
+    const host = (event.target as Element).closest<HTMLButtonElement>('.unit-indicator-overlay')
+    if (!host || host.disabled) return
+    const button = table.querySelector<HTMLButtonElement>(`[data-row="${host.dataset.unitRow}"][data-column="${host.dataset.unitColumn}"]`)
+    if (!button) return
+    const related = event.relatedTarget instanceof Element ? event.relatedTarget.closest<HTMLElement>('.unit-indicator-overlay') : null
+    if ((type === 'pointerover' || type === 'pointerout') && related === host) return
+    if (type === 'pointerover') hoveredIndicator = host
+    if (type === 'pointerout' && hoveredIndicator === host) hoveredIndicator = null
+    const relatedTarget = related ? table.querySelector(`[data-row="${related.dataset.unitRow}"][data-column="${related.dataset.unitColumn}"]`) : event.relatedTarget
+    event.stopPropagation()
+    if (type === 'click') button.focus({ preventScroll: true })
+    button.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, button: event.button, buttons: event.buttons, detail: event.detail, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, relatedTarget }))
+  })
+}
+
+indicatorOverflow.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  indicatorOverflow.open = false
+  indicatorOverflow.querySelector('summary')!.focus()
+  sounds.play('back')
+})
+indicatorOverflow.querySelector('summary')!.addEventListener('click', () => sounds.play(indicatorOverflow.open ? 'back' : 'confirm'))
 
 function positionDamagePreviews() {
   badgeLayer.replaceChildren()
@@ -668,7 +751,8 @@ function positionDamagePreviews() {
     return !badge.hidden
   })
   const boxes = badges.map((badge) => badge.getBoundingClientRect())
-  const obstacles = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .game-controls, .enemy-order:not([hidden])'), (panel) => panel.getBoundingClientRect())
+  const obstacles = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .game-controls, .board-controls, .enemy-order:not([hidden])'), (panel) => panel.getBoundingClientRect())
+  if (hoveredIndicator?.isConnected) obstacles.push(hoveredIndicator.getBoundingClientRect())
   const positions = previewBadgePositions(boxes, { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, obstacles)
   const boardBounds = board.getBoundingClientRect()
   const extent = boardExtent(game.map.length, game.map[0].length)
@@ -688,6 +772,8 @@ function positionDamagePreviews() {
 }
 
 function positionAttackPreview() {
+  cancelAnimationFrame(indicatorFrame)
+  indicatorFrame = 0
   positionDamagePreviews()
   positionUnitIndicators()
   const source = previewedTarget && table.querySelector<HTMLElement>(`[data-row="${previewedTarget.row}"][data-column="${previewedTarget.column}"]`)
@@ -754,7 +840,7 @@ function renderMovementPreview(destination: Position | null) {
   const copy = origin.querySelector('.unit-group')!.cloneNode(true) as HTMLElement
   copy.classList.add('movement-preview-unit')
   copy.style.setProperty('--unit-head', origin.parentElement!.style.getPropertyValue('--unit-head'))
-  copy.style.setProperty('--unit-facing', String(unitFacing(0, preview.path.at(-2) ?? preview.from, preview.to)))
+  copy.style.setProperty('--unit-facing', String(unitFacing(0, preview.path.at(-2) ?? preview.from, preview.to, rotation)))
   origin.parentElement!.classList.add('tile--move-origin')
   target.parentElement!.classList.add('tile--move-destination')
   const cell = game.map[preview.to.row][preview.to.column]
@@ -801,7 +887,7 @@ function renderAttackPreview() {
   const canAim = selected && game.map[selected.row]?.[selected.column]?.unit?.moved
   const preview = suppressed || !canAim || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
-    ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length) : [], 'player')
+    ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length, rotation, game.map[0].length) : [], 'player')
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
   const enemy = suppressed ? null : enemyHoverPreview(game, previewedTarget)
   const buildingHealth = !suppressed && previewedTarget ? game.map[previewedTarget.row]?.[previewedTarget.column]?.buildingHealth ?? null : null
@@ -859,8 +945,8 @@ function renderAttackPreview() {
   if (!preview) return
   const push = preview.outcome.push
   if (push) {
-    const { x, y } = projectCell(push.from, game.map.length)
-    const delta = projectVector(push.from, push.to)
+    const { x, y } = projectCell(push.from, game.map.length, 100, rotation, game.map[0].length)
+    const delta = projectVector(push.from, push.to, 100, rotation)
     const scale = push.blocked ? .4 : 1
     const endX = x + delta.x * scale
     const endY = y + delta.y * scale
@@ -872,7 +958,7 @@ function renderWarningConnections(hovered: Position | null): EnemyAttackPreview[
   const sourceOrder = hovered && enemyTurnOrder(game).find(({ position }) => positionKey(position) === positionKey(hovered))?.order
   const matching = hovered ? connectionPlans.filter((plan) => plan.order === sourceOrder
     || [plan.from, plan.to].some((position) => position && positionKey(position) === positionKey(hovered))) : []
-  const warnings = intentConnections(connectionPlans, undefined, game.map.length)
+  const warnings = intentConnections(connectionPlans, undefined, game.map.length, rotation, game.map[0].length)
   renderTargetConnections(warningLayer, warnings, 'warning')
   return matching
 }
@@ -904,19 +990,19 @@ function renderConnections(plans: EnemyAttackPreview[]) {
   if (visual?.kind === 'move' || visual?.kind === 'attack' && strikeStage?.kind === 'push') {
     const movement = visual.kind === 'move' ? visual : { from: visual.outcome.push!.from, path: [visual.outcome.push!.to] }
     actionPath = [movement.from, ...movement.path].map((position, index) => {
-      const { x, y } = projectCell(position, game.map.length)
+      const { x, y } = projectCell(position, game.map.length, 100, rotation, game.map[0].length)
       return `${index ? 'L' : 'M'} ${x} ${y}`
     }).join(' ')
   } else if (visual?.kind === 'attack' && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind)) {
-    actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }], undefined, game.map.length)[0]?.path ?? ''
+    actionPath = intentConnections([{ order: 1, from: visual.from, to: visual.position, status: 'attack', outcome: visual.outcome, target: null }], undefined, game.map.length, rotation, game.map[0].length)[0]?.path ?? ''
   }
   if (visual?.kind === 'attack' && visual.outcome.delivery === 'dart') {
-    const endpoint = projectCell(visual.position, game.map.length)
+    const endpoint = projectCell(visual.position, game.map.length, 100, rotation, game.map[0].length)
     const healing = visual.outcome.effects.some(({ cause }) => cause === 'heal')
     actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="medic-dart"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><path d="M -9 0 H 9 M 5 -4 L 10 0 L 5 4" stroke="${healing ? '#b4ebcc' : '#bdcf87'}" stroke-width="3" fill="none"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
     actionLayer.querySelector<SVGAnimationElement>('animateMotion')?.beginElement()
   } else if (visual?.kind === 'attack' && visual.outcome.blast) {
-    const endpoint = projectCell(visual.position, game.map.length)
+    const endpoint = projectCell(visual.position, game.map.length, 100, rotation, game.map[0].length)
     actionLayer.innerHTML = strikeStage?.kind === 'travel' ? `<g class="grenade-projectile"${reducedMotion.matches ? ` transform="translate(${endpoint.x} ${endpoint.y})"` : ''}><ellipse rx="9" ry="11" fill="#788248" stroke="#20271b" stroke-width="3"/><path d="M -7 -2 L 7 -2 M -5 5 L 5 5" stroke="#c4bc7c" stroke-width="2"/><rect x="-4" y="-14" width="8" height="5" rx="1" fill="#b6ad78"/>${reducedMotion.matches ? '' : `<animateMotion begin="indefinite" dur="280ms" path="${actionPath}" fill="freeze"/>`}</g>` : ''
     // Dynamically inserted motion must start on the current SVG timeline.
     actionLayer.querySelector<SVGAnimationElement>('animateMotion')?.beginElement()
@@ -950,9 +1036,15 @@ function renderMap(focus?: Position) {
   const plans = displayedIntents(enemyAttackPreviews(game), viewPlans, strikeStage)
   const escortStep = !playback.busy && game.turn === 0 ? escortMovementPreview(game)?.to ?? null : null
   const escortRoute = new Set((game.mission.objective === 'escort' ? game.mission.escortRoute ?? [] : []).map(positionKey))
-  const cells = displayedMap.map((cells, row) => cells.map((cell, column) => renderCell(cell, row, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep, escortRoute)))
+  const viewRows = rotation % 2 ? columnCount : rowCount
+  const viewColumns = rotation % 2 ? rowCount : columnCount
+  const cells = Array.from({ length: viewRows }, () => Array<string>(viewColumns))
+  displayedMap.forEach((row, rowIndex) => row.forEach((cell, column) => {
+    const view = rotateCell({ row: rowIndex, column }, rowCount, columnCount, rotation)
+    cells[view.row][view.column] = renderCell(cell, rowIndex, column, moves, range, targets, inspectingEnemy, plans, deployment, escortStep, escortRoute)
+  }))
 
-  if (renderedCells.length !== rowCount || renderedCells[0]?.length !== columnCount) {
+  if (renderedCells.length !== viewRows || renderedCells[0]?.length !== viewColumns) {
     table.innerHTML = `<caption class="sr-only">Carte tactique, ${rowCount} lignes et ${columnCount} colonnes</caption><tbody>${cells.map((row) => `<tr>${row.join('')}</tr>`).join('')}</tbody>`
   } else {
     const parser = document.createElement('tr')
@@ -974,6 +1066,11 @@ function renderMap(focus?: Position) {
     }))
   }
   renderedCells = cells
+  table.dataset.rotation = String(rotation)
+  rotateLeft.disabled = rotateRight.disabled = playback.busy || game.winner !== null
+  const orientation = document.querySelector<HTMLElement>('#board-orientation')!
+  const orientationText = `Vue du plateau : ${rotation * 90}°`
+  if (orientation.textContent !== orientationText) orientation.textContent = orientationText
   table.dataset.stage = arrivingTeam === null ? strikeStage?.kind ?? visual?.kind ?? 'planning' : arrivingTeam === 0 ? 'arrival-player' : 'arrival-enemy'
   table.setAttribute('aria-busy', String(playback.busy))
   renderConnections(plans)
@@ -1140,8 +1237,9 @@ function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duratio
   mover.className = 'tile tile-mover'
   mover.classList.toggle('tile--player-building', destinationTile.classList.contains('tile--player-building'))
   mover.style.cssText = destinationTile.style.cssText
-  mover.style.left = `calc(${action.to.column} * var(--tile-size))`
-  mover.style.top = `calc(${action.to.row} * var(--tile-size))`
+  const viewTo = rotateCell(action.to, game.map.length, game.map[0].length, rotation)
+  mover.style.left = `calc(${viewTo.column} * var(--tile-size))`
+  mover.style.top = `calc(${viewTo.row} * var(--tile-size))`
   const content = document.createElement('span')
   content.className = 'tile-content'
   content.append(group)
@@ -1149,19 +1247,22 @@ function animateMovement(action: Extract<EnemyAction, { kind: 'move' }>, duratio
   table.append(layer)
   const route = [action.from, ...action.path]
   const frames = route.map((position) => {
-    const delta = projectVector(action.to, position, 1)
+    const delta = projectVector(action.to, position, 1, rotation)
     return { transform: `translate(calc(${delta.x} * var(--tile-size)), calc(${delta.y} * var(--tile-size)))` }
   })
   const timing = { duration, easing: 'cubic-bezier(.25, .1, .25, 1)' }
   group.animate(frames, timing)
   // Odd depths keep the moving sprite above its support tile, below nearer rows.
-  mover.animate(route.map(({ row, column }) => ({ zIndex: (row + column) * 2 + 1 })), timing)
+  mover.animate(route.map((position) => {
+    const view = rotateCell(position, game.map.length, game.map[0].length, rotation)
+    return { zIndex: (view.row + view.column) * 2 + 1 }
+  }), timing)
   const sprite = group.querySelector<HTMLElement>('.tile-unit')
   if (faceMovement && sprite && action.path.length) {
     const teamID = sprite.classList.contains('piece-team-1') ? 1 : 0
     const facings = action.path.map((to, index) => ({
       offset: index / action.path.length,
-      '--unit-facing': String(unitFacing(teamID, route[index], to)),
+      '--unit-facing': String(unitFacing(teamID, route[index], to, rotation)),
       easing: 'step-end',
     }))
     facings.push({ ...facings[facings.length - 1], offset: 1 })
@@ -1977,7 +2078,7 @@ table.addEventListener('keydown', (event) => {
     choose(activeCell, true)
     return
   }
-  const position = nextCell(event.key, activeCell, game.map.length, game.map[0].length)
+  const position = nextCell(event.key, activeCell, game.map.length, game.map[0].length, rotation)
   if (!position) return
   event.preventDefault()
   hoveredCell = null
@@ -2127,8 +2228,37 @@ document.querySelector<HTMLButtonElement>('#quit-match')!.addEventListener('clic
   menuTest.focus()
 })
 
+function rotateBoard(direction: number) {
+  if (playback.busy || game.winner !== null) return
+  cancelAnimationFrame(zoomFrame)
+  zoomFrame = 0
+  targetZoom = zoom
+  zoomAnchor = null
+  finishPan()
+  cancelTouchAttack()
+  const anchor = selected ?? (table.contains(document.activeElement) ? activeCell : null)
+  const before = anchor && table.querySelector<HTMLElement>(`[data-row="${anchor.row}"][data-column="${anchor.column}"]`)?.getBoundingClientRect()
+  rotation = (rotation + direction + 4) % 4
+  hoveredCell = null
+  touchDestination = null
+  renderedCells = []
+  renderMap()
+  const after = anchor && table.querySelector<HTMLElement>(`[data-row="${anchor.row}"][data-column="${anchor.column}"]`)?.getBoundingClientRect()
+  if (before && after) {
+    mapScroll.scrollLeft += after.left - before.left
+    mapScroll.scrollTop += after.top - before.top
+  } else centerMap()
+  positionAttackPreview()
+  sounds.play('confirm')
+}
+
+rotateLeft.addEventListener('click', () => rotateBoard(-1))
+rotateRight.addEventListener('click', () => rotateBoard(1))
+
 function fitMap() {
-  const rows = game.map.length, columns = game.map[0].length
+  hoveredIndicator = null
+  const rows = rotation % 2 ? game.map[0].length : game.map.length
+  const columns = rotation % 2 ? game.map.length : game.map[0].length
   const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, rows, columns) * zoom
   const extent = boardExtent(rows, columns, size)
   mapScroll.style.setProperty('--tile-size', `${size}px`)
@@ -2199,13 +2329,16 @@ mapScroll.addEventListener('scroll', () => {
     hoveredCell = null
     renderMovementPreview(null)
   }
-  positionAttackPreview()
+  if (!indicatorFrame) indicatorFrame = requestAnimationFrame(positionAttackPreview)
 }, { passive: true })
 new ResizeObserver(() => {
   zoomAnchor = null
   fitMap()
   positionAttackPreview()
 }).observe(mapScroll)
+new ResizeObserver(() => {
+  if (!indicatorFrame) indicatorFrame = requestAnimationFrame(positionAttackPreview)
+}).observe(unitRoster.parentElement!)
 window.addEventListener('resize', () => {
   fitMap()
   centerMap()

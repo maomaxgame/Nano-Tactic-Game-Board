@@ -1,0 +1,1056 @@
+{
+  "baseCommit": "603e7d9b1abc843be662812c07ea1ff84b8c41ae",
+  "environment": {
+    "node": "v24.3.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M2",
+    "browser": "Chrome/158.0.8127.36",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "viewports": [
+      [
+        1200,
+        800
+      ],
+      [
+        390,
+        800
+      ]
+    ],
+    "muted": true,
+    "headless": true
+  },
+  "sourceSha256": {
+    "src/main.ts": "22fb392ad23789170e0e2eeb6687ee046974e6441714dacacbe27c16b545be83",
+    "src/style.css": "2aba1e41f0cd76948d520ce70830df22175e9e2a2c094f744f49fdae3f3f092b",
+    "src/game.ts": "9bd9acd18cd3ca797e1d4147e35b9c97813df4373eb37e84d8552cf5f981d99c",
+    "src/isometric.ts": "01b3121a8b65da901fd2c64503c6cf3c1386673b6ec3b4664a77ddd4b3eb3881",
+    "src/isometric.test.ts": "525bea40afbcc55905a824acc9df260ada85db389d77d36ce1c9dd64582ecc6c",
+    "src/combat-animation.ts": "c8fc7fa6fc4fcba88d3f4263b73cf8507f1710820e4c5c411b3a959b0d0a9794",
+    "src/combat-animation.test.ts": "2cffda64096fe716c5919e312ba9e4b90c00b93c93e3af689c4da6f10b596a9d",
+    "src/unit-animation.ts": "0669be341a6d8adffa54b5b330e5976956ec8c7da35939841cc7d5448de6046f",
+    "src/unit-animation.test.ts": "9eca10559a965527d3f74d5dc0ec0e9ea611d218edb9864ffee78ed959875998",
+    "src/navigation.ts": "7fca0d4d16d80fdce80de9bc0d5fdde156ec16063b14a84f9f6512f6429e0d66",
+    "src/navigation.test.ts": "70dac3a6c647794df5d7fff3ef5f93afcd821d397f01bc7a4e96d2439fd0f31b",
+    "tests/board-rotation.html": "5bf14b48347ff2967415983b06b7971ae9a4c3311cdb0abc58ca643b642b077e",
+    "tests/combat-clarity.html": "6c7cb592cf71f13ff4cd4fac4575a8e4f35bfe3d7a5c3e89032d73edaaeaed1e",
+    "tests/combat-indicators.html": "afc87bab83d3845af3bdb07a477e572693cb4f223ffb2a61795ae5d99dafed1b",
+    "tests/isometric.html": "86a565ca5601e6c926efeaa8d5969bf6d0743cf916ea395f71a38be99ed9ce52",
+    "tests/objective-visibility.html": "cd743ae8afb40e86c401b879b2037d6ac8c1434dbbe62c720b4fec653e3f4c1a",
+    "tests/enemy-hover.html": "446dac4049121d0207667cfa6e6731c6fb012366e7be4c97b998a94372d076a9"
+  },
+  "normalBrowser": [
+    {
+      "scenario": "combat-clarity",
+      "status": "PASS — 5 combat clarity checks",
+      "checks": [
+        "PASS: Exact health labels identify and select units behind scenery",
+        "PASS: Visible label targeting resolves real combat and refreshes health",
+        "PASS: All four orientations retain unobstructed labels attached to the same units",
+        "PASS: Touch long-press through a label preserves deliberate allied attacks",
+        "PASS: Saturated view keeps every status available in a bounded scrollable unit list"
+      ],
+      "evidence": "final-core-browser.json"
+    },
+    {
+      "scenario": "board-rotation",
+      "status": "PASS — 4 board rotation checks",
+      "checks": [
+        "PASS: Four rectangular isometric views preserve state, selection, focus, pointer coordinates and keyboard direction",
+        "PASS: Rotated movement follows projected route and locks view controls during playback",
+        "PASS: Four orientations remain available on narrow screens",
+        "PASS: Real pushes and grenade projectiles follow their logical targets in every orientation"
+      ],
+      "evidence": "final-core-browser.json"
+    },
+    {
+      "scenario": "combat-indicators",
+      "status": "PASS — 12 combat indicator checks",
+      "checks": [
+        "PASS: Exact current/maximum health appears without hover or selection",
+        "PASS: Real three-damage attack updates both numeric text and bar fill",
+        "PASS: Full, one-HP and healed values redraw without stale text",
+        "PASS: All enemy combat types, building occupants and three-digit bosses show their own health",
+        "PASS: Adjacent enemies, occupied buildings and boss labels fit at desktop/narrow 50–200% zoom",
+        "PASS: Defeated enemies leave no stale health bar",
+        "PASS: Only equipped player upgrades appear, including duplicate slots and all existing badge identities",
+        "PASS: Real movement carries badges through animation and clears the old cell",
+        "PASS: Enemy pushes preserve upgrade ownership during and after playback",
+        "PASS: Keyboard navigation and occupied-building selection work without JavaScript errors",
+        "PASS: Edge panning keeps visible boss health within the narrow viewport",
+        "PASS: Edge fallback follows moving enemies without stale labels or tethers"
+      ],
+      "evidence": "final-core-browser.json"
+    },
+    {
+      "scenario": "poison-display",
+      "status": "PASS — 3 poison display checks (normal motion)",
+      "checks": [
+        "PASS: Both teams share readable poison identity, exact values, input transparency and motion preference",
+        "PASS: Poison follows actual movement without leaving an effect behind or changing game state",
+        "PASS: Stack refresh, expiry and unit removal keep board and information synchronized"
+      ],
+      "evidence": "final-core-browser.json"
+    },
+    {
+      "scenario": "isometric",
+      "status": "PASS — 11 isometric browser checks",
+      "checks": [
+        "PASS: Projected map and upright tile objects coexist with a flat HUD",
+        "PASS: Bridges follow the ground plane while soldiers and buildings stand upright",
+        "PASS: All unit types and both factions stand above their bridge decks",
+        "PASS: All four corner diamonds and interior edges remain reachable and select the correct logical tile",
+        "PASS: All eight variants use the new atlas and animate drawn idle poses",
+        "PASS: All eight variants use opposing faction defaults without an active target",
+        "PASS: Repeated projected zoom preserves cursor anchors at different viewport positions",
+        "PASS: Combat emphasis preserves the painter order of nearer units",
+        "PASS: Building-only or empty impacts do not animate a colocated unit as injured",
+        "PASS: In-flight movement stays attached to its projected route while the viewport changes",
+        "PASS: Every weapon type faces both left and right projected targets during real attacks"
+      ],
+      "evidence": "final-core-browser.json"
+    },
+    {
+      "scenario": "unit-selection",
+      "status": "PASS — 9 unit selection browser checks",
+      "checks": [
+        "PASS: Targeted bridge selection survives replacing the clicked child during rendering",
+        "PASS: Targeted heads, bodies, shield centers, bridges, and border pixels select their own friendly unit without cancellation",
+        "PASS: Untargeted heads, bodies, shield centers, bridges, and border pixels select their own friendly unit without cancellation",
+        "PASS: All four enemy unit bodies retain inspection through the existing buttons",
+        "PASS: Transparent atlas corners remain passive",
+        "PASS: Movement preview clones remain passive and do not move the unit",
+        "PASS: Escape, right-click, and background clicks retain cancellation and its sound",
+        "PASS: Head and body selection still reaches the correct unit at 50% zoom after scrolling",
+        "PASS: Head and body selection still reaches the correct unit at 200% zoom after scrolling"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "unit-arrivals",
+      "status": "PASS — 8 unit arrival checks (normal motion)",
+      "checks": [
+        "PASS: Initial load preserves state and lands all enemies before players, with input locked throughout",
+        "PASS: Normal selection and movement onto a building work immediately after the introduction",
+        "PASS: Restart during either arrival stage cancels stale work and leaves the newest match playable",
+        "PASS: Resize and new battle reuse the introduction and preserve existing dimension rules",
+        "PASS: Normal turns and actual reinforcement spawning never replay the introduction",
+        "PASS: A missing enemy team does not add an empty stage or leave the board locked",
+        "PASS: Cold sprite loading waits safely before visible arrival animations",
+        "PASS: A reduced-motion preference change during arrival settles every unit immediately"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "hud-clarity",
+      "status": "PASS — 3 HUD clarity checks",
+      "checks": [
+        "PASS: French compact roster, concise cartouche, objective hierarchy and retained reinforcement history",
+        "PASS: Accepted cartouche position and reachable panels on desktop, narrow and short screens",
+        "PASS: Automatic action targeting preserves allied selection and deliberate touch fire with cancellation"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "objective-visibility",
+      "status": "PASS — 5 contrôles de lisibilité des objectifs (mouvement normal)",
+      "checks": [
+        "PASS: Escorte : trajet visible sur forêts voisines avant et après dialogue, aux zooms extrêmes et en mobile",
+        "PASS: Bâtiments : deux défenses protégées, autres bâtiments et cible ennemie distincts",
+        "PASS: Civils : trois repères visibles et accessibles dans les deux variantes",
+        "PASS: Civils : sélection, survol, animation et arrivée sur un bâtiment préservent le repère et les jauges",
+        "PASS: Vue mobile : repère et projection conservés"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "combat-preview",
+      "status": "PASS — 8 combat preview checks",
+      "checks": [
+        "PASS: Default match includes Medic and Pusher without removing original pieces",
+        "PASS: Both ranged types preview and apply damage without displacement or water effects",
+        "PASS: Melee damage, arrow and destination agree with the confirmed action",
+        "PASS: Pusher keyboard reading, zero dégâts directs, action allowance and animation all match",
+        "PASS: Blocked push marks collision instead of a false destination and predicts enemy damage and allied immunity",
+        "PASS: Indirect water death and direct lethal hit previews match actual destruction",
+        "PASS: Selection, deselection, enemy turn, restart and narrow viewport keep preview lifecycle correct",
+        "PASS: No JavaScript errors or unhandled rejections"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "ranged-combat",
+      "status": "7 ranged combat checks passed",
+      "checks": [
+        "PASS: Enemy hover, shared targets, discreet readiness, one-shot reveal, and silent previews",
+        "PASS: Player grenade target preview, exact cross, friendly/building risk, and cleanup",
+        "PASS: Direct-fire interception, no penetration, unchanged damage and feedback",
+        "PASS: Visible grenade flight, exact blast animation/damage, friendly fire, buildings, and decoded synchronized sounds",
+        "PASS: Independent building destruction and surviving unit presentation",
+        "PASS: Enemy grenade presentation and restart cancellation without stale impact or sound",
+        "PASS: Minimum zoom retains readable, separate damage values and unit connectors"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "battle-feedback",
+      "status": "PASS — 11 battle feedback checks",
+      "checks": [
+        "PASS: Ranged launch/impact synchronization, silent previews, busy-input protection and cleanup",
+        "PASS: Distinct melee contact on the target before its push",
+        "PASS: All eight original direct-action MP3s plus both Cutter cues decode and play through native browser media with bounded volume",
+        "PASS: Restart during combat cancels old callbacks and audiovisual feedback",
+        "PASS: Quit during combat cancels old callbacks and returns safely to the main menu",
+        "PASS: Enemy Pusher contact with intact buildings has feedback without damage or a false miss",
+        "PASS: Enemy melee, final-animation gating, building defeat, one-time entrance, keyboard focus and Nouvelle partie",
+        "PASS: Squad defeat and synchronized ranged SFX from the enemy team",
+        "PASS: Defense victory and readable centered result/button on a 360px viewport",
+        "PASS: Random deployments, nearby objectives, team zones, custom dimensions and default-size reset",
+        "PASS: Unavailable audio leaves combat playable without errors or rejected promises"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "movement-planning",
+      "status": "PASS — 10 movement planning checks",
+      "checks": [
+        "PASS: Undo button exists, has requested label and starts disabled",
+        "PASS: All four player unit types preview without state changes; targets update and cancel cleanly, including buildings",
+        "PASS: Keyboard focus previews movement; Escape cancels without moving",
+        "PASS: Confirmation and undo preserve building, actual unit and its movement availability",
+        "PASS: A → B → C, B fires: undo C then A; B remains locked and damage is preserved",
+        "PASS: Occupied origin is temporarily skipped without moving its occupant or stacking units",
+        "PASS: Touch uses first tap for preview and second tap on same destination to confirm",
+        "PASS: Turn changes clear previews and undo history",
+        "PASS: Desktop, 360px and 320px retain flat controls and isometric map",
+        "PASS: Quiet ground preserves terrain silhouettes, bridge infrastructure and building movement preview"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "tactical-support",
+      "status": "PASS — 8 tactical support browser checks",
+      "checks": [
+        "PASS: Sequential zero-damage allied pushes keep target badges on the visible recipient and future landing separate",
+        "PASS: allied-safe: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback",
+        "PASS: allied-water: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback",
+        "PASS: allied-bridge: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback",
+        "PASS: allied-collision: deselect/select, normal allied click, danger preview, actor costs, recipient actions and real playback",
+        "PASS: Keyboard focus and A preserve accessible allied pushing",
+        "PASS: Enemy protective intention executes safely; rescued Rifle attacks from its updated position",
+        "PASS: Three enemies move and publish useful intentions despite the first predicted building victory"
+      ],
+      "evidence": "legacy-final-browser.json"
+    },
+    {
+      "scenario": "enemy-hover",
+      "status": "PASS — 8 enemy hover checks",
+      "checks": [
+        "PASS: Unselected hover uses outgoing sequential forecasts, waiting explanations and immutable state",
+        "PASS: Keyboard focus, reading shortcut, Escape and pointer exit preserve preview lifecycle",
+        "PASS: Friendly preview, board marks and keyboard reading remain usable beside enemy information",
+        "PASS: State changes, pan suppression, restart, terminal state and actual enemy resolution agree with forecast",
+        "PASS: Compact mouse and keyboard badges preserve accessible details without bottom-left or native tooltips",
+        "PASS: Badge placement survives all four corners, zoom, scrolling and resize without covering the source",
+        "PASS: Sequential enemy damage follows the current victim before earlier planned pushes",
+        "PASS: Narrow viewport keeps previews readable; no browser errors or unhandled rejections"
+      ],
+      "evidence": "metadata-final-browser.json"
+    },
+    {
+      "scenario": "deployment",
+      "status": "7 deployment checks passed",
+      "checks": [
+        "PASS: Whole army starts pending with its active unit, count and locked confirmation",
+        "PASS: Forest and bridges allow deployment; mountains, water and isolated pockets reject highlights, previews and placement",
+        "PASS: All four pending sprites leave nine diamond points clickable and actual hit targets place correctly",
+        "PASS: Hover and keyboard focus preview valid/invalid destinations without changing state",
+        "PASS: Sequential placement, touch placement and confirmed pending swap preserve every unit",
+        "PASS: Complete deployment supports free moves and swaps with accessible mobile controls",
+        "PASS: Opening announces actions without attacking; next enemy turn resolves them and restart/size changes reset deployment"
+      ],
+      "evidence": "metadata-final-browser.json"
+    },
+    {
+      "scenario": "tactical-flow",
+      "status": "7 tactical flow checks passed",
+      "checks": [
+        "PASS: Left-zone deployment validates terrain and boundaries, allows free repositioning and preserves actions",
+        "PASS: Commencer only positions enemies and announces their actions before player turn 1 without damage or a consumed round",
+        "PASS: Roster selection never spends an action, movement unlocks aiming and focused keyboard aiming can be cancelled",
+        "PASS: Roster and selected card track selection, movement, undo, explicit touch aim and consumed actions",
+        "PASS: Flat roster, selected card and existing controls fit a 360px viewport",
+        "PASS: Restart cancels opening playback and restores unspent deployment state",
+        "PASS: Keyboard targeting fires at empty terrain with the same blast and action rules"
+      ],
+      "evidence": "metadata-final-browser.json"
+    },
+    {
+      "scenario": "audio-options",
+      "status": "All 5 audio options checks passed",
+      "checks": [
+        "PASS: Global 0–100% controls both real audio backends, updates percentage, and preserves the music source and channel choices",
+        "PASS: Independent SFX mute stops effects, keeps music, and survives master-level changes and restart",
+        "PASS: Music and SFX choices remain independent; global level updates an already-playing native effect",
+        "PASS: Master volume and independent channel choices persist across matches with one cached music buffer",
+        "PASS: 360px-wide, 240px-high gear and shared options remain inside the viewport and scroll to their controls without errors"
+      ],
+      "evidence": "metadata-final-browser.json"
+    },
+    {
+      "scenario": "context-music",
+      "status": "PASS — 6 groupes BGM contextuelles",
+      "checks": [
+        "PASS: Menu principal silencieux ; MP3 de la map-monde décodé et joué en boucle après activation",
+        "PASS: Masquage/reprise et volume global préservés pour la map-monde",
+        "PASS: Navigations rapides menu/map-monde : arrêt immédiat et une seule source active",
+        "PASS: Combat ordinaire : BGM historique ; résultat silencieux ; retour à la BGM de la map-monde",
+        "PASS: Mini-boss et boss final : MP3 boss dédié ; désactivation et volume nul conservés entre écrans",
+        "PASS: SFX indépendants ; menu principal toujours silencieux ; trois pistes décodées une seule fois ; aucune erreur JS"
+      ],
+      "evidence": "metadata-final-browser.json"
+    },
+    {
+      "scenario": "performance",
+      "status": "PASS — active gameplay 59.3 FPS",
+      "checks": [
+        "userAgent: \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\"",
+        "viewport: [1200,760]",
+        "devicePixelRatio: 1",
+        "map: [10,12]",
+        "initialUnits: 7",
+        "zoom: 1",
+        "durationMs: 17999.3",
+        "actions: 20",
+        "all: {\"frames\":1067,\"fps\":59.34,\"medianMs\":16.7,\"p95Ms\":16.7,\"maxMs\":83.3,\"above33ms\":4,\"above50ms\":3}",
+        "active: {\"frames\":1003,\"fps\":59.3,\"medianMs\":16.7,\"p95Ms\":16.7,\"maxMs\":83.3,\"above33ms\":4,\"above50ms\":3}",
+        "renders: {\"medianMs\":8.2,\"p95Ms\":13.9,\"maxMs\":15.8,\"above33ms\":0,\"above50ms\":0,\"calls\":93}",
+        "removedTiles: 0",
+        "longFrames: []"
+      ],
+      "evidence": "final-performance-browser.json"
+    }
+  ],
+  "reducedMotionBrowser": [
+    {
+      "scenario": "combat-clarity",
+      "status": "PASS — 5 combat clarity checks"
+    },
+    {
+      "scenario": "board-rotation",
+      "status": "PASS — 4 board rotation checks"
+    },
+    {
+      "scenario": "combat-indicators",
+      "status": "PASS — 12 combat indicator checks"
+    },
+    {
+      "scenario": "poison-display",
+      "status": "PASS — 3 poison display checks (reduced motion)"
+    },
+    {
+      "scenario": "objective-visibility",
+      "status": "PASS — 5 contrôles de lisibilité des objectifs (mouvement réduit)"
+    }
+  ],
+  "nativeInput": {
+    "hover": {
+      "over": 1,
+      "out": 0,
+      "stableSamples": 30
+    },
+    "keyboard": {
+      "status": "PASS — 5 combat clarity checks",
+      "tab": {
+        "label": true,
+        "row": "3",
+        "column": "2"
+      },
+      "enterSelected": "true",
+      "escapeClosed": true
+    },
+    "roster": {
+      "heightBefore": 140,
+      "heightAfter": 380,
+      "newlyCoveredCandidates": 20,
+      "overlapsAfter": 0
+    }
+  },
+  "camera": {
+    "baselineChecks": 18,
+    "baselineGroundSamples": 1572,
+    "currentChecks": 72,
+    "currentGroundSamples": 6328,
+    "blackGroundSamples": 0,
+    "activeZoomPanCaptures": 24,
+    "visuallyInspected": true,
+    "blackArtifactFixClaimed": false
+  },
+  "renderBefore": [
+    {
+      "width": 1200,
+      "height": 800,
+      "actions": 100,
+      "render": {
+        "count": 100,
+        "mean": 26.776999999657274,
+        "p95": 36.599999994039536,
+        "max": 68.80000000447035
+      },
+      "frames": {
+        "count": 102,
+        "mean": 54.08235294117649,
+        "p95": 66.70000000000073,
+        "max": 133.5
+      },
+      "longTasks": [
+        76,
+        68,
+        58,
+        64,
+        61,
+        65,
+        73,
+        62,
+        67,
+        59,
+        59,
+        67,
+        66,
+        128,
+        55,
+        94,
+        64,
+        53,
+        53,
+        54,
+        59,
+        64,
+        63,
+        58,
+        74,
+        57,
+        70,
+        58,
+        57,
+        64,
+        53,
+        54,
+        55,
+        51,
+        58,
+        56,
+        56,
+        59,
+        73,
+        55,
+        70,
+        65,
+        63,
+        66,
+        60,
+        59,
+        67,
+        52,
+        70,
+        56,
+        61,
+        66,
+        70,
+        57,
+        59,
+        59,
+        54,
+        55,
+        53
+      ],
+      "errors": [],
+      "units": 29,
+      "heap": 10110452,
+      "heapBefore": {
+        "usedSize": 1754860,
+        "totalSize": 2621440,
+        "embedderHeapUsedSize": 5554224,
+        "backingStorageSize": 2437465
+      },
+      "heapAfter": {
+        "usedSize": 1931860,
+        "totalSize": 2621440,
+        "embedderHeapUsedSize": 5169224,
+        "backingStorageSize": 2437465
+      }
+    },
+    {
+      "width": 390,
+      "height": 800,
+      "actions": 100,
+      "render": {
+        "count": 100,
+        "mean": 47.54500000007451,
+        "p95": 61,
+        "max": 120.5
+      },
+      "frames": {
+        "count": 106,
+        "mean": 91.1915094339623,
+        "p95": 116.70000000000073,
+        "max": 266.60000000000036
+      },
+      "longTasks": [
+        163,
+        133,
+        115,
+        122,
+        109,
+        86,
+        77,
+        82,
+        77,
+        90,
+        81,
+        95,
+        99,
+        93,
+        94,
+        90,
+        81,
+        96,
+        88,
+        99,
+        121,
+        126,
+        84,
+        81,
+        77,
+        81,
+        77,
+        105,
+        91,
+        107,
+        99,
+        88,
+        83,
+        96,
+        85,
+        99,
+        89,
+        90,
+        89,
+        91,
+        78,
+        95,
+        84,
+        86,
+        89,
+        89,
+        85,
+        104,
+        85,
+        103,
+        89,
+        98,
+        102,
+        87,
+        105,
+        107,
+        76,
+        92,
+        86,
+        98,
+        110,
+        109,
+        90,
+        97,
+        103,
+        120,
+        101,
+        83,
+        76,
+        82,
+        90,
+        99,
+        89,
+        106,
+        81,
+        97,
+        87,
+        84,
+        89,
+        93,
+        81,
+        107,
+        92,
+        105,
+        91,
+        83,
+        89,
+        92,
+        82,
+        102,
+        86,
+        95,
+        93,
+        81,
+        82,
+        94,
+        76,
+        91
+      ],
+      "errors": [],
+      "units": 29,
+      "heap": 20885525,
+      "heapBefore": {
+        "usedSize": 1763136,
+        "totalSize": 2621440,
+        "embedderHeapUsedSize": 5584008,
+        "backingStorageSize": 2437474
+      },
+      "heapAfter": {
+        "usedSize": 1933004,
+        "totalSize": 2359296,
+        "embedderHeapUsedSize": 5582144,
+        "backingStorageSize": 2437474
+      }
+    }
+  ],
+  "renderAfter": [
+    {
+      "width": 1200,
+      "height": 800,
+      "actions": 100,
+      "render": {
+        "count": 100,
+        "mean": 7.49599999986589,
+        "p95": 12.100000001490116,
+        "max": 16.5
+      },
+      "frames": {
+        "count": 101,
+        "mean": 47.852475247524744,
+        "p95": 66.69999999999982,
+        "max": 66.70000000000073
+      },
+      "longTasks": [],
+      "errors": [],
+      "units": 29,
+      "heap": 7569394,
+      "heapBefore": {
+        "usedSize": 1931356,
+        "totalSize": 2375680,
+        "embedderHeapUsedSize": 5120344,
+        "backingStorageSize": 2479597
+      },
+      "heapAfter": {
+        "usedSize": 2112204,
+        "totalSize": 2637824,
+        "embedderHeapUsedSize": 5125304,
+        "backingStorageSize": 2479597
+      }
+    },
+    {
+      "width": 390,
+      "height": 800,
+      "actions": 100,
+      "render": {
+        "count": 100,
+        "mean": 8.962000000029802,
+        "p95": 13.399999998509884,
+        "max": 20.700000002980232
+      },
+      "frames": {
+        "count": 100,
+        "mean": 44.165,
+        "p95": 50.100000000000364,
+        "max": 66.69999999999982
+      },
+      "longTasks": [],
+      "errors": [],
+      "units": 29,
+      "heap": 4759666,
+      "heapBefore": {
+        "usedSize": 1934548,
+        "totalSize": 2899968,
+        "embedderHeapUsedSize": 5113112,
+        "backingStorageSize": 2479606
+      },
+      "heapAfter": {
+        "usedSize": 2099800,
+        "totalSize": 2899968,
+        "embedderHeapUsedSize": 5299344,
+        "backingStorageSize": 2479606
+      }
+    }
+  ],
+  "simulation": {
+    "environment": {
+      "node": "v24.3.0",
+      "cpu": "Apple M2",
+      "arch": "arm64",
+      "platform": "darwin"
+    },
+    "scenario": "10x12 floor, 5 players (types 0..4), 24 checkerboard enemies cycling types 0..4, fortress, authored 1000 health units/building, random=.314159",
+    "method": "2 warmups per engine; 8 measured runs each, alternate execution order each round, full GC before and after each run; setup, GC, cloning, serialization excluded from timing. Exact JSON equality of previews, all resolved actions, final game checked across engines and repetitions.",
+    "limitations": [
+      "Node CPU-only, no Chrome frames or native audio decode/mix.",
+      "Heap values are retained/reclaimable heap snapshots, not total allocated bytes; do not infer exact allocation reduction.",
+      "Host load and instrumentation can affect outliers."
+    ],
+    "summary": {
+      "baseline": {
+        "plan": {
+          "samples": 8,
+          "meanMs": 5.343630125000004,
+          "p50Ms": 5.663250000001426,
+          "p95Ms": 6.536541999999827,
+          "maxMs": 6.9664580000007845,
+          "over50ms": 0
+        },
+        "preview": {
+          "samples": 8,
+          "meanMs": 0.4366145000001893,
+          "p50Ms": 0.4196250000004511,
+          "p95Ms": 0.48933299999953306,
+          "maxMs": 0.49979200000052515,
+          "over50ms": 0
+        },
+        "generatorNext": {
+          "samples": 248,
+          "meanMs": 38.4395318387097,
+          "p50Ms": 28.821042000000034,
+          "p95Ms": 131.0717079999995,
+          "maxMs": 147.89966599999934,
+          "over50ms": 80
+        },
+        "totalTurnCpu": {
+          "samples": 8,
+          "meanMs": 1191.6254870000007,
+          "p50Ms": 1191.5287069999977,
+          "p95Ms": 1247.5434160000004,
+          "maxMs": 1266.3250819999994,
+          "over50ms": 8
+        },
+        "heap": [
+          {
+            "heapBefore": 5629872,
+            "heapBeforeGC": 18600008,
+            "heapAfterGC": 5683192
+          },
+          {
+            "heapBefore": 5590104,
+            "heapBeforeGC": 21549640,
+            "heapAfterGC": 5594944
+          },
+          {
+            "heapBefore": 5184440,
+            "heapBeforeGC": 38731728,
+            "heapAfterGC": 5417912
+          },
+          {
+            "heapBefore": 5418168,
+            "heapBeforeGC": 20935520,
+            "heapAfterGC": 5648056
+          },
+          {
+            "heapBefore": 5619944,
+            "heapBeforeGC": 34564784,
+            "heapAfterGC": 5652200
+          },
+          {
+            "heapBefore": 5217536,
+            "heapBeforeGC": 21246184,
+            "heapAfterGC": 5447416
+          },
+          {
+            "heapBefore": 5419368,
+            "heapBeforeGC": 35172688,
+            "heapAfterGC": 5448952
+          },
+          {
+            "heapBefore": 5330584,
+            "heapBeforeGC": 19629088,
+            "heapAfterGC": 5561888
+          }
+        ]
+      },
+      "candidate": {
+        "plan": {
+          "samples": 8,
+          "meanMs": 4.1157447499998625,
+          "p50Ms": 5.3825420000011945,
+          "p95Ms": 5.964540999999372,
+          "maxMs": 6.492791999999099,
+          "over50ms": 0
+        },
+        "preview": {
+          "samples": 8,
+          "meanMs": 0.42706237499987765,
+          "p50Ms": 0.43429199999991397,
+          "p95Ms": 0.5048329999999623,
+          "maxMs": 0.5867080000007263,
+          "over50ms": 0
+        },
+        "generatorNext": {
+          "samples": 248,
+          "meanMs": 14.602133895161218,
+          "p50Ms": 11.04649999999856,
+          "p95Ms": 44.13366599999972,
+          "maxMs": 61.06970900000033,
+          "over50ms": 2
+        },
+        "totalTurnCpu": {
+          "samples": 8,
+          "meanMs": 452.66615074999777,
+          "p50Ms": 452.89629100000184,
+          "p95Ms": 466.94812399999864,
+          "maxMs": 490.26825199999803,
+          "over50ms": 8
+        },
+        "heap": [
+          {
+            "heapBefore": 5649488,
+            "heapBeforeGC": 18573280,
+            "heapAfterGC": 5356200
+          },
+          {
+            "heapBefore": 5367312,
+            "heapBeforeGC": 7099992,
+            "heapAfterGC": 5400272
+          },
+          {
+            "heapBefore": 5389864,
+            "heapBeforeGC": 29185320,
+            "heapAfterGC": 5611184
+          },
+          {
+            "heapBefore": 5196832,
+            "heapBeforeGC": 34715472,
+            "heapAfterGC": 5407192
+          },
+          {
+            "heapBefore": 5214480,
+            "heapBeforeGC": 31839696,
+            "heapAfterGC": 5467392
+          },
+          {
+            "heapBefore": 5439392,
+            "heapBeforeGC": 23358160,
+            "heapAfterGC": 5458536
+          },
+          {
+            "heapBefore": 5230696,
+            "heapBeforeGC": 34199936,
+            "heapAfterGC": 5487256
+          },
+          {
+            "heapBefore": 5459256,
+            "heapBeforeGC": 23384808,
+            "heapAfterGC": 5489736
+          }
+        ]
+      }
+    }
+  },
+  "miniBossSimulation": {
+    "environment": {
+      "node": "v24.3.0",
+      "cpu": "Apple M2",
+      "arch": "arm64",
+      "platform": "darwin"
+    },
+    "scenario": "10x12 floor, actual mini-boss mission difficulty3, 5 players and 24 enemies including the boss, authored 1000 health units/building, random=.314159",
+    "method": "2 warmups per engine; 8 measured runs each, alternate execution order each round, full GC before and after each run; setup, GC, cloning, serialization excluded from timing. Exact JSON equality of previews, all resolved actions, final game checked across engines and repetitions.",
+    "limitations": [
+      "Node CPU-only, no Chrome frames or native audio decode/mix.",
+      "Heap values are retained/reclaimable heap snapshots, not total allocated bytes; do not infer exact allocation reduction.",
+      "Host load and instrumentation can affect outliers."
+    ],
+    "summary": {
+      "baseline": {
+        "plan": {
+          "samples": 8,
+          "meanMs": 4.222364750000111,
+          "p50Ms": 2.4997499999990396,
+          "p95Ms": 5.517875000001368,
+          "maxMs": 9.257042000001093,
+          "over50ms": 0
+        },
+        "preview": {
+          "samples": 8,
+          "meanMs": 0.42269312499990974,
+          "p50Ms": 0.38483400000041,
+          "p95Ms": 0.46308399999907124,
+          "maxMs": 0.7062089999999444,
+          "over50ms": 0
+        },
+        "generatorNext": {
+          "samples": 240,
+          "meanMs": 46.07547133749991,
+          "p50Ms": 28.235125000000153,
+          "p95Ms": 165.02408299999843,
+          "maxMs": 253.21091700000034,
+          "over50ms": 89
+        },
+        "totalTurnCpu": {
+          "samples": 8,
+          "meanMs": 1382.2641401249973,
+          "p50Ms": 1176.0607909999999,
+          "p95Ms": 1791.1458330000005,
+          "maxMs": 1858.4707089999956,
+          "over50ms": 8
+        },
+        "heap": [
+          {
+            "heapBefore": 5852584,
+            "heapBeforeGC": 9517832,
+            "heapAfterGC": 5875296
+          },
+          {
+            "heapBefore": 5304392,
+            "heapBeforeGC": 23017280,
+            "heapAfterGC": 5565976
+          },
+          {
+            "heapBefore": 5539352,
+            "heapBeforeGC": 10862888,
+            "heapAfterGC": 5581032
+          },
+          {
+            "heapBefore": 5347672,
+            "heapBeforeGC": 38661416,
+            "heapAfterGC": 5605384
+          },
+          {
+            "heapBefore": 5578776,
+            "heapBeforeGC": 9706640,
+            "heapAfterGC": 5617080
+          },
+          {
+            "heapBefore": 5366752,
+            "heapBeforeGC": 38813336,
+            "heapAfterGC": 5624600
+          },
+          {
+            "heapBefore": 5597992,
+            "heapBeforeGC": 9918472,
+            "heapAfterGC": 5651072
+          },
+          {
+            "heapBefore": 5405344,
+            "heapBeforeGC": 38341896,
+            "heapAfterGC": 5670416
+          }
+        ]
+      },
+      "candidate": {
+        "plan": {
+          "samples": 8,
+          "meanMs": 3.5455623750006,
+          "p50Ms": 1.2859169999992446,
+          "p95Ms": 6.120500000000902,
+          "maxMs": 8.169083000000683,
+          "over50ms": 0
+        },
+        "preview": {
+          "samples": 8,
+          "meanMs": 0.4259062499999118,
+          "p50Ms": 0.4070000000010623,
+          "p95Ms": 0.5169590000004973,
+          "maxMs": 0.671582999999373,
+          "over50ms": 0
+        },
+        "generatorNext": {
+          "samples": 240,
+          "meanMs": 24.594207437499986,
+          "p50Ms": 14.087958000000071,
+          "p95Ms": 82.3169999999991,
+          "maxMs": 278.51404100000036,
+          "over50ms": 44
+        },
+        "totalTurnCpu": {
+          "samples": 8,
+          "meanMs": 737.8262231249996,
+          "p50Ms": 604.78204,
+          "p95Ms": 943.1486269999987,
+          "maxMs": 1178.0877899999978,
+          "over50ms": 8
+        },
+        "heap": [
+          {
+            "heapBefore": 5832080,
+            "heapBeforeGC": 12385280,
+            "heapAfterGC": 5548864
+          },
+          {
+            "heapBefore": 5522560,
+            "heapBeforeGC": 21106568,
+            "heapAfterGC": 5566072
+          },
+          {
+            "heapBefore": 5324800,
+            "heapBeforeGC": 27877592,
+            "heapAfterGC": 5586192
+          },
+          {
+            "heapBefore": 5559584,
+            "heapBeforeGC": 20416240,
+            "heapAfterGC": 5603696
+          },
+          {
+            "heapBefore": 5356816,
+            "heapBeforeGC": 27456408,
+            "heapAfterGC": 5617288
+          },
+          {
+            "heapBefore": 5590824,
+            "heapBeforeGC": 20525560,
+            "heapAfterGC": 5629880
+          },
+          {
+            "heapBefore": 5392136,
+            "heapBeforeGC": 27084232,
+            "heapAfterGC": 5666360
+          },
+          {
+            "heapBefore": 5639928,
+            "heapBeforeGC": 20646008,
+            "heapAfterGC": 5679376
+          }
+        ]
+      }
+    }
+  },
+  "engineEquality": {
+    "cases": 48,
+    "actions": 877,
+    "method": "LCG seeds1,2; all 8 objectives × difficulty1,2,3; generated terrain10x12 and14x16; default unit health; compare complete setup, up to3 enemy turns, previews, all resolved actions and final game JSON; assert source maps and live previews immutable.",
+    "allMatched": true
+  },
+  "review": "Fresh independent review; concrete input, overflow, resize and hover findings corrected and verified; no remaining blocking code defect in final focused review.",
+  "mainVerification": {
+    "unitTests": {
+      "passed": 53,
+      "failed": 0,
+      "skipped": 1,
+      "existingOptionalAudioSkip": true,
+      "evidence": "main-test.log"
+    },
+    "lint": {
+      "status": "PASS",
+      "evidence": "main-lint.log"
+    },
+    "build": {
+      "status": "PASS",
+      "evidence": "main-build.log"
+    },
+    "browserSmoke": {
+      "scenarios": [
+        "combat-clarity",
+        "board-rotation"
+      ],
+      "status": "PASS",
+      "evidence": "main-final-browser.json"
+    },
+    "sourceFingerprintsMatch": true,
+    "planBranchRetained": true
+  }
+}

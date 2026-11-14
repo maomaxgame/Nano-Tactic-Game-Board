@@ -23,7 +23,7 @@ try {
   await until(() => frame.contentWindow.fixtureReady, 'fixture ready')
   const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
   const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
-  const bar = (row, column) => cell(row, column).querySelector('.tile-health--1')
+  const bar = (row, column) => doc.querySelector(`.unit-indicator-overlay[data-unit-row="${row}"][data-unit-column="${column}"] .tile-health--1`) ?? cell(row, column).querySelector('.tile-health--1')
   const text = (row, column) => bar(row, column)?.textContent.trim()
   const render = () => win.fixtureRender()
   const ready = () => doc.querySelector('#map-table').dataset.stage === 'planning' && !doc.querySelector('#end-turn').disabled
@@ -124,7 +124,7 @@ try {
   game.map[6][9].unit = { ...unit(1, 1, 7, 7), upgrades: ['power', null] }
   Object.assign(game.map[6][4], { buildingID: 1, buildingHealth: 4 })
   render()
-  const badges = (row, column) => [...cell(row, column).querySelectorAll('.unit-group > .unit-upgrades > .upgrade-badge')]
+  const badges = (row, column) => [...cell(row, column).querySelectorAll('.unit-group .unit-status > .unit-upgrades > .upgrade-badge')]
   const badgeText = (row, column) => badges(row, column).map(badge => badge.textContent).join(',')
   check(badges(6, 1).length === 0 && badges(6, 9).length === 0, 'unupgraded players and enemies must not show player upgrade badges')
   check(badgeText(6, 2) === 'D+', 'one installed power upgrade must appear directly on its player unit')
@@ -181,7 +181,7 @@ try {
   await new Promise(win.requestAnimationFrame)
   await new Promise(win.requestAnimationFrame)
   check(Math.abs(cell(15, 15).getBoundingClientRect().top - viewport.top - 90) < 2, 'edge-pan setup must actually place the boss near the top')
-  const visibleBar = doc.querySelector('.unit-indicator-overlay[data-row="15"][data-column="15"] .tile-health--1') ?? bar(15, 15)
+  const visibleBar = doc.querySelector('.unit-indicator-overlay[data-unit-row="15"][data-unit-column="15"] .tile-health--1') ?? bar(15, 15)
   const edgeBar = visibleBar.getBoundingClientRect()
   check(win.getComputedStyle(visibleBar).visibility === 'visible' && visibleBar.textContent.trim() === '150 / 150 PV', 'edge label must remain visibly rendered with exact boss health')
   window.edgeIndicatorState = { bar: edgeBar.toJSON(), cell: cell(15, 15).getBoundingClientRect().toJSON(), sprite: cell(15, 15).querySelector('.tile-unit').getBoundingClientRect().toJSON(), viewport: viewport.toJSON(), panel: doc.querySelector('.mission-panel').getBoundingClientRect().toJSON() }
@@ -198,12 +198,13 @@ try {
   if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const overlay = () => doc.querySelector('.unit-indicator-overlay:has(.tile-health--1)')
     check(overlay(), 'movement from a constrained origin to a clear destination must start with a visible SVG health label')
-    const before = overlay().previousElementSibling.getAttribute('d')
+    const tether = () => doc.querySelector(`.unit-indicator-tether[data-anchor="${overlay()?.dataset.anchor}"]`)
+    const before = tether()?.getAttribute('d')
     const movingGroup = doc.querySelector('.map-movement .unit-group')
     const beforeUnit = movingGroup.getBoundingClientRect().toJSON()
     await until(() => movingGroup.getAnimations().some(animation => Number(animation.currentTime) > 30), 'edge movement animation advanced')
     await new Promise(win.requestAnimationFrame)
-    check(overlay() ? overlay().previousElementSibling.getAttribute('d') !== before : win.getComputedStyle(movingGroup.querySelector('.tile-health--1')).visibility === 'visible', `fallback health must follow its unit and restore the local bar when room is available: ${JSON.stringify({ before, after: overlay()?.previousElementSibling.getAttribute('d'), beforeUnit, afterUnit: movingGroup.getBoundingClientRect().toJSON() })}`)
+    check(overlay() ? tether()?.getAttribute('d') !== before : win.getComputedStyle(movingGroup.querySelector('.tile-health--1')).visibility === 'visible', `fallback health must follow its unit and restore the local bar when room is available: ${JSON.stringify({ before, after: tether()?.getAttribute('d'), beforeUnit, afterUnit: movingGroup.getBoundingClientRect().toJSON() })}`)
   }
   await until(ready, 'edge boss movement finished')
   check(win.fixtureErrors.length === 0, `edge movement errors: ${win.fixtureErrors}`)

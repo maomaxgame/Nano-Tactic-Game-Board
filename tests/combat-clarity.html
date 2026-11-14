@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Combat clarity checks</title>
+<style>body{margin:12px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1200px;height:800px;border:0}li{margin:6px}</style>
+<h1 id="status" role="status">Running combat clarity checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Dense combat labels"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'),status=document.querySelector('#status'),results=document.querySelector('#results')
+const check=(value,message)=>{if(!value)throw new Error(message)}
+const until=async(predicate,message)=>{const start=performance.now();while(!predicate()){check(performance.now()-start<20000,`Timeout: ${message}`);await new Promise(requestAnimationFrame)}}
+const report=message=>{const item=document.createElement('li');item.textContent=`PASS: ${message}`;results.append(item)}
+try{
+  await until(()=>frame.contentWindow.fixtureReady,'fixture')
+  const win=frame.contentWindow,doc=frame.contentDocument,game=win.fixtureGame
+  const cell=(r,c)=>doc.querySelector(`#map-table [data-row="${r}"][data-column="${c}"]`)
+  const label=(r,c)=>doc.querySelector(`.unit-indicator-overlay[data-unit-row="${r}"][data-unit-column="${c}"]:has(.tile-health--1)`)
+  for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
+  game.enemyIntents=[]
+  game.map[4][4].unit={unitID:1,teamID:0,health:7,moved:false,attacked:false,rosterId:'clarity-rifle',upgrades:['power','movement']}
+  game.map[4][6].unit={unitID:0,teamID:1,health:5,moved:false,attacked:false}
+  game.map[5][6].groundTypeID=3
+  game.map[9][11].buildingID=2;game.map[9][11].buildingHealth=4
+  win.fixtureRender()
+  const checkGroundTargets=()=>{
+    for(const tile of doc.querySelectorAll('.tile--move,.tile--range,.tile--target,.tile--deployment')){
+      const button=tile.querySelector('.tile-button'),box=button.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2
+      if(x<0||x>=win.innerWidth||y<0||y>=win.innerHeight)continue
+      const panels=[...doc.querySelectorAll('.mission-panel,.unit-roster,.selected-unit:not([hidden]),.game-controls,.board-controls')].map(e=>e.getBoundingClientRect())
+      if(panels.some(p=>x>=p.left&&x<=p.right&&y>=p.top&&y<=p.bottom))continue
+      check(doc.elementFromPoint(x,y)?.closest('.tile-button')===button,`unit labels must preserve direct center targeting of legal ground ${button.dataset.row},${button.dataset.column}`)
+    }
+  }
+  cell(4,4).click();checkGroundTargets()
+  cell(4,4).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  const target=label(4,6)
+  check(target?.matches('button') && !target.disabled,'each visible enemy health label must provide direct logical-cell interaction')
+  check(target.textContent.trim()==='5 / 5 PV','interactive label preserves exact current and maximum health')
+  check(target.getAttribute('aria-label').includes('5/5 PV'),'label interaction retains accessible unit information')
+  target.click()
+  check(cell(4,6).getAttribute('aria-pressed')==='true','clicking obscured enemy label selects its logical unit')
+  report('Exact health labels identify and select units behind scenery')
+  cell(4,6).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  win.fixtureValidateMovement(4,4)
+  checkGroundTargets()
+  label(4,6).click()
+  await until(()=>doc.querySelector('#map-table').dataset.stage==='planning' && !doc.querySelector('#end-turn').disabled,'attack from label')
+  check(game.map[4][6].unit?.health===1,`label targeting uses real upgraded Rifle damage: health=${game.map[4][6].unit?.health}, actor=${JSON.stringify(game.map[4][4].unit)}, feedback=${doc.querySelector('#action-feedback').textContent}`)
+  check(label(4,6)?.textContent.trim()==='1 / 5 PV','label refreshes after real damage')
+  report('Visible label targeting resolves real combat and refreshes health')
+  for(let i=0;i<4;i++){
+    doc.querySelector('#rotate-right').click()
+    check(label(4,6)?.textContent.trim()==='1 / 5 PV','rotation preserves exact label ownership')
+    const box=label(4,6).getBoundingClientRect(),map=doc.querySelector('.map-scroll').getBoundingClientRect()
+    check(box.left>=map.left && box.right<=map.right && box.top>=map.top && box.bottom<=map.bottom,'labels stay inside viewport after rotation')
+    const hit=doc.elementFromPoint(box.left+box.width/2,box.top+box.height/2)?.closest('.unit-indicator-overlay')
+    check(hit===label(4,6),'foreground terrain never intercepts visible label interaction')
+  }
+  report('All four orientations retain unobstructed labels attached to the same units')
+  for(const row of game.map)for(const value of row)value.unit=null
+  game.map[3][2].unit={unitID:1,teamID:0,health:7,moved:true,attacked:false}
+  game.map[3][3].unit={unitID:0,teamID:0,health:5,moved:false,attacked:false}
+  game.map[8][8].unit={unitID:0,teamID:1,health:5,moved:false,attacked:false}
+  win.fixtureRender();cell(3,2).click()
+  await new Promise(win.requestAnimationFrame)
+  await new Promise(win.requestAnimationFrame)
+  const allyLabel=doc.querySelector('.unit-indicator-overlay[data-unit-row="3"][data-unit-column="3"]')
+  const box=allyLabel.getBoundingClientRect()
+  allyLabel.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,pointerId:47,pointerType:'touch',isPrimary:true,button:0,clientX:box.left+box.width/2,clientY:box.top+box.height/2}))
+  await new Promise(resolve=>setTimeout(resolve,600))
+  win.dispatchEvent(new win.PointerEvent('pointerup',{pointerId:47,pointerType:'touch',isPrimary:true}))
+  await until(()=>doc.querySelector('#map-table').dataset.stage==='planning' && !doc.querySelector('#end-turn').disabled,'label long-press')
+  check(game.map[3][3].unit.health===2 && game.map[3][2].unit.attacked,`label long-press preserves deliberate allied targeting on touch: target=${JSON.stringify(game.map[3][3].unit)}, actor=${JSON.stringify(game.map[3][2].unit)}, feedback=${doc.querySelector('#action-feedback').textContent}`)
+  report('Touch long-press through a label preserves deliberate allied attacks')
+  const wall=doc.createElement('span')
+  wall.className='tile-health--building'
+  wall.style.cssText='position:fixed;inset:0;pointer-events:none;opacity:0'
+  doc.body.append(wall)
+  win.fixtureRender()
+  const overflow=doc.querySelector('#unit-overflow')
+  check(overflow && !overflow.hidden,'saturated viewport must offer a reachable list of unit labels')
+  check(overflow.closest('.unit-roster'),'overflow must reuse the existing scrollable roster instead of covering other HUD panels')
+  overflow.open=true
+  await new Promise(win.requestAnimationFrame)
+  const fallback=overflow.querySelector('.unit-indicator-overlay[data-unit-row="3"][data-unit-column="3"]')
+  check(fallback && fallback.textContent.includes('Cutter'),'overflow list must preserve unit identity and status')
+  check(fallback.tabIndex===0,'overflow labels must be reachable through normal keyboard tab order')
+  fallback.scrollIntoView({block:'nearest'})
+  const bounds=fallback.getBoundingClientRect()
+  check(bounds.left>=0 && bounds.right<=win.innerWidth && bounds.top>=0 && bounds.bottom<=win.innerHeight,'overflow unit interaction must remain inside viewport')
+  fallback.click()
+  check(cell(3,3).getAttribute('aria-pressed')==='true','overflow list must select the same logical unit')
+  const map=doc.querySelector('.map-scroll'),base=parseFloat(map.style.getPropertyValue('--tile-size'))
+  for(let n=0;n<5;n++)map.dispatchEvent(new win.WheelEvent('wheel',{deltaY:-120,clientX:600,clientY:400,bubbles:true,cancelable:true}))
+  await until(()=>parseFloat(map.style.getPropertyValue('--tile-size'))>=base*1.8,'overflow resized by zoom')
+  const cached=overflow.querySelector('.unit-indicator-overlay'),wrapper=cached.querySelector('.unit-indicator-group').getBoundingClientRect(),content=cached.querySelector('.unit-status').getBoundingClientRect()
+  check(wrapper.width>=content.width-1 && wrapper.height>=content.height-1,'cached overflow wrapper follows resized status geometry')
+  frame.style.width='800px';frame.style.height='500px'
+  await until(()=>win.innerWidth===800 && win.innerHeight===500,'short desktop')
+  const a=overflow.getBoundingClientRect(),b=doc.querySelector('#selected-unit').getBoundingClientRect()
+  check(a.right<=b.left || a.left>=b.right || a.bottom<=b.top || a.top>=b.bottom,'overflow control must not cover selected-unit details on short desktop')
+  report('Saturated view keeps every status available in a bounded scrollable unit list')
+  check(win.fixtureErrors.length===0,`runtime errors: ${win.fixtureErrors}`)
+  status.dataset.state='passed';status.textContent=`PASS — ${results.children.length} combat clarity checks`
+}catch(error){status.dataset.state='failed';status.textContent=`FAIL: ${error.message}`}
+</script>
+</html>

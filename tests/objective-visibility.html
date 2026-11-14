@@ -42,6 +42,12 @@ try {
     return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0 && bounds.width > 0 && bounds.height > 0
   }
   const separate = (first, second) => {
+    const foreground = element => {
+      const tile = element.closest('.tile-button')
+      return tile && element.matches('.unit-group .tile-health')
+        ? doc.querySelector(`.unit-indicator-overlay[data-unit-row="${tile.dataset.row}"][data-unit-column="${tile.dataset.column}"] .tile-health`) ?? element : element
+    }
+    first = foreground(first); second = foreground(second)
     const a = first.getBoundingClientRect(), b = second.getBoundingClientRect()
     return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom
   }
@@ -86,7 +92,7 @@ try {
         if (unit) unit.style.pointerEvents = ''
         const markerIndex = stack.indexOf(routeMarker)
         const treeIndex = stack.findIndex(element => element.classList.contains('piece-ground-3'))
-        check(markerIndex !== -1 && (treeIndex === -1 || markerIndex < treeIndex), `trajet visible devant les arbres en ${position.row + 1},${position.column + 1}`)
+        check(markerIndex !== -1 && (treeIndex === -1 || markerIndex < treeIndex), `trajet visible devant les arbres en ${position.row + 1},${position.column + 1}; bounds=${JSON.stringify(bounds.toJSON())}; stack=${stack.slice(0, 8).map(element => `${element.className}(${element.closest('.tile-button')?.dataset.row},${element.closest('.tile-button')?.dataset.column})`).join(' | ')}`)
         if (unit) check(stack.includes(unit) && stack.indexOf(unit) < markerIndex, 'civil visible devant le trajet')
       }
     } finally {
@@ -184,7 +190,7 @@ try {
       frame.style.width = '360px'
       await new Promise(win.requestAnimationFrame)
       await new Promise(win.requestAnimationFrame)
-      check(separate(marker(stackedSprite), buildingBar) && separate(marker(stackedSprite), unitBar), 'repère distinct des jauges sur la case occupée à 360 px')
+      check(separate(marker(stackedSprite), buildingBar) && separate(marker(stackedSprite), unitBar), `repère distinct des jauges sur la case occupée à 360 px; building=${separate(marker(stackedSprite), buildingBar)}; unit=${separate(marker(stackedSprite), unitBar)}; marker=${JSON.stringify(marker(stackedSprite).getBoundingClientRect().toJSON())}; buildingBar=${JSON.stringify(buildingBar.getBoundingClientRect().toJSON())}`)
       frame.style.width = '100%'
       await new Promise(win.requestAnimationFrame)
       targetCell.unit.teamID = 1

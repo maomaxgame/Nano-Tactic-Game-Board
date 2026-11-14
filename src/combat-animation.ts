@@ -4,13 +4,13 @@ import type { SoundCue } from './sfx.js'
 import { projectCell } from './isometric.js'
 import { weaponID } from './game.js'
 
-export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null, rows = 0) {
+export function intentConnections(plans: EnemyAttackPreview[], hovered?: Position | null, rows = 0, rotation = 0, columns = rows) {
   return plans.flatMap((plan) => {
     if (!plan.to || plan.status === 'wait' || plan.status === 'off-map') return []
     if (hovered !== undefined && (!hovered || ![plan.from, plan.to].some(({ row, column }) => row === hovered.row && column === hovered.column))) return []
     const target = plan.outcome?.impact ?? plan.to
-    const from = projectCell(plan.from, rows)
-    const to = projectCell(target, rows)
+    const from = projectCell(plan.from, rows, 100, rotation, columns)
+    const to = projectCell(target, rows, 100, rotation, columns)
     const dx = to.x - from.x, dy = to.y - from.y
     const length = Math.hypot(dx, dy)
     if (length === 0) return []
@@ -18,7 +18,7 @@ export function intentConnections(plans: EnemyAttackPreview[], hovered?: Positio
     const blast = plan.outcome?.blast ?? []
     const bend = Math.min(100, length * .4)
     // Endpoints stay inside their own cells so adjacent targets cannot be mistaken for neighbors.
-    const startTrim = Math.min(30, length * .24), endTrim = Math.min(32, length * .26)
+    const startTrim = Math.min(24, length * .24), endTrim = Math.min(24, length * .26)
     const start = { x: from.x + direction.x * startTrim, y: from.y + direction.y * startTrim }
     const end = { x: to.x - direction.x * endTrim, y: to.y - direction.y * endTrim }
     const first = { x: start.x + dx * .2, y: start.y + dy * .2 - bend }
@@ -40,27 +40,35 @@ export function previewBadgePositions(boxes: BadgeBounds[], viewport: BadgeBound
     const width = box.right - box.left, height = box.bottom - box.top
     const lefts = [Math.max(viewport.left, Math.min(box.left, viewport.right - width)), viewport.left, ...placed.flatMap((other) => [other.left - width - 2, other.right + 2])]
       .filter((left) => left >= viewport.left && left + width <= viewport.right)
-    const tops = [box.top, viewport.top, ...placed.flatMap((other) => [other.top - height - 2, other.bottom + 2])]
-      .filter((top) => top >= viewport.top && top + height <= viewport.bottom)
     const orderedLefts = [...new Set(lefts)].sort((a, b) => Math.abs(a - box.left) - Math.abs(b - box.left))
-    const orderedTops = [...new Set(tops)].sort((a, b) => Math.abs(a - box.top) - Math.abs(b - box.top))
+    const orderedObstacles = [...placed].sort((a, b) => a.top - b.top)
+    const anchorTop = Math.max(viewport.top, Math.min(box.top, viewport.bottom - height))
     let nearest: { left: number, top: number } | undefined
     let distance = Infinity
     for (const left of orderedLefts) {
       const dx = Math.abs(left - box.left)
       if (dx >= distance) break
-      for (const top of orderedTops) {
+      // Sweep occupied vertical intervals instead of testing every x/y/obstacle combination.
+      let above = anchorTop, below = anchorTop
+      for (const other of orderedObstacles) {
+        if (left + width > other.left && left < other.right && below + height > other.top && below < other.bottom) below = other.bottom + 2
+      }
+      for (let index = orderedObstacles.length - 1; index >= 0; index--) {
+        const other = orderedObstacles[index]
+        if (left + width > other.left && left < other.right && above + height > other.top && above < other.bottom) above = other.top - height - 2
+      }
+      for (const top of [above, below]) {
+        if (top < viewport.top || top + height > viewport.bottom) continue
         const candidateDistance = dx + Math.abs(top - box.top)
-        if (candidateDistance >= distance) break
-        if (placed.every((other) => left + width <= other.left || left >= other.right || top + height <= other.top || top >= other.bottom)) {
+        if (candidateDistance < distance) {
           nearest = { left, top }
           distance = candidateDistance
         }
       }
     }
-    const { left, top } = nearest ?? { left: viewport.left, top: Math.max(viewport.top, ...placed.map((other) => other.bottom + 2)) }
+    const { left, top } = nearest ?? { left: Math.max(viewport.left, Math.min(box.left, viewport.right - width)), top: anchorTop }
     placed.push({ left, top, right: left + width, bottom: top + height })
-    return { left, top }
+    return { left, top, overflow: nearest === undefined }
   })
 }
 

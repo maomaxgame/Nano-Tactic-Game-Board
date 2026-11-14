@@ -49,10 +49,23 @@ try {
     const button = doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
     button.scrollIntoView({ block: 'center', inline: 'center' })
     const box = button.getBoundingClientRect()
+    let groundHits = 0
     for (const [dx, dy] of [[0, 0], [-.38, 0], [.38, 0], [0, -.38], [0, .38]]) {
-      const hit = doc.elementFromPoint(box.left + box.width * (.5 + dx), box.top + box.height * (.5 + dy))?.closest('.tile-button')
-      check(hit === button, `diamond center/edge must identify ${row},${column}`)
+      const x = box.left + box.width * (.5 + dx), y = box.top + box.height * (.5 + dy)
+      const foreground = doc.elementFromPoint(x, y)
+      const hit = foreground?.closest('.tile-button')
+      if (hit === button) groundHits++
+      else {
+        const label = foreground?.closest('.unit-indicator-overlay')
+        check(label, `only explicit unit controls may cover a diamond sample at ${row},${column}`)
+        const owner = doc.querySelector(`#map-table [data-row="${label.dataset.unitRow}"][data-column="${label.dataset.unitColumn}"]`)
+        check(owner && win.fixtureGame.map[+label.dataset.unitRow][+label.dataset.unitColumn].unit && label.getAttribute('aria-label') === owner.getAttribute('aria-label'), 'foreground label must identify an existing logical unit with its full accessible information')
+      }
+      // Status controls have their own native input checks; ground geometry must remain correct below them.
+      const ground = doc.elementsFromPoint(x, y).map(element => element.closest('.tile-button')).find(Boolean)
+      check(ground === button, `diamond center/edge must project to logical ground ${row},${column}`)
     }
+    check(groundHits > 0, `diamond ${row},${column} must retain a directly clickable ground point`)
   }
   report('All four corner diamonds and interior edges remain reachable and select the correct logical tile')
   const sprites = [...doc.querySelectorAll('.tile-unit')]

@@ -140,14 +140,15 @@ export function protectedBuildings(game: Game): { position: Position, health: nu
 function updateResult(game: Game) {
   if (game.winner !== null) return
   const { objective, targetBuilding, extraction } = game.mission
-  const units = game.map.flat().flatMap(cell => cell.unit ? [cell.unit] : [])
+  const units: GameUnit[] = []
+  for (const row of game.map) for (const cell of row) if (cell.unit) units.push(cell.unit)
   const buildingHealth = targetBuilding ? game.map[targetBuilding.row][targetBuilding.column].buildingHealth ?? 0 : 0
   const escort = units.find(unit => unit.unitID === 6)
   const defense = objective?.startsWith('defend-')
   if (objective === 'boss' && !units.some(unit => unit.teamID === 1 && unit.unitID === 10)) {
     game.winner = 0
     game.resultReason = 'objective'
-  } else if (objective?.startsWith('defend-building') && buildingHealth <= 0 || !objective && game.protectBuildings && protectedBuildings(game).length === 0) {
+  } else if (objective?.startsWith('defend-building') && buildingHealth <= 0 || !objective && game.protectBuildings && !game.map.some(row => row.some(liveBuilding))) {
     game.winner = 1
     game.resultReason = 'buildings'
   } else if (objective?.startsWith('defend-civilians') && !units.some(unit => unit.unitID === 5 && unit.teamID === 0)) {

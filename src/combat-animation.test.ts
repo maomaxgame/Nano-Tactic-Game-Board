@@ -2,6 +2,10 @@ import { attackOutcome, createGame as createBalancedGame, endTurn, moveUnit, ene
 import type { Cell } from './map.js'
 import * as animation from './combat-animation.js'
 
+const rotatedConnections = animation.intentConnections as (plans: ReturnType<typeof enemyAttackPreviews>, hovered: undefined, rows: number, rotation: number, columns: number) => { from: { x: number, y: number }, to: { x: number, y: number } }[]
+const rotatedLine = rotatedConnections([{ order: 1, from: { row: 0, column: 0 }, to: { row: 0, column: 1 }, status: 'attack', outcome: null, target: null }], undefined, 3, 1, 5)[0]
+if (rotatedLine.from.x !== 350 || rotatedLine.from.y !== 192.5 || rotatedLine.to.x !== 300 || rotatedLine.to.y !== 230) throw new Error('attack paths must use rotated rectangular centers')
+
 // These combat scenarios use authored health to isolate their original damage assertions.
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
   const game = createBalancedGame(...args)
@@ -209,6 +213,13 @@ for (const [row, column] of [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2,
 assert(api.intentConnections([{ ...sample, to: sample.from }]).length === 0, 'zero-length warning must not create invalid SVG geometry')
 console.log('✓ adjacent warning routes clear sprites in all eight directions')
 
+for (let rotation = 0; rotation < 4; rotation++) {
+  const line = animation.intentConnections([{ ...sample, from: { row: 1, column: 1 }, to: { row: 1, column: 4 } }], undefined, 3, rotation, 5)[0]
+  for (const [point, center] of [[line.start, line.from], [line.end, line.to]]) {
+    assert(Math.abs(point.x - center.x) / 50 + Math.abs(point.y - center.y) / 37.5 <= .95, 'long-range endpoints stay inside their own diamonds with room for borders')
+  }
+}
+
 const sharedTarget = { row: 2, column: 2 }
 const surrounding = api.intentConnections([[1, 1], [1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2], [3, 3]].map(([row, column], index) => ({
   ...sample, order: index + 1, from: { row, column }, to: sharedTarget,
@@ -307,6 +318,11 @@ assert(packed.every(({ left, top }) => left >= 0 && left + 60 <= 300 && top >= 0
 assert(packed.some(({ left }) => left !== 100), 'packed labels need horizontal displacement when vertical room is exhausted')
 const belowHud = layoutBadges([{ left: 10, top: 10, right: 50, bottom: 26 }], { left: 0, top: 0, right: 200, bottom: 200 }, [{ left: 0, top: 0, right: 200, bottom: 50 }])
 assert(belowHud[0].top >= 50, 'damage labels must avoid the mission and controls overlay')
+const nearBottom = layoutBadges([{ left: 80, top: 240, right: 120, bottom: 260 }], { left: 0, top: 0, right: 200, bottom: 200 })
+assert(nearBottom[0].left === 80 && nearBottom[0].top === 180, 'edge labels stay at the nearest viewport edge instead of crossing the board')
+const saturated = animation.previewBadgePositions([{ left: 40, top: 40, right: 60, bottom: 50 }], { left: 0, top: 0, right: 100, bottom: 100 }, [{ left: 0, top: 0, right: 100, bottom: 100 }])
+assert(saturated[0].left >= 0 && saturated[0].top >= 0 && saturated[0].left + 20 <= 100 && saturated[0].top + 10 <= 100, 'saturated placement must report bounded fallback geometry')
+assert((saturated[0] as { overflow?: boolean }).overflow === true, 'saturated placement must expose lack of free space to its UI consumer')
 
 const collapseEffects = hit.map(effect => ({ ...effect, cause: 'collapse' as const, defeated: true, remainingHealth: 0 }))
 const collapseStages = api.strikeSequence!({ damage: 5, remainingHealth: 0, defeated: true, effects: collapseEffects, push: null })

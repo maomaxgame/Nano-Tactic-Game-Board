@@ -2,8 +2,8 @@ import { projectVector } from './isometric.js'
 import type { Position } from './game.js'
 import type { TeamID, UnitID } from './map.js'
 
-export function unitFacing(teamID: TeamID, from: Position, to?: Position | null): 1 | -1 {
-  const x = to ? projectVector(from, to).x : 0
+export function unitFacing(teamID: TeamID, from: Position, to?: Position | null, rotation = 0): 1 | -1 {
+  const x = to ? projectVector(from, to, 100, rotation).x : 0
   return x === 0 ? (teamID === 0 ? 1 : -1) : x < 0 ? -1 : 1
 }
 

@@ -53,7 +53,7 @@ try {
     check(badge && !badge.hidden, `${phase}: compact hover badge must be visible at ${row},${column}; focused=${doc.activeElement?.dataset.row},${doc.activeElement?.dataset.column}; enemyHidden=${preview().hidden}; source=${source.left},${source.top},${source.right},${source.bottom}`)
     const rect = badge.getBoundingClientRect()
     check(rect.left >= 7 && rect.top >= 7 && rect.right <= win.innerWidth - 7 && rect.bottom <= win.innerHeight - 7, 'compact badge must remain inside viewport edges')
-    check(Math.min(Math.abs(rect.left - source.right), Math.abs(rect.right - source.left), Math.abs(rect.bottom - source.top), Math.abs(rect.top - source.bottom)) <= 10, 'badge must sit beside its source cell, not in the bottom-left HUD')
+    check(Math.min(Math.abs(rect.left - source.right), Math.abs(rect.right - source.left), Math.abs(rect.bottom - source.top), Math.abs(rect.top - source.bottom)) <= 10, `badge must sit beside its source cell, not in the bottom-left HUD: ${phase}; source=${JSON.stringify(source.toJSON())}; badge=${JSON.stringify(rect.toJSON())}`)
     check(rect.right <= source.left || rect.left >= source.right || rect.bottom <= source.top || rect.top >= source.bottom, 'badge must not cover its source cell')
   }
   check(preview(), 'enemy forecast needs a separate preview panel')
