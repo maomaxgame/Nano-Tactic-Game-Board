@@ -74,7 +74,7 @@ export function compactAttackText(outcome: AttackForecast): string {
 }
 
 export function unitEffectsText(unit: GameUnit): string {
-  return [unit.upgrade ? `${UPGRADES[unit.upgrade].name} : ${UPGRADES[unit.upgrade].effect}` : '',
+  return [...(unit.upgrades ?? []).flatMap(upgrade => upgrade ? [`${UPGRADES[upgrade].name} : ${UPGRADES[upgrade].effect}`] : []),
     unit.unitID === 10 ? `Attaque annoncée : ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : '',
     unit.unitID === 4 ? `Fléchettes : ${unit.darts ?? 0}/3` : '',
     unit.poisonTurns ? `Poison : −${unit.poisonDamage} PV au début du tour ennemi · ${unit.poisonTurns} tour${unit.poisonTurns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')

@@ -1,7 +1,8 @@
 import './clinic-panel.css'
 import './upgrades-panel.css'
 import shopMarkerUrl from './assets/shop-marker.svg'
-import { UPGRADES, UPGRADE_PRICE, type UpgradeID } from './upgrades'
+import { UPGRADES, UPGRADE_IDS, upgradeCount, type UpgradeID } from './upgrades'
+import { upgradeBadge } from './upgrade-badges'
 import type { PlayerProgress } from './player-progress'
 
 export function createShopPanel(host: HTMLElement, getProgress: () => PlayerProgress | undefined, changed: () => void) {
@@ -13,10 +14,10 @@ export function createShopPanel(host: HTMLElement, getProgress: () => PlayerProg
   dialog.innerHTML = `<header class="clinic-header"><h2 id="shop-title"><img class="shop-symbol" src="${shopMarkerUrl}" alt="">Boutique</h2><button id="shop-close" class="clinic-close" type="button" aria-label="Fermer la boutique" autofocus>×</button></header>
     <dl class="clinic-summary"><div><dt>Solde</dt><dd id="shop-coins" class="service-coins"></dd></div><div><dt>Offre</dt><dd>Stock illimité</dd></div></dl>
     <div class="clinic-body" tabindex="0" role="region" aria-label="Améliorations proposées">
-      <p class="clinic-rules">Achat et vente : ${UPGRADE_PRICE} pièces par exemplaire.<br>Équipez vos unités depuis le groupe. Retirez un équipement avant de le vendre.</p>
+      <p class="clinic-rules">Prix identique à l’achat et à la vente. Seuls les exemplaires libres de l’inventaire peuvent être vendus.</p>
       <p id="shop-save-warning" class="clinic-warning" role="alert" hidden>Sauvegarde indisponible : votre progression sera perdue à la fermeture de cette page.</p>
       <p id="shop-status" class="clinic-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="shop-stock" class="clinic-list"></div>
-    </div><footer class="clinic-footer"><p>Un seul équipement par unité · Gestion gratuite hors combat.</p><button id="shop-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
+    </div><footer class="clinic-footer"><p>Deux emplacements par unité · Installation définitive depuis le groupe.</p><button id="shop-back" class="button button--secondary" type="button">Retour à la carte</button></footer>`
   host.append(dialog)
   const closeButton = dialog.querySelector<HTMLButtonElement>('#shop-close')!
   const status = dialog.querySelector<HTMLElement>('#shop-status')!
@@ -31,10 +32,10 @@ export function createShopPanel(host: HTMLElement, getProgress: () => PlayerProg
   function row(upgrade: UpgradeID) {
     const progress = getProgress()!
     const definition = UPGRADES[upgrade]
-    const equipped = progress.units.filter(unit => unit.upgrade === upgrade).length
+    const equipped = progress.units.reduce((count, unit) => count + upgradeCount(unit, upgrade), 0)
     const element = document.createElement('div')
     element.className = 'clinic-unit upgrade-stock'
-    element.innerHTML = `<div class="clinic-vitals"><strong>${definition.name} <span class="upgrade-bonus">${definition.effect}</span></strong><span>${progress.upgradeInventory[upgrade]} disponible(s) · ${equipped} équipé(s)</span><details><summary>Effet et compatibilité</summary><p>${definition.description}</p></details></div>`
+    element.innerHTML = `${upgradeBadge(upgrade)}<div class="clinic-vitals"><strong>${definition.name} <span class="upgrade-bonus">${definition.effect}</span></strong><span>${progress.upgradeInventory[upgrade]} disponible(s) · ${equipped} équipé(s)</span><p class="upgrade-description">${definition.description}</p></div>`
     const actions = document.createElement('div')
     actions.className = 'clinic-action'
     for (const action of ['buy', 'sell'] as const) {
@@ -75,7 +76,7 @@ export function createShopPanel(host: HTMLElement, getProgress: () => PlayerProg
     dialog.querySelector('#shop-coins')!.textContent = `${(progress?.coins ?? 0).toLocaleString('fr')} pièces`
     dialog.querySelector<HTMLElement>('#shop-save-warning')!.hidden = !progress || progress.persistent
     status.textContent = ''
-    dialog.querySelector('#shop-stock')!.replaceChildren(...(['protection', 'power'] as const).map(row))
+    dialog.querySelector('#shop-stock')!.replaceChildren(...UPGRADE_IDS.map(row))
   }
 
   closeButton.addEventListener('click', () => close())

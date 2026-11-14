@@ -11,7 +11,7 @@ export function createServiceTestProgress(): PlayerProgress {
     completedCombats: 1,
     servicesRevealed: true,
     barracksStock: createBarracksStock(),
-    upgradeInventory: { protection: 0, power: 0 },
+    upgradeInventory: { protection: 0, power: 0, movement: 0 },
   }
   state.units[0].health -= 2
   let snapshot = JSON.stringify(state)

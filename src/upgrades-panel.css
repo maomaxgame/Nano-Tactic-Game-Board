@@ -1,21 +1,41 @@
 .shop-symbol { display: block; flex: 0 0 auto; width: 30px; height: 26px; object-fit: contain; }
 .clinic-header .shop-symbol { filter: invert(1); }
-.upgrade-stock { grid-template-columns: minmax(0, 1fr) minmax(180px, 220px); }
+.upgrade-badge { display: inline-grid; flex: 0 0 auto; place-items: center; min-width: 30px; height: 28px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; font: 800 13px/1 var(--menu-heading, sans-serif); white-space: nowrap; }
+.upgrade-badge--protection { color: #8bc9ff; background: #172e45; }
+.upgrade-badge--power { color: #ffaaaa; background: #46232b; }
+.upgrade-badge--movement { color: #9cddb0; background: #1d3b2c; }
+.unit-upgrades { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.upgrade-stock { grid-template-columns: 52px minmax(0, 1fr) minmax(160px, 190px); }
+.upgrade-stock > .upgrade-badge { min-width: 46px; height: 46px; font-size: 19px; }
+.upgrade-description { margin: 0; color: var(--menu-muted); font-size: 12px; line-height: 1.55; }
 .upgrade-bonus { margin-left: 8px; color: #f4df9b; font-size: 12px; white-space: nowrap; }
-.upgrade-stock details, .upgrade-help { font-size: 12px; line-height: 1.6; }
-.upgrade-stock details p, .upgrade-help p { margin: 6px 0; }
-.upgrade-help { margin-bottom: 14px; }
-.upgrade-inventory { margin: 0 0 10px; color: #f4df9b; font-size: 13px; }
-.upgrade-slot { font-size: 12px; }
-.group-unit { grid-template-columns: 48px minmax(110px, 1fr); align-items: start; }
-.equipment-controls { display: grid; grid-column: 1 / -1; gap: 7px; min-width: 0; margin: 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--menu-line); }
-.equipment-controls label { font-size: 11px; color: var(--menu-muted); }
-.equipment-controls > small { line-height: 1.5; }
-.equipment-action { display: flex; flex-wrap: wrap; gap: 8px; }
-.equipment-action select { flex: 1 1 190px; min-width: 0; max-width: 100%; min-height: 40px; padding: 8px; border: 1px solid var(--menu-line); background: var(--menu-background); color: var(--menu-text); font: inherit; font-size: 12px; }
-.equipment-controls .button { min-height: 40px; padding: 8px 12px; font-size: 12px; }
-.equipment-controls > .button { justify-self: start; }
+.upgrade-help { margin: 14px 0 0; font-size: 12px; line-height: 1.6; }
+.upgrade-help p { margin: 6px 0; }
+.group-units { display: flex; gap: 10px; max-width: 100%; overflow-x: auto; padding: 2px 2px 12px; scroll-snap-type: x proximity; }
+.group-unit { flex: 0 0 190px; grid-template-columns: 44px minmax(0, 1fr); align-content: start; gap: 10px; padding: 12px; scroll-snap-align: start; }
+.group-unit .clinic-portrait { width: 42px; height: 52px; }
+.upgrade-slots { display: flex; grid-column: 1 / -1; justify-content: center; gap: 10px; }
+.upgrade-slot { position: relative; display: grid; place-items: center; width: 56px; height: 56px; padding: 4px; border: 1px dashed var(--menu-line); border-radius: 4px; background: var(--menu-background); color: var(--menu-muted); font-size: 25px; }
+.upgrade-slot:hover:not(:disabled), .upgrade-slot:focus-visible { border-color: var(--menu-accent); }
+.upgrade-slot--occupied { border-style: solid; opacity: 1; }
+.upgrade-slot[aria-disabled=true]:not(.upgrade-slot--occupied) { opacity: .55; }
+.upgrade-slot .upgrade-badge { width: 38px; height: 38px; font-size: 16px; }
+.group-inventory { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-height: 72px; align-items: start; }
+.inventory-upgrade { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 72px; padding: 12px; border: 1px solid var(--menu-line); background: var(--menu-raised); color: var(--menu-text); text-align: left; font: inherit; cursor: grab; }
+.inventory-upgrade[aria-pressed=true] { border-color: var(--menu-accent); outline: 1px solid var(--menu-accent); }
+.inventory-upgrade > span:nth-child(2) { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.inventory-upgrade strong { font-size: 13px; }
+.inventory-upgrade small { color: var(--menu-muted); font-size: 12px; }
+.inventory-quantity { margin-left: auto; color: #f4df9b; font-weight: 700; }
+.inventory-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; font-size: 12px; }
+.inventory-pagination .button { min-width: 44px; min-height: 40px; padding: 7px 12px; }
+.upgrade-confirm-dialog { width: min(500px, calc(100vw - 24px)); overflow-y: auto; }
+.upgrade-confirm-dialog .clinic-header h2 { font-size: 22px; }
+.upgrade-confirm-dialog > p { margin: 0; font-size: 14px; line-height: 1.7; }
+.upgrade-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 @media (max-width: 600px) {
-  .upgrade-stock { grid-template-columns: minmax(0, 1fr); }
-  .equipment-action .button { flex: 1 1 auto; }
+  .shop-dialog .clinic-summary dd { font-size: 16px; line-height: 1.3; }
+  .upgrade-stock { grid-template-columns: 46px minmax(0, 1fr); }
+  .group-unit { flex-basis: 174px; }
+  .group-inventory { grid-template-columns: minmax(0, 1fr); }
 }

@@ -2,7 +2,7 @@
 <html lang="fr">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Boutique et équipement — contrôles navigateur</title>
+<title>Améliorations permanentes — contrôles navigateur</title>
 <style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:720px;border:0}li{margin:8px}</style>
 <h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Boutique et groupe du joueur"></iframe>
 <script type="module">
@@ -23,13 +23,27 @@ async function load(path) {
   frame.src = path
   await loaded
 }
-function select(node, value) {
-  node.value = value
-  node.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true }))
-}
 const row = id => all('[data-group-unit]').find(element => element.dataset.groupUnit === id)
-function equip(id, upgrade) { select(row(id).querySelector('[data-equip-select]'), upgrade); row(id).querySelector('[data-equip]').click() }
-function transfer(from, to) { select(row(from).querySelector('[data-transfer-select]'), to); row(from).querySelector('[data-transfer]').click() }
+const slot = (id, index) => row(id).querySelector(`[data-upgrade-slot="${index}"]`)
+function choose(upgrade) {
+  for (let page = 0; page < 3 && !get(`[data-inventory-upgrade="${upgrade}"]`); page++) {
+    if (!get('#group-inventory-next').disabled) get('#group-inventory-next').click()
+    else get('#group-inventory-prev').click()
+  }
+  const item = get(`[data-inventory-upgrade="${upgrade}"]`)
+  check(item && !item.disabled, `exemplaire libre de ${upgrade} accessible`)
+  if (item.getAttribute('aria-pressed') !== 'true') item.click()
+}
+function equip(id, upgrade, index = 0) {
+  choose(upgrade); slot(id, index).click()
+  check(get('#upgrade-confirm-dialog').open, 'installation demande confirmation')
+  get('#upgrade-confirm-accept').click()
+}
+function drop(id, upgrade, index) {
+  const dataTransfer = new frame.contentWindow.DataTransfer()
+  dataTransfer.setData('application/x-nano-upgrade', upgrade)
+  slot(id, index).dispatchEvent(new frame.contentWindow.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+}
 try {
   await load('/tests/services-fixture.html?upgrades')
   await until(() => frame.contentWindow.serviceFixture && get('#world-map-image')?.naturalWidth, 'fixture chargée')
@@ -37,8 +51,8 @@ try {
   check(get('#world-shop')?.hidden, 'boutique masquée avant premier combat')
   get('#world-shop').click(); check(!get('#shop-dialog').open, 'boutique verrouillée ne peut pas être ouverte')
   get('#world-group').click()
-  check(get('#group-dialog').open && all('[data-group-unit]').length === 3, 'groupe et emplacements vides accessibles avant déblocage boutique')
-  check(get('#group-dialog').textContent.includes('Emplacement vide'), 'emplacements vides nommés')
+  check(get('#group-dialog').open && all('[data-group-unit]').length === 3 && all('[data-upgrade-slot]').length === 6, 'chaque unité possède deux emplacements avant déblocage boutique')
+  check(get('#group-inventory').textContent.includes('vide') && get('#group-inventory-next').disabled && get('#group-inventory-prev').disabled, 'inventaire vide nommé et pagination bornée')
   get('#group-close').click()
   api.finishFirst(); api.open()
   for (let phase = 0; phase < 4; phase++) {
@@ -48,59 +62,99 @@ try {
   check(!get('#world-shop').hidden && !get('#world-shop-legend').hidden, 'boutique débloquée avec services existants')
   const state = JSON.parse(api.storage.getItem(PLAYER_SAVE_KEY))
   state.units.push({ id: 'cutter-"<opaque>', unitID: 0, health: 5 }, { id: 'medic', unitID: 4, health: 4 })
+  state.coins = 250
   api.storage.setItem(PLAYER_SAVE_KEY, JSON.stringify(state)); api.reload()
   get('#world-shop').click()
   check(get('#shop-dialog').open && get('#shop-dialog').getAttribute('aria-labelledby') === 'shop-title', 'boutique dialogue natif nommé')
-  for (const upgrade of ['protection', 'power']) for (let copy = 0; copy < 2; copy++) get(`[data-buy-upgrade="${upgrade}"]`).click()
-  check(api.progress.coins === 50 && api.progress.upgradeInventory.protection === 2 && api.progress.upgradeInventory.power === 2, 'achats multiples coûtent exactement 25 pièces chacun')
+  for (const [upgrade, badge, price] of [['protection', 'PV+', 25], ['power', 'D+', 30], ['movement', 'M+', 20]]) {
+    const button = get(`[data-buy-upgrade="${upgrade}"]`), card = button.closest('.upgrade-stock')
+    check(card.querySelector('.upgrade-badge').textContent === badge && card.textContent.includes('Installation définitive') && button.textContent.includes(String(price)), 'badge, description et prix propres à chaque amélioration visibles')
+    for (let copy = 0; copy < 2; copy++) get(`[data-buy-upgrade="${upgrade}"]`).click()
+  }
+  check(api.progress.coins === 100 && Object.values(api.progress.upgradeInventory).every(count => count === 2), 'deux exemplaires de chaque coûtent 150 pièces')
   get('[data-sell-upgrade="power"]').click()
-  check(api.progress.coins === 75 && api.progress.upgradeInventory.power === 1 && get('#world-coins').textContent === '75', 'vente retire un exemplaire et actualise portefeuille partagé')
-  get('[data-buy-upgrade="power"]').click()
-  get('#shop-back').click()
+  check(api.progress.coins === 130 && api.progress.upgradeInventory.power === 1 && get('#world-coins').textContent === '130', 'vente Dégâts rend 30 pièces et actualise portefeuille')
+  get('[data-buy-upgrade="power"]').click(); get('#shop-back').click()
   check(frame.contentDocument.activeElement === get('#world-shop'), 'fermeture restaure focus du marqueur')
-  report('Déblocage, achats illimités, vente exacte, portefeuille et focus')
+  report('Déblocage, boutique visuelle, trois tarifs, achats, vente, portefeuille et focus')
 
   get('#world-group').click()
   const [pusher, grenade, rifle] = api.progress.units.map(unit => unit.id), cutter = 'cutter-"<opaque>'
-  equip(pusher, 'protection'); equip(rifle, 'power'); equip(cutter, 'protection')
+  check(all('[data-inventory-upgrade]').length === 2 && get('#group-inventory-page').textContent.includes('1 / 2'), 'inventaire limité à deux types par page')
+  get('#group-inventory-next').click()
+  check(get('[data-inventory-upgrade="movement"]') && get('#group-inventory-next').disabled, 'Mouvement accessible sur seconde page et limite suivante respectée')
+  get('#group-inventory-prev').click()
+  choose('protection')
+  const beforeCancel = api.storage.getItem(PLAYER_SAVE_KEY)
+  slot(cutter, 0).click()
+  check(get('#upgrade-confirm-dialog').textContent.includes('Protection') && get('#upgrade-confirm-dialog').textContent.includes('Cutter'), 'confirmation nomme amélioration et unité')
+  get('#upgrade-confirm-cancel').click()
+  check(api.storage.getItem(PLAYER_SAVE_KEY) === beforeCancel && frame.contentDocument.activeElement === slot(cutter, 0), 'annuler ne consomme rien et restaure focus emplacement')
+  slot(cutter, 0).click()
+  get('#upgrade-confirm-dialog').dispatchEvent(new frame.contentWindow.Event('cancel', { cancelable: true }))
+  check(!get('#upgrade-confirm-dialog').open && get('#group-dialog').open && api.storage.getItem(PLAYER_SAVE_KEY) === beforeCancel, 'Échap annule seulement confirmation sans consommation')
+  slot(cutter, 0).click()
+  get('#upgrade-confirm-dialog').close()
+  get('#upgrade-confirm-accept').click()
+  await new Promise(frame.contentWindow.requestAnimationFrame)
+  check(api.storage.getItem(PLAYER_SAVE_KEY) === beforeCancel, 'fermeture directe interdit toute validation tardive')
+  slot(cutter, 0).click()
+  const confirm = get('#upgrade-confirm-accept')
+  confirm.click(); confirm.click()
+  check(api.progress.upgradeInventory.protection === 1 && api.progress.units.find(unit => unit.id === cutter).health === 6, 'double validation consomme exactement un exemplaire')
+  equip(pusher, 'protection')
   check(row(pusher).querySelector('[role=meter]').getAttribute('aria-valuemax') === '11', 'PV et nom accessible reflètent Protection')
-  check(row(pusher).querySelector('option[value=power]').disabled && row(pusher).textContent.includes('incompatible'), 'incompatibilité Puissance visible sur Pusher')
-  transfer(cutter, rifle)
-  check(api.progress.upgradeInventory.power === 2 && !api.progress.units.find(unit => unit.id === cutter).upgrade && api.progress.units.find(unit => unit.id === rifle).health === 8, 'transfert occupé rend équipement remplacé et déplace Protection sans cumul')
-  transfer(pusher, 'medic'); row('medic').querySelector('[data-remove]').click()
-  check(api.progress.upgradeInventory.protection === 1 && api.progress.units.find(unit => unit.id === 'medic').health === 4, 'transfert vers Medic puis retrait conserve exemplaires et PV')
-  check(all('[data-group-unit]').length === 5 && !get('#group-dialog script') && row(cutter), 'identités opaques conservées sans insertion HTML')
-  get('#group-dialog').dispatchEvent(new frame.contentWindow.Event('cancel', { cancelable: true }))
-  check(!get('#group-dialog').open && frame.contentDocument.activeElement === get('#world-group'), 'annulation clavier ferme groupe et restaure focus')
-  report('Équiper, remplacer par transfert, retirer, compatibilité et identités opaques')
+  choose('power')
+  const beforeInvalid = api.storage.getItem(PLAYER_SAVE_KEY)
+  drop(pusher, 'power', 1)
+  check(!get('#upgrade-confirm-dialog').open && api.storage.getItem(PLAYER_SAVE_KEY) === beforeInvalid, 'dépôt incompatible refusé sans consommation')
+  equip(rifle, 'power', 0)
+  choose('power'); drop(rifle, 'power', 1)
+  check(get('#upgrade-confirm-dialog').open && api.progress.upgradeInventory.power === 1, 'glisser-déposer valide attend confirmation')
+  get('#upgrade-confirm-accept').click()
+  check(api.progress.upgradeInventory.power === 0 && row(rifle).querySelectorAll('.upgrade-badge--power').length === 2, 'deux Dégâts identiques visibles et installés')
+  const beforeOccupied = api.storage.getItem(PLAYER_SAVE_KEY)
+  drop(rifle, 'movement', 0)
+  check(!get('#upgrade-confirm-dialog').open && api.storage.getItem(PLAYER_SAVE_KEY) === beforeOccupied, 'emplacement occupé ne peut pas être remplacé')
+  check(!get('[data-remove], [data-transfer], [data-transfer-select]') && all('[data-group-unit]').length === 5 && !get('#group-dialog script') && row(cutter), 'commandes obsolètes absentes et identités opaques préservées')
+  report('Deux emplacements, pagination, confirmation, annulation, double validation, compatibilité et glisser-déposer')
 
+  choose('movement'); slot(cutter, 1).click()
+  const other = new PlayerProgress(api.storage)
+  other.sellUpgrade('movement'); other.sellUpgrade('movement')
+  const beforeStale = api.storage.getItem(PLAYER_SAVE_KEY)
+  get('#upgrade-confirm-accept').click()
+  check(api.storage.getItem(PLAYER_SAVE_KEY) === beforeStale && !api.progress.units.find(unit => unit.id === cutter).upgrades[1] && get('#group-status').textContent.includes('exemplaire'), 'confirmation périmée refuse inventaire épuisé')
+  api.progress.buyUpgrade('movement'); get('#group-close').click(); get('#world-group').click()
+  equip(cutter, 'movement', 1)
+  check(row(cutter).querySelector('.upgrade-badge--protection') && row(cutter).querySelector('.upgrade-badge--movement'), 'deux améliorations différentes affichées ensemble')
+  get('#group-dialog').dispatchEvent(new frame.contentWindow.Event('cancel', { cancelable: true }))
+  check(!get('#group-dialog').open && frame.contentDocument.activeElement === get('#world-group'), 'Échap ferme groupe et restaure focus')
+  report('Confirmation périmée, effets différents et fermeture clavier')
+
+  const coinsBeforeCare = api.progress.coins
   get('#world-clinic').click(); get('[data-clinic-unit]').click(); get('#clinic-close').click()
+  get('#world-shop').click(); get('[data-buy-upgrade="protection"]').click(); get('#shop-close').click()
   get('#world-group').click()
   check(row(pusher).textContent.includes('En soins'), 'patients restent accessibles dans groupe')
-  equip(pusher, 'protection')
+  equip(pusher, 'protection', 1)
   get('#group-close').click(); get('#world-clinic').click()
-  check(get('#clinic-patients [role=meter]').getAttribute('aria-valuemax') === '11', 'clinique affiche maximum effectif du patient')
+  check(get('#clinic-patients [role=meter]').getAttribute('aria-valuemax') === '12', 'clinique affiche maximum effectif des deux Protection')
   get('[data-clinic-withdraw]').click(); get('#clinic-close').click()
-  check(api.progress.coins === 50 && api.progress.units.find(unit => unit.id === pusher).health === 9, 'changement équipement en soins conserve remboursement et blessure')
-  const wounded = JSON.parse(api.storage.getItem(PLAYER_SAVE_KEY))
-  wounded.units.find(unit => unit.id === rifle).health = 1
-  api.storage.setItem(PLAYER_SAVE_KEY, JSON.stringify(wounded)); api.reload(); get('#world-group').click()
-  check(row(rifle).querySelector('[data-remove]').disabled && row(rifle).textContent.includes("Retrait impossible : l'unité doit avoir au moins 2 PV."), 'retrait Protection bloqué à 1 PV avec raison exacte')
-  equip(cutter, 'power')
-  const before = api.storage.getItem(PLAYER_SAVE_KEY)
-  transfer(cutter, rifle)
-  check(get('#group-status').textContent === "Retrait impossible : l'unité doit avoir au moins 2 PV." && api.storage.getItem(PLAYER_SAVE_KEY) === before, 'transfert refusé annonce raison sans modifier PV ni inventaire')
-  get('#group-close').click(); api.reload()
-  check(api.progress.units.find(unit => unit.id === rifle).health === 1 && api.progress.units.find(unit => unit.id === cutter).upgrade === 'power', 'rechargement ne réapplique aucun bonus')
+  check(api.progress.coins === coinsBeforeCare - 25 && api.progress.units.find(unit => unit.id === pusher).health === 10, 'installation en soins conserve blessure et remboursement exact')
+  api.reload(); get('#world-shop').click(); get('[data-buy-upgrade="movement"]').click(); get('#shop-close').click()
+  get('#world-group').click(); choose('movement'); slot('medic', 0).click()
   const mission = api.progress.startMission(createWorldMissions(() => 0)[0].game, [cutter, rifle])
-  get('#world-group').click()
-  check(get('#group-dialog fieldset').disabled && get('#group-status').textContent.includes('mission'), 'mission active désactive toutes modifications')
+  const beforeMissionConfirm = api.storage.getItem(PLAYER_SAVE_KEY)
+  get('#upgrade-confirm-accept').click()
+  check(api.storage.getItem(PLAYER_SAVE_KEY) === beforeMissionConfirm && get('#group-status').textContent.includes('mission'), 'mission commencée après ouverture confirmation bloque installation')
+  check(all('[data-upgrade-slot]').every(button => button.disabled) && all('[data-inventory-upgrade]').every(button => button.disabled), 'mission active verrouille installations')
   get('#group-close').click(); get('#world-shop').click()
-  check(all('[data-buy-upgrade]').every(button => button.disabled) && all('[data-sell-upgrade]').every(button => button.disabled), 'mission active verrouille également boutique')
+  check(all('[data-buy-upgrade]').every(button => button.disabled) && all('[data-sell-upgrade]').every(button => button.disabled), 'mission active verrouille boutique')
   get('#shop-close').click()
   const result = structuredClone(mission.game); result.winner = 1
   api.progress.completeMission(mission.id, result); api.reload()
-  report('Patients, remboursement, blocage à 1 PV, refus atomique, sauvegarde et verrouillage mission')
+  report('Patients, maximum cumulé, remboursement, sauvegarde et verrous mission')
 
   for (const [width, height] of [[1280, 720], [640, 360], [320, 480]]) {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
@@ -110,6 +164,7 @@ try {
       const dialog = get(`#${panel}-dialog`), box = dialog.getBoundingClientRect()
       check(box.left >= 0 && box.right <= width + 1 && box.top >= 0 && box.bottom <= height + 1, `${panel} reste dans écran ${width}×${height}`)
       check(dialog.scrollWidth <= dialog.clientWidth + 1, `${panel} sans débordement horizontal`)
+      if (panel === 'group') check(get('#group-units').scrollWidth > get('#group-units').clientWidth, 'unités défilent horizontalement dans leur région')
       check(get(`#${panel}-close`).getBoundingClientRect().bottom <= box.bottom, 'fermeture reste visible')
       get(`#${panel}-close`).click()
     }
@@ -119,35 +174,38 @@ try {
   frame.style.width = '1280px'; frame.style.height = '720px'
   const campaign = new PlayerProgress(localStorage); campaign.reset(() => 0)
   const seeded = JSON.parse(localStorage.getItem(PLAYER_SAVE_KEY))
-  Object.assign(seeded, { coins: 100, completedCombats: 1, servicesRevealed: true, barracksStock: [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }], upgradeInventory: { protection: 1, power: 1 } })
+  Object.assign(seeded, { coins: 100, completedCombats: 1, servicesRevealed: true, barracksStock: [{ unitID: 0, sold: false }, { unitID: 1, sold: false }, { unitID: 2, sold: false }], upgradeInventory: { protection: 2, power: 1, movement: 1 } })
   localStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(seeded))
   await load('/tests/economy-frame.html?upgrades-real')
   await until(() => frame.contentWindow.economyFixture, 'jeu complet chargé')
   get('#menu-continue').click()
   await until(() => get('#world-group') && !get('#world-map-host').hidden, 'carte campagne')
   get('#world-group').click()
-  const owned = JSON.parse(localStorage.getItem(PLAYER_SAVE_KEY)).units, protectedId = owned[2].id, powerId = owned[1].id
-  equip(protectedId, 'protection'); equip(powerId, 'power'); get('#group-close').click()
+  const roster = JSON.parse(localStorage.getItem(PLAYER_SAVE_KEY)).units, protectedId = roster[2].id, powerId = roster[1].id
+  equip(protectedId, 'protection', 0); equip(protectedId, 'protection', 1); equip(powerId, 'power', 0); equip(powerId, 'movement', 1); get('#group-close').click()
   get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
   await until(() => get('#team-dialog').open, 'choix équipe')
   const protectedChoice = all('[data-team-unit]').find(button => button.dataset.teamUnit === protectedId)
-  check(protectedChoice.querySelector('[role=meter]').getAttribute('aria-valuemax') === '8' && protectedChoice.textContent.includes('Protection'), 'sélection équipe expose bonus et maximum effectif')
-  protectedChoice.click(); all('[data-team-unit]').find(button => button.dataset.teamUnit === powerId).click(); get('#start-mission').click()
+  const mixedChoice = all('[data-team-unit]').find(button => button.dataset.teamUnit === powerId)
+  check(protectedChoice.querySelector('[role=meter]').getAttribute('aria-valuemax') === '9' && protectedChoice.querySelectorAll('.upgrade-badge--protection').length === 2, 'choix équipe expose deux badges Protection et maximum effectif')
+  check(mixedChoice.querySelector('.upgrade-badge--power') && mixedChoice.querySelector('.upgrade-badge--movement') && mixedChoice.textContent.includes('Déplacement 3'), 'choix équipe expose badges différents et mouvement effectif')
+  protectedChoice.click(); mixedChoice.click(); get('#start-mission').click()
   await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'déploiement réel')
-  check(frame.contentWindow.economyFixture.game.pendingDeployment.some(unit => unit.rosterId === protectedId && unit.health === 8 && unit.upgrade === 'protection'), 'mission reçoit PV et équipement du groupe')
+  check(frame.contentWindow.economyFixture.game.pendingDeployment.some(unit => unit.rosterId === protectedId && unit.health === 9 && unit.upgrades.join() === 'protection,protection'), 'mission reçoit PV et deux emplacements du groupe')
+  check(all('.roster-unit .upgrade-badge').length === 4, 'informations des unités en mission affichent les quatre badges')
   await load('/tests/economy-frame.html?upgrades-reload')
   await until(() => frame.contentWindow.economyFixture, 'rechargement jeu complet')
   get('#menu-continue').click()
   await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'reprise mission')
-  check(frame.contentWindow.economyFixture.game.pendingDeployment.some(unit => unit.rosterId === protectedId && unit.health === 8 && unit.upgrade === 'protection'), 'reprise conserve bonus sans le doubler')
+  check(frame.contentWindow.economyFixture.game.pendingDeployment.some(unit => unit.rosterId === protectedId && unit.health === 9 && unit.upgrades.join() === 'protection,protection'), 'reprise conserve bonus cumulés sans les doubler')
   frame.contentWindow.economyFixture.finish(1); get('#new-match').click()
   await until(() => !get('#world-map-host').hidden, 'retour monde')
   get('#world-group').click()
-  check(row(protectedId).querySelector('[role=meter]').getAttribute('aria-valuemax') === '8' && row(protectedId).textContent.includes('Protection'), 'retour mission conserve équipement et maximum')
+  check(row(protectedId).querySelector('[role=meter]').getAttribute('aria-valuemax') === '9' && row(protectedId).querySelectorAll('.upgrade-badge--protection').length === 2, 'retour mission conserve deux badges et maximum')
   check(frame.contentWindow.economyErrors.length === 0, 'aucune erreur JavaScript du jeu complet')
   report('Flux réel groupe → choix équipe → mission → rechargement → retour monde')
   window.upgradeChecks = { frame, get, all }
-  status.textContent = 'PASS — 5 groupes boutique et améliorations'
+  status.textContent = 'PASS — 6 groupes boutique et améliorations permanentes'
   status.dataset.state = 'passed'
 } catch (error) {
   status.textContent = `FAIL — ${error.message}`

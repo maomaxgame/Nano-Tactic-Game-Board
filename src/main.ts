@@ -1,7 +1,7 @@
-import { UPGRADES } from './upgrades'
+import { upgradeBadges } from './upgrade-badges'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -427,7 +427,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
       <span class="roster-info"><span class="roster-summary">
         <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health}/${maximum}</span></span>
         ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
-      </span>${status(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
+      </span>${status(unit)}${upgradeBadges(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused.unitId}"][data-army-row="${focused.armyRow}"][data-army-column="${focused.armyColumn}"]`)?.focus({ preventScroll: true })
@@ -435,7 +435,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
   selectedPanel.hidden = !friendly || game.winner !== null
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
-    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${UNIT_STATS[friendly.unitID].movement} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][friendly.unitID]}</p>${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${unitMovement(friendly)} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][friendly.unitID]}</p>${upgradeBadges(friendly)}${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
   document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
     : friendly?.unitID === 6 ? 'Cible alliée automatique. Prochain mouvement indiqué sur la carte.'
       : friendly?.attacked ? ''
@@ -1529,7 +1529,7 @@ function openTeamSelection() {
     const maximum = unitMaxHealth(unit)
     button.innerHTML = `<span class="tile-piece army-piece team-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><strong>${stats.name}</strong>
       <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health} / ${maximum} PV</span>
-      <span>Déplacement ${stats.movement}</span>${'upgrade' in unit && unit.upgrade ? `<span>${UPGRADES[unit.upgrade].name} · ${UPGRADES[unit.upgrade].effect}</span>` : ''}<span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
+      <span>Déplacement ${unitMovement(unit)}</span>${upgradeBadges(unit)}<span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
     return button
   }))
   teamButtons = Array.from(teamChoices.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))

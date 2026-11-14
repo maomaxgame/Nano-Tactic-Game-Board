@@ -1,5 +1,5 @@
 import type { Cell, TeamID, UnitID } from './map.js'
-import { canEquipUpgrade, type UpgradeID } from './upgrades.js'
+import { upgradeCount, type UpgradeSlots } from './upgrades.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, type Difficulty, type ObjectiveID } from './objectives.js'
 
 export const UNIT_STATS = [
@@ -36,14 +36,17 @@ export const SECONDARY_OBJECTIVES = [
 ] as const
 
 export type Position = { row: number, column: number }
-export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, upgrade?: UpgradeID, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, bossAttack?: 7 | 8 | 9, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
-export function unitMaxHealth(unit: Pick<GameUnit, 'unitID' | 'maxHealth' | 'upgrade'>): number {
-  return (unit.maxHealth ?? UNIT_STATS[unit.unitID].health) + (unit.upgrade === 'protection' && canEquipUpgrade(unit.unitID, unit.upgrade) ? 1 : 0)
+export type GameUnit = NonNullable<Cell['unit']> & { rosterId?: string, upgrades?: UpgradeSlots, health: number, maxHealth?: number, moved: boolean, attacked: boolean, guard?: boolean, bossAttack?: 7 | 8 | 9, darts?: number, poisonDamage?: number, poisonTurns?: number, lastPoisonRound?: number, burnUntilRound?: number, lastBurnRound?: number }
+export function unitMaxHealth(unit: Pick<GameUnit, 'unitID' | 'maxHealth' | 'upgrades'>): number {
+  return (unit.maxHealth ?? UNIT_STATS[unit.unitID].health) + upgradeCount(unit, 'protection')
 }
 
 export function unitAttackDamage(unit: GameUnit, splash = false): number {
   const base = splash ? attackUnitID(unit) === 9 ? 2 : 1 : UNIT_STATS[attackUnitID(unit)].damage
-  return base + (unit.teamID === 0 && unit.rosterId && unit.upgrade === 'power' && canEquipUpgrade(unit.unitID, unit.upgrade) ? 1 : 0)
+  return base + (unit.teamID === 0 && unit.rosterId ? upgradeCount(unit, 'power') : 0)
+}
+export function unitMovement(unit: Pick<GameUnit, 'unitID' | 'upgrades'> & Partial<Pick<GameUnit, 'teamID' | 'rosterId'>>): number {
+  return UNIT_STATS[unit.unitID].movement + (unit.teamID === undefined || unit.teamID === 0 && unit.rosterId ? upgradeCount(unit, 'movement') : 0)
 }
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number, destroyed?: boolean }
 export type StrikeEffect = {
@@ -564,7 +567,7 @@ function movementOptions(game: Game, from: Position): { position: Position, path
   const reachable: { position: Position, path: Position[] }[] = []
   for (let index = 0; index < queue.length; index++) {
     const { position, path } = queue[index]
-    if (path.length === UNIT_STATS[unit.unitID].movement) continue
+    if (path.length === unitMovement(unit)) continue
     for (const next of neighbors(position)) {
       const key = `${next.row},${next.column}`
       if (visited.has(key) || !canTraverse(game, next, unit.teamID) || unit.unitID >= 7 && unit.unitID !== 10 && !safeForBoss(game, next)) continue
@@ -1251,7 +1254,7 @@ function enemyMovementPath(game: Game, from: Position): Position[] {
   }
   if (unit.unitID >= 7) {
     const guards = game.map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.guard ? [{ position: { row, column }, unit: cell.unit }] : []))
-    const guarded = options.filter(option => guards.every(guard => distance(guard.position, option.position) <= 3 + UNIT_STATS[guard.unit.unitID].movement))
+    const guarded = options.filter(option => guards.every(guard => distance(guard.position, option.position) <= 3 + unitMovement(guard.unit)))
     if (unit.unitID !== 10 || guarded.length) options = guarded
   }
   const staying = beforeEnemyAttack(game, from)
