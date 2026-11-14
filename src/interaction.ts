@@ -1,9 +1,26 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
-import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth } from './game.js'
+import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth, unitMovement, COLLISION_DAMAGE } from './game.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 import { unitAttackDamage } from './game.js'
-import { UPGRADES } from './upgrades.js'
+import { UPGRADES, upgradeCount } from './upgrades.js'
+import type { RosterUnit } from './player-progress.js'
+
+export function teamUnitStatistics(unit: RosterUnit): { health: string, damage: string, movement: string } {
+  const stat = (total: number | string, label: string, bonus: number) => `${total} ${label}${bonus ? ` (+${bonus})` : ''}`
+  const actor: GameUnit = { ...unit, teamID: 0, rosterId: unit.id, moved: false, attacked: false }
+  const damageBonus = upgradeCount(unit, 'power')
+  let damage = stat(unitAttackDamage(actor), 'DMG', damageBonus)
+  if (unit.unitID === 2) damage += ` au centre · ${stat(unitAttackDamage(actor, true), 'DMG', damageBonus)} en zone`
+  if (unit.unitID === 0) damage += ' · Poussée'
+  if (unit.unitID === 3) damage += ` · Poussée · Collision : ${COLLISION_DAMAGE} DMG (2 DMG si ennemi contre allié)`
+  if (unit.unitID === 4) damage += ' · Soin +2 PV · Poison +1 PV/t pendant 3 tours'
+  return {
+    health: stat(`${unit.health} / ${unitMaxHealth(unit)}`, 'PV', upgradeCount(unit, 'protection')),
+    damage,
+    movement: stat(unitMovement(unit), 'MOV', upgradeCount(unit, 'movement')),
+  }
+}
 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }

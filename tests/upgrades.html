@@ -188,7 +188,7 @@ try {
   const protectedChoice = all('[data-team-unit]').find(button => button.dataset.teamUnit === protectedId)
   const mixedChoice = all('[data-team-unit]').find(button => button.dataset.teamUnit === powerId)
   check(protectedChoice.querySelector('[role=meter]').getAttribute('aria-valuemax') === '9' && protectedChoice.querySelectorAll('.upgrade-badge--protection').length === 2, 'choix équipe expose deux badges Protection et maximum effectif')
-  check(mixedChoice.querySelector('.upgrade-badge--power') && mixedChoice.querySelector('.upgrade-badge--movement') && mixedChoice.textContent.includes('Déplacement 3'), 'choix équipe expose badges différents et mouvement effectif')
+  check(mixedChoice.querySelector('.upgrade-badge--power') && mixedChoice.querySelector('.upgrade-badge--movement') && mixedChoice.textContent.includes('3 MOV (+1)'), 'choix équipe expose badges différents et mouvement effectif avec bonus équipé')
   protectedChoice.click(); mixedChoice.click(); get('#start-mission').click()
   await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'déploiement réel')
   check(frame.contentWindow.economyFixture.game.pendingDeployment.some(unit => unit.rosterId === protectedId && unit.health === 9 && unit.upgrades.join() === 'protection,protection'), 'mission reçoit PV et deux emplacements du groupe')

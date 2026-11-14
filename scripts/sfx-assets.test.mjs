@@ -9,7 +9,7 @@ const durations = {
   move: [.2, .35], shot: [.38, .65], strike: [.2, .4], drown: [1.15, 1.6],
   'shot-impact': [.24, .4], 'strike-impact': [.24, .4], confirm: [.08, .17],
   back: [.08, .17], 'grenade-launch': [.25, .5], 'grenade-impact': [.85, 1.3],
-  victory: [1.3, 1.9], defeat: [1.3, 1.9],
+  victory: [2.95, 3.05], defeat: [1.3, 1.9],
   slash: [.2, .4], 'slash-impact': [.24, .4],
 }
 const files = Object.fromEntries(Object.keys(durations).map((cue) => [cue,
@@ -19,7 +19,7 @@ test('all fourteen cue paths contain distinct, bounded MP3 assets', () => {
   const hashes = new Set()
   for (const [cue, path] of Object.entries(files)) {
     const bytes = readFileSync(path)
-    assert.ok(bytes.length > 1000 && bytes.length < 40_000, `${cue}: invalid asset size`)
+    assert.ok(bytes.length > 1000 && bytes.length < (cue === 'victory' ? 250_000 : 40_000), `${cue}: invalid asset size`)
     const id3Size = bytes.toString('ascii', 0, 3) === 'ID3'
       ? 10 + ((bytes[6] & 127) << 21 | (bytes[7] & 127) << 14 | (bytes[8] & 127) << 7 | bytes[9] & 127)
       : 0
@@ -65,6 +65,7 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
       assert.ok(windowRms(0, .001) < .006, `${cue}: abrupt start`)
       assert.ok(windowRms(seconds - .008, seconds) < .002, `${cue}: tail ends abruptly`)
       if (cue === 'victory' || cue === 'defeat') assert.ok(windowRms(.45, 1.1) > .025, `${cue}: missing outcome phrase/body`)
+      if (cue === 'victory') assert.ok(windowRms(2.3, 2.7) > .025, 'victory: fanfare needs a sustained final note rather than silence padding')
       if (cue === 'shot') assert.ok(windowRms(.04, .16) > .035, 'shot: report needs a sustained body')
       if (cue === 'grenade-impact') assert.ok(windowRms(.12, .4) > .035, 'grenade: missing pressure/debris body')
       if (cue === 'drown') assert.ok(windowRms(.35, .9) > .025, 'drown: missing sinking/bubble tail')

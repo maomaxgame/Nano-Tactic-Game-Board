@@ -2,6 +2,30 @@ import { attackForecast, createGame as createBalancedGame, endTurn, enemyAttackP
 import type { Game, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
+import type { RosterUnit } from './player-progress.js'
+
+test('team statistics show equipped totals without counting free inventory or healing wounds', () => {
+  const examples: [RosterUnit, string, string, string][] = [
+    [{ id: 'plain', unitID: 1, health: 7 }, '7 / 7 PV', '3 DMG', '3 MOV'],
+    [{ id: 'power', unitID: 1, health: 6, upgrades: ['power', 'power'] }, '6 / 7 PV', '5 DMG (+2)', '3 MOV'],
+    [{ id: 'health', unitID: 0, health: 4, upgrades: ['protection', 'protection'] }, '4 / 7 PV (+2)', '4 DMG · Poussée', '5 MOV'],
+    [{ id: 'movement', unitID: 1, health: 7, upgrades: ['movement', 'movement'] }, '7 / 7 PV', '3 DMG', '5 MOV (+2)'],
+    [{ id: 'mixed', unitID: 2, health: 5, upgrades: ['power', 'movement'] }, '5 / 6 PV', '3 DMG (+1) au centre · 2 DMG (+1) en zone', '3 MOV (+1)'],
+  ]
+  for (const [unit, health, damage, movement] of examples) {
+    const actual = interactionExports.teamUnitStatistics(unit)
+    assert(actual.health === health, `${unit.id}: health must keep wounds and sum equipped protection`)
+    assert(actual.damage === damage, `${unit.id}: damage must match combat, including splash and equipped power`)
+    assert(actual.movement === movement, `${unit.id}: movement includes only equipped movement bonuses`)
+  }
+})
+
+test('team statistics distinguish direct damage from conditional collisions, poison and healing', () => {
+  const pusher = interactionExports.teamUnitStatistics({ id: 'pusher', unitID: 3, health: 10 })
+  assert(pusher.damage === '0 DMG · Poussée · Collision : 1 DMG (2 DMG si ennemi contre allié)', 'collision damage is conditional: one normally, two on an enemy pushed against an ally')
+  const medic = interactionExports.teamUnitStatistics({ id: 'medic', unitID: 4, health: 3 })
+  assert(medic.damage === '0 DMG · Soin +2 PV · Poison +1 PV/t pendant 3 tours', 'medic distinguishes direct damage, healing and poison over time')
+})
 
 test('French tactical feedback preserves exact health transitions and damage details', () => {
   const game = match(6)

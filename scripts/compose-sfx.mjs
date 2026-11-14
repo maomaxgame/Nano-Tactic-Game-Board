@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const rate = 44100
+const selectedCue = process.argv[2]
 const output = fileURLToPath(new URL('../src/assets/sfx/', import.meta.url))
 const scratch = fileURLToPath(new URL('../.superpowers/sfx-render/', import.meta.url))
 mkdirSync(output, { recursive: true })
@@ -18,6 +19,7 @@ const random = () => {
 }
 
 function render(cue, seconds, targetRms, compose) {
+  if (selectedCue && selectedCue !== cue) return
   seed = [...cue].reduce((hash, letter) => Math.imul(hash ^ letter.charCodeAt(0), 16777619), 2166136261)
   const left = new Float64Array(Math.round(seconds * rate))
   const right = new Float64Array(left.length)
@@ -74,7 +76,20 @@ function render(cue, seconds, targetRms, compose) {
         * attack * Math.exp(-t / decay)
     })
   }
-  compose({ material, texture, pressure, tone })
+  function synth(start, duration, amplitude, frequency, pan = 0) {
+    layer(start, duration, amplitude, pan, t => {
+      const phase = 2 * Math.PI * frequency * t
+      const cutoff = 2 + 8 * Math.exp(-t / .14)
+      const envelope = Math.min(1, t / .005, (duration - t) / .12) * (.28 + .72 * Math.exp(-t / .18))
+      let sample = 0
+      for (let harmonic = 1; harmonic <= 9; harmonic++) {
+        sample += (Math.sin(phase * harmonic) * .65 + Math.sin(phase * 1.004 * harmonic) * .35)
+          * Math.exp(-harmonic / cutoff) / harmonic
+      }
+      return sample * Math.max(0, envelope)
+    })
+  }
+  compose({ material, texture, pressure, tone, synth })
   // A tiny diffuse room gives objects depth without a long reverberant wash.
   for (let i = left.length - 1; i >= Math.round(rate * .043); i--) {
     left[i] += right[i - Math.round(rate * .029)] * .07
@@ -216,17 +231,32 @@ for (const [cue, first, second] of [['confirm', 690, 930], ['back', 820, 530]]) 
   })
 }
 
-render('victory', 1.7, .12, ({ tone, material, pressure }) => {
-  // A rising C-major fanfare resolves into a bright, softly ringing chord.
-  for (const [index, frequency] of [261.63, 329.63, 392, 523.25].entries()) {
-    const start = .012 + index * .16
-    tone(start, .65, .45, frequency, .19, (index - 1.5) * .1)
-    material(start, .11, .07, frequency * 2.1, .018)
+render('victory', 3, .12, ({ tone, material, pressure, synth }) => {
+  // Original electric fanfare: quick calls and a rising fill resolve within three seconds.
+  const frequency = midi => 440 * 2 ** ((midi - 69) / 12)
+  const melody = [[.02, 72, .06], [.10, 72, .06], [.18, 72, .06], [.26, 76, .18],
+    [.50, 74, .06], [.58, 76, .18], [.80, 79, .06], [.88, 83, .06], [.96, 84, .30],
+    [1.34, 79, .07], [1.43, 81, .07], [1.53, 79, .07], [1.62, 88, .12],
+    [1.80, 86, .07], [1.90, 83, .07], [2.00, 84, .88]]
+  for (const [start, midi, duration] of melody) {
+    synth(start, duration, .42, frequency(midi), -.12)
+    synth(start + .006, duration, .10, frequency(midi - 12), .18)
+    tone(start + .08, duration, .10, frequency(midi + 12), duration * .5, .35)
   }
-  for (const [index, frequency] of [261.63, 523.25, 659.25, 783.99].entries()) {
-    tone(.68, .98, index === 0 ? .28 : .36, frequency, .3, (index - 1.5) * .16)
+  for (let beat = 0; beat < 10; beat++) {
+    const start = .02 + beat / 5
+    tone(start, .12, .20, frequency(beat < 4 ? 36 : 43), .05)
+    pressure(start, .07, .08, 120, 60, .02)
+    material(start + .1, .05, .015, 2200, .01, beat % 2 ? -.3 : .3)
   }
-  pressure(.012, .15, .15, 145, 98, .035)
+  for (const [start, chord, duration] of [[.02, [48, 55, 60, 64], .40],
+    [.50, [43, 55, 59, 62], .27], [.96, [48, 55, 60, 64], .33],
+    [1.34, [43, 55, 59, 62], .61], [2.00, [48, 55, 60, 64], .88]]) {
+    for (const [index, midi] of chord.entries()) {
+      tone(start, duration, .12, frequency(midi), duration * .5, (index - 1.5) * .22)
+    }
+    material(start, .2, .035, 1760, .035)
+  }
 })
 render('defeat', 1.8, .105, ({ tone, material, pressure }) => {
   // Descending minor tones settle into a lower, darker material resonance.

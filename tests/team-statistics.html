@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistiques de l'équipe — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:900px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe title="Choix de l'équipe"></iframe>
+<script type="module">
+import { PlayerProgress, PLAYER_SAVE_KEY } from '/src/player-progress.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const original = localStorage.getItem(PLAYER_SAVE_KEY)
+const check = (value, message) => { if (!value) throw new Error(message) }
+const get = selector => frame.contentDocument.querySelector(selector)
+const all = selector => [...frame.contentDocument.querySelectorAll(selector)]
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 25000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+try {
+  new PlayerProgress(localStorage).reset(() => 0)
+  const state = JSON.parse(localStorage.getItem(PLAYER_SAVE_KEY))
+  state.units = [
+    { id: 'plain', unitID: 1, health: 7 },
+    { id: 'power', unitID: 1, health: 6, upgrades: ['power', 'power'] },
+    { id: 'health', unitID: 0, health: 4, upgrades: ['protection', 'protection'] },
+    { id: 'movement', unitID: 3, health: 10, upgrades: ['movement', 'movement'] },
+    { id: 'grenade', unitID: 2, health: 5, upgrades: ['power', 'movement'] },
+    { id: 'medic', unitID: 4, health: 3 },
+  ]
+  state.upgradeInventory = { protection: 5, power: 5, movement: 5 }
+  localStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(state))
+  frame.src = '/tests/economy-frame.html?team-statistics'
+  await until(() => frame.contentWindow.economyFixture, 'jeu chargé')
+  get('#menu-continue').click()
+  await until(() => !get('#world-map-host').hidden && get('#world-map-image')?.naturalWidth, 'carte affichée')
+  get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'choix ouvert')
+  const card = id => get(`[data-team-unit="${id}"]`)
+  const includes = (id, text) => check(card(id).textContent.includes(text), `${id} : ${text}`)
+  includes('plain', '3 DMG'); includes('plain', '3 MOV')
+  check(!card('plain').textContent.includes('(+'), 'inventaire libre et bonus nuls exclus')
+  includes('power', '5 DMG (+2)'); includes('power', '6 / 7 PV')
+  includes('health', '4 / 7 PV (+2)'); includes('movement', '6 MOV (+2)')
+  includes('grenade', '3 DMG (+1) au centre · 2 DMG (+1) en zone'); includes('grenade', '3 MOV (+1)')
+  includes('movement', '0 DMG · Poussée · Collision : 1 DMG (2 DMG si ennemi contre allié)')
+  includes('medic', '0 DMG · Soin +2 PV · Poison +1 PV/t pendant 3 tours')
+  const meter = card('health').querySelector('[role=meter]')
+  check(meter.getAttribute('aria-valuenow') === '4' && meter.getAttribute('aria-valuemax') === '7' && meter.getAttribute('aria-valuetext') === '4 / 7 PV (+2)', 'PV actuels, maximum et bonus accessibles')
+  check(card('power').querySelectorAll('.upgrade-badge').length === 2, 'badges équipés conservés')
+  report('Totaux réels, bonus cumulés, blessures, inventaire exclu et attaques particulières')
+  for (const button of all('[data-team-unit]').slice(0, 4)) button.click()
+  check(all('[aria-pressed=true][data-team-unit]').length === 4 && card('grenade').disabled && !get('#start-mission').disabled, 'sélection limitée à quatre et lancement accessible')
+  card('plain').click(); check(!card('grenade').disabled, 'désélection libère une place')
+  report('Sélection, limite, désélection et commande de lancement conservées')
+  for (const width of [1280, 390]) {
+    frame.style.width = `${width}px`
+    await new Promise(frame.contentWindow.requestAnimationFrame)
+    const dialog = get('#team-dialog'), box = dialog.getBoundingClientRect()
+    check(box.left >= 0 && box.right <= width + 1 && dialog.scrollWidth <= dialog.clientWidth + 1, `dialogue sans débordement à ${width}px`)
+    check(all('[data-team-unit]').every(button => button.scrollWidth <= button.clientWidth + 1), `statistiques dans les cartes à ${width}px`)
+    get('[data-team-unit]').focus(); get('#start-mission').focus()
+    const action = get('#start-mission').getBoundingClientRect()
+    check(action.top >= box.top && action.bottom <= box.bottom, `lancement entièrement accessible au clavier à ${width}px`)
+  }
+  check(frame.contentWindow.economyErrors.length === 0, 'aucune erreur du jeu')
+  report('Affichage ordinateur et mobile 390px sans débordement horizontal')
+  status.textContent = 'PASS: statistiques et sélection de l’équipe'; status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(PLAYER_SAVE_KEY)
+  else localStorage.setItem(PLAYER_SAVE_KEY, original)
+}
+</script>
+</html>

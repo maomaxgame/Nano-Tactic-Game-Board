@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zones ennemies persistantes — contrôles navigateur</title>
+<style>body{margin:12px;background:#142128;color:#edf4ef;font:14px system-ui}iframe{width:1280px;height:900px;border:0}li{margin:8px}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1><ol id="results"></ol><iframe src="/tests/fixture.html?fixture=ranged" title="Plateau de combat"></iframe>
+<script type="module">
+import { enemyAttackPreviews } from '/src/game.ts'
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (value, message) => { if (!value) throw new Error(message) }
+const get = selector => frame.contentDocument.querySelector(selector)
+const all = selector => [...frame.contentDocument.querySelectorAll(selector)]
+const report = message => { const row = document.createElement('li'); row.textContent = `PASS: ${message}`; document.querySelector('#results').append(row) }
+const key = ({ row, column }) => `${row},${column}`
+async function until(predicate, message) {
+  const deadline = performance.now() + 25000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
+}
+try {
+  await until(() => frame.contentWindow.fixtureReady && frame.contentWindow.fixtureValidateMovement && get('#map-table')?.getAttribute('aria-busy') === 'false', 'combat prêt')
+  const win = frame.contentWindow, game = win.fixtureGame
+  const tile = ({ row, column }) => get(`[data-row="${row}"][data-column="${column}"]`).closest('.tile')
+  const marked = () => all('.tile--enemy-blast').map(element => key(element.querySelector('.tile-button').dataset)).sort()
+  function verify(message) {
+    const plans = enemyAttackPreviews(game)
+    const expected = [...new Set(plans.flatMap(plan => plan.outcome?.blast ?? []).map(key))].sort()
+    check(JSON.stringify(marked()) === JSON.stringify(expected), `${message} : toutes les cases de zone annoncées restent visibles sans survol`)
+    for (const plan of plans.filter(plan => plan.outcome?.blast)) {
+      const center = tile(plan.outcome.impact ?? plan.to)
+      check(center.classList.contains('tile--intent'), 'centre identifiable en rouge existant')
+      for (const position of plan.outcome.blast) {
+        const element = tile(position)
+        check(element.querySelector('button').getAttribute('aria-label').includes('zone d’effet ennemie'), 'zone annoncée dans le nom accessible de chaque case')
+        if (!element.classList.contains('tile--intent')) check(win.getComputedStyle(element.querySelector('button')).backgroundColor !== win.getComputedStyle(center.querySelector('button')).backgroundColor, 'périphérie de couleur distincte du centre')
+      }
+    }
+  }
+  verify('état initial')
+  check(marked().length >= 5, 'grenade annoncée possède une zone')
+  report('Zone exacte et accessible visible avant tout survol, centre distinct')
+  const grenade = game.enemyIntents.find(intent => intent.attacker.unitID === 2)
+  grenade.attacker.unitID = 9
+  win.fixtureRender(); verify('mini-boss')
+  check(marked().length === 12, 'rayon de deux cases du mini-boss, limité au bord du plateau')
+  for (const id of ['rotate-right', 'rotate-right', 'rotate-right', 'rotate-right']) {
+    get(`#${id}`).click(); verify('rotation')
+  }
+  report('Grand rayon de mini-boss et quatre orientations isométriques')
+  const another = game.enemyIntents.find(intent => intent.attacker.unitID === 0)
+  another.attacker.unitID = 2; another.offset = { row: 0, column: -2 }
+  win.fixtureRender(); verify('zones superposées')
+  const before = marked().join('|')
+  const target = get('[data-row="1"][data-column="9"]')
+  target.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(all('[data-blast]').length > 0, 'survol conserve la prévisualisation détaillée')
+  target.dispatchEvent(new win.PointerEvent('pointerout', { bubbles: true, relatedTarget: get('.mission-panel') }))
+  check(marked().join('|') === before, 'sortie de survol conserve les zones')
+  get('.map-scroll').classList.add('map-scroll--dragging'); win.fixtureRender(); verify('déplacement caméra')
+  get('.map-scroll').classList.remove('map-scroll--dragging')
+  report('Chevauchements, survol et déplacement caméra préservent les zones')
+  game.map[4][9].unit = game.map[5][1].unit; game.map[5][1].unit = null
+  win.fixtureRender(); win.fixtureValidateMovement(4, 9)
+  target.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(all('[data-blast="both"]').length > 0 && get('.player-connection'), 'prévisualisations joueur et ennemi peuvent se chevaucher')
+  verify('prévisualisation joueur simultanée')
+  get('[data-row="2"][data-column="9"]').dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  const enemyCenter = tile({ row: 1, column: 9 })
+  check(enemyCenter.dataset.blast === 'player', 'la périphérie alliée recouvre un centre ennemi sans survoler ce centre')
+  check(win.getComputedStyle(enemyCenter.querySelector('button'), '::before').backgroundColor === 'rgba(0, 0, 0, 0)', 'le centre ennemi conserve son rouge sous une zone alliée seule')
+  verify('priorité du centre sous zone alliée')
+  report('Zone alliée et trajectoire conservées sur une zone ennemie')
+  grenade.offset = { row: 0, column: -1 }; win.fixtureRender(); verify('nouvelle intention')
+  grenade.resolved = true; win.fixtureRender(); verify('attaque résolue')
+  another.offset = { row: -99, column: 0 }; win.fixtureRender(); verify('attaque hors carte')
+  check(marked().length === 0, 'zones obsolètes supprimées')
+  another.offset = { row: 0, column: -2 }; win.fixtureRender(); verify('attaque rétablie')
+  check(marked().length > 0, 'attaque rétablie affiche à nouveau sa zone')
+  game.map[1][10].unit = null; win.fixtureRender(); verify('attaquant éliminé')
+  check(marked().length === 0, 'mort du tireur supprime sa zone')
+  report('Mise à jour immédiate, résolution et annulation hors carte sans marques obsolètes')
+  status.textContent = 'PASS: zones ennemies persistantes'; status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+}
+</script>
+</html>

@@ -2,7 +2,7 @@ import { upgradeBadges } from './upgrade-badges'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
 import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
-import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, unitEffectsText, type CombatEffect } from './interaction'
+import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, teamUnitStatistics, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
 import { ActionPlayback, displayedIntents, displayedEnemyOrder, intentConnections, previewBadgePositions, strikeFeedback, strikeSequence, type StrikeStage } from './combat-animation'
@@ -507,6 +507,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const onEscortRoute = escortRoute.has(key)
   const spawn = game.winner === null && game.mission.spawns.some(({ position }) => positionKey(position) === key)
   const incoming = plans.filter((plan) => plan.to && plan.status !== 'off-map' && positionKey(plan.to) === key)
+  const enemyBlast = plans.some((plan) => plan.outcome?.blast?.some((position) => positionKey(position) === key))
   const outgoing = plans.filter((plan) => positionKey(plan.from) === key)
   const isRuin = cell.buildingHealth === 0
   const protectedBuilding = primaryBuilding && game.mission.objective?.startsWith('defend-building') && !isRuin
@@ -554,6 +555,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     range.has(key) ? (inspectingEnemy ? 'tile--enemy-range' : 'tile--range') : '',
     targets.has(key) ? (inspectingEnemy ? 'tile--threatened' : 'tile--target') : '',
     incoming.length ? 'tile--intent' : '',
+    enemyBlast ? 'tile--enemy-blast' : '',
     outgoing.some((plan) => plan.status === 'attack') ? 'tile--intent-source' : '',
     isRuin ? 'tile--ruin' : '',
     cell.fireUntilRound !== undefined ? 'tile--burning' : '',
@@ -600,7 +602,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
     ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
   const arenaDescription = cell.destroyed ? ', case détruite, vide infranchissable, déplacement et placement impossibles, poussée bloquée : 1 PV de dégât' : arenaThreat ? `, case menacée, effondrement au tour ${game.mission.arena!.nextDestructionTurn}, toute unité présente sera perdue` : ''
-  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${arenaDescription}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
+  const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${arenaDescription}${enemyBlast ? ', zone d’effet ennemie annoncée' : ''}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
   const originalBuildingHead = displayBuildingID === 1 ? 1 / 3 : .1770334928
   const buildingHead = primaryBuilding ? .9 + (originalBuildingHead - .9) * 1.2 : originalBuildingHead
@@ -1707,9 +1709,10 @@ function openTeamSelection() {
     button.dataset.teamUnit = unit.id
     const stats = UNIT_STATS[unit.unitID]
     const maximum = unitMaxHealth(unit)
+    const statistics = teamUnitStatistics(unit)
     button.innerHTML = `<span class="tile-piece army-piece team-portrait piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span><strong>${stats.name}</strong>
-      <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health} / ${maximum} PV</span>
-      <span>Déplacement ${unitMovement(unit)}</span>${upgradeBadges(unit)}<span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
+      <span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${statistics.health}" style="--health-fill: ${unit.health / maximum * 100}%">${statistics.health}</span>
+      <span>${statistics.damage}</span><span>${statistics.movement}</span>${upgradeBadges(unit)}<span class="team-selected" aria-hidden="true" hidden>✓ Sélectionnée</span>`
     return button
   }))
   teamButtons = Array.from(teamChoices.querySelectorAll<HTMLButtonElement>('[data-team-unit]'))
