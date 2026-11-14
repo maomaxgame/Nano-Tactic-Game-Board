@@ -54,7 +54,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
             ${WORLD_REGIONS.map(region => `<button class="world-capital" type="button" data-region="${region.id}" data-mission="false" style="left:${region.x}%;top:${region.y}%" disabled><span class="world-dot" aria-hidden="true"></span><span class="world-region-name">${region.name}</span></button>`).join('')}
             <button class="world-barracks" id="world-barracks" type="button" style="left:15%;top:16%" aria-label="Caserne" aria-haspopup="dialog" aria-controls="barracks-dialog" hidden><img class="barracks-symbol" src="${barracksMarkerUrl}" alt="" aria-hidden="true"><span class="world-region-name">Caserne</span></button>
             <button class="world-clinic" id="world-clinic" type="button" style="left:13%;top:31%" aria-label="Clinique" aria-haspopup="dialog" aria-controls="clinic-dialog" hidden><span class="clinic-symbol" aria-hidden="true"></span><span class="world-region-name">Clinique</span></button>
-            <button class="world-shop" id="world-shop" type="button" style="left:66%;top:18%" aria-label="Boutique" aria-haspopup="dialog" aria-controls="shop-dialog" hidden><img class="shop-symbol" src="${shopMarkerUrl}" alt="" aria-hidden="true"><span class="world-region-name">Boutique</span></button>
+            <button class="world-shop" id="world-shop" type="button" style="left:69%;top:25.5%" aria-label="Boutique" aria-haspopup="dialog" aria-controls="shop-dialog" hidden><img class="shop-symbol" src="${shopMarkerUrl}" alt="" aria-hidden="true"><span class="world-region-name">Boutique</span></button>
           </div>
         </div>
       </div>
@@ -211,9 +211,12 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     const obstacles = centers.map(({ x, y }) => ({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }))
     for (const [index, point] of markers.entries()) {
       const label = point.querySelector<HTMLElement>('.world-region-name')!
+      // Keep the shop caption inland and above Hélion's mission ring on compact maps.
+      if (point === shopButton) label.style.left = `calc(50% + ${Math.min(bounds.width * .1, radius + 6 + label.offsetWidth / 2)}px)`
       const labelBounds = label.getBoundingClientRect()
       const center = centers[index]
       let top = point === barracksButton ? center.y - labelBounds.height / 2 : center.y + radius + 8
+      if (point === shopButton) top = center.y - bounds.height * .02 - labelBounds.height / 2
       for (const obstacle of [...obstacles].sort((a, b) => a.top - b.top)) {
         if (labelBounds.left < obstacle.right && labelBounds.right > obstacle.left && top < obstacle.bottom && top + labelBounds.height > obstacle.top) top = obstacle.bottom + 6
       }

@@ -166,3 +166,6 @@
 .world-shop .shop-symbol { width: calc(var(--point-radius, 14px) * 1.7); height: calc(var(--point-radius, 14px) * 1.5); }
 .world-shop:hover .shop-symbol, .world-shop:focus-visible .shop-symbol { filter: drop-shadow(0 0 2px #ffffd4); }
 .world-legend .shop-symbol { width: 16px; height: 14px; filter: invert(1); }
+@container (max-width: 600px) or (max-height: 327px) {
+  .world-shop .world-region-name { padding: 0 1px; font-size: 9px; }
+}

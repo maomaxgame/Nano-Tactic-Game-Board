@@ -25,6 +25,37 @@ function verticalServices() {
   check(barracks.left + barracks.width / 2 > clinic.left + clinic.width / 2, 'caserne légèrement à droite de clinique')
   check(barracks.bottom < clinic.top, 'caserne au-dessus de clinique avec espace visible')
 }
+function shopOnLand(width, height) {
+  if (!get('#world-mission-card').hidden) get('#world-card-close').click()
+  const shop = get('#world-shop'), image = get('#world-map-image')
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth; canvas.height = image.naturalHeight
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(image, 0, 0)
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+  const map = image.getBoundingClientRect()
+  const parts = [...shop.children].map(part => part.getBoundingClientRect())
+  for (const [index, box] of parts.entries()) {
+    for (let y = box.top - 1; y <= box.bottom + 1; y++) for (let x = box.left - 1; x <= box.right + 1; x++) {
+      const px = Math.floor((x - map.left) / map.width * canvas.width), py = Math.floor((y - map.top) / map.height * canvas.height)
+      const offset = (py * canvas.width + px) * 4
+      const [r, g, b] = pixels.slice(offset, offset + 3)
+      check(r > 160 && g > 130 && b < 160 && r - g > 15 && g - b > 30, `boutique : ${index === 0 ? 'icône' : 'libellé'} entièrement sur terre jaune avec marge à ${width}×${height}, pixel ${px},${py}`)
+    }
+    const target = frame.contentDocument.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+    check(target?.closest('#world-shop') === shop, 'icône et libellé ciblent bien le bouton boutique déplacé')
+  }
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  check(!overlaps(parts[0], parts[1]), 'icône et libellé boutique restent séparés')
+  const obstacles = all('.world-capital .world-region-name, #world-barracks .barracks-symbol, #world-barracks .world-region-name, #world-clinic .clinic-symbol, #world-clinic .world-region-name').map(element => element.getBoundingClientRect())
+  for (const capital of all('.world-capital')) {
+    const box = capital.getBoundingClientRect(), radius = parseFloat(capital.style.getPropertyValue('--point-radius'))
+    const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
+    obstacles.push({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius })
+    if (!capital.disabled) check(frame.contentDocument.elementFromPoint(x, y)?.closest('.world-capital') === capital, `capitale ${capital.dataset.region} et mission restent cliquables près de la boutique à ${width}×${height}`)
+  }
+  for (const part of parts) for (const obstacle of obstacles) check(!overlaps(part, obstacle), `boutique sans chevauchement des services, capitales ou cercles de mission à ${width}×${height}`)
+}
 async function until(predicate, message) {
   const deadline = performance.now() + 20000
   while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(resolve => setTimeout(resolve, 25)) }
@@ -93,12 +124,13 @@ try {
   check(!dialog.open && frame.contentDocument.activeElement === barracks, 'Échap ferme la caserne et restaure le focus')
   report('Prix, achat unique, solde, refus, rechargement et fermeture clavier')
 
-  for (const [width, height] of [[1280, 720], [640, 360], [320, 480]]) {
+  for (const [width, height] of [[1280, 720], [1024, 600], [601, 451], [640, 360], [320, 480]]) {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
     frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('resize'))
     await new Promise(resolve => setTimeout(resolve, 80))
     const crop = get('.world-map-frame').getBoundingClientRect()
     verticalServices()
+    shopOnLand(width, height)
     const labels = all('.world-capital .world-region-name, #world-barracks .world-region-name, #world-clinic .world-region-name, #world-shop .world-region-name').map(element => element.getBoundingClientRect())
     for (const [index, bounds] of labels.entries()) check(bounds.left >= crop.left - 1 && bounds.right <= crop.right + 1 && bounds.top >= crop.top && bounds.bottom <= crop.bottom + 1, `libellé ${index} non coupé à ${width}×${height} : ${[bounds.left, bounds.top, bounds.right, bounds.bottom]} / carte ${[crop.left, crop.top, crop.right, crop.bottom]}`)
     for (const [index, a] of labels.entries()) for (const b of labels.slice(index + 1)) check(!(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top), `libellés séparés à ${width}×${height}`)
@@ -112,7 +144,7 @@ try {
     }
     get('#barracks-back').click()
   }
-  report('Marqueurs, libellés et panneau sur trois formats dont mobile et paysage court')
+  report('Marqueurs, libellés et panneau sur cinq formats dont mobile et paysage court')
   for (const phase of [1, 2, 3]) for (const action of ['close', 'mission', 'service', 'group', 'hover']) {
     const interrupted = await load()
     interrupted.finishFirst(); interrupted.open()
@@ -128,7 +160,7 @@ try {
     check(!noticeVisible() && !get('.world-service-revealing') && frame.contentDocument.getAnimations().length === 0, 'aucune reprise tardive après interruption/rechargement')
   }
   report('Fermeture, fiche et service pendant chaque phase sans blocage ni continuation tardive')
-  for (const [width, height] of [[1280, 720], [640, 360], [320, 480]]) {
+  for (const [width, height] of [[1280, 720], [1024, 600], [601, 451], [640, 360], [320, 480]]) {
     frame.style.width = `${width}px`; frame.style.height = `${height}px`
     const dense = await load('six')
     dense.finishFirst(); dense.open()
@@ -141,12 +173,13 @@ try {
     await finishPhase()
     verticalServices()
     check(all('.world-capital[data-mission=true]').length === 6, 'les six offres restent présentes avec services regroupés')
+    shopOnLand(width, height)
     const crop = get('.world-map-frame').getBoundingClientRect()
     const labels = all('.world-region-name').map(element => element.getBoundingClientRect())
     for (const bounds of labels) check(bounds.left >= crop.left - 1 && bounds.right <= crop.right + 1 && bounds.top >= crop.top && bounds.bottom <= crop.bottom + 1, `six missions et services : libellés entiers à ${width}×${height}`)
     for (const [index, a] of labels.entries()) for (const b of labels.slice(index + 1)) check(!(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top), 'libellés séparés avec six missions')
   }
-  report('Annonces et regroupement lisibles sur trois formats, même avec six missions')
+  report('Annonces et regroupement lisibles sur cinq formats, même avec six missions')
   const reduced = await load('reduced')
   reduced.finishFirst()
   reduced.open()
