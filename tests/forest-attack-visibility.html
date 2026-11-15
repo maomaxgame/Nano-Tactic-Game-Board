@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Forest attack visibility checks</title>
+<style>body{margin:12px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1200px;height:800px;border:0}li{margin:6px}</style>
+<h1 id="status" role="status">Running forest attack visibility checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Forest attack markings"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady, 'fixture')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const trees = (row, column) => cell(row, column).querySelector('.piece-ground-3')
+  const paint = async () => { await new Promise(win.requestAnimationFrame); await new Promise(win.requestAnimationFrame) }
+  for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
+  const forests = [[4, 5], [3, 5], [5, 5], [4, 4], [4, 6]]
+  for (const [row, column] of [...forests, [2, 2]]) game.map[row][column].groundTypeID = 3
+  game.map[4][8].unit = { unitID: 2, teamID: 1, health: 6, moved: false, attacked: false }
+  game.map[4][5].unit = { unitID: 1, teamID: 0, health: 7, moved: false, attacked: false }
+  game.map[7][5].unit = { unitID: 2, teamID: 0, health: 6, moved: false, attacked: false }
+  game.map[3][5].fireUntilRound = game.round + 3
+  Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
+  game.enemyIntents = [{ attacker: game.map[4][8].unit, offset: { row: 0, column: -3 }, order: 1, resolved: false }]
+  win.fixtureRender()
+  check(cell(4, 5).closest('.tile').classList.contains('tile--intent'), 'real enemy grenade must target occupied forest')
+  for (let rotation = 0; rotation < 4; rotation++) {
+    await paint()
+    for (const [row, column] of forests) {
+      const tile = cell(row, column).closest('.tile')
+      check(tile.matches('.tile--intent, .tile--enemy-blast'), 'real grenade blast must mark each affected forest')
+      const opacity = Number(win.getComputedStyle(trees(row, column)).opacity)
+      check(opacity > 0 && opacity <= .25, 'attack-marked trees must reveal the ground while remaining recognizable')
+      check(win.getComputedStyle(cell(row, column)).boxShadow !== 'none', 'every threatened forest needs a contrasting ground outline')
+      check(win.getComputedStyle(trees(row, column)).pointerEvents === 'none', 'forest visibility changes must preserve input pass-through')
+    }
+    check(Number(win.getComputedStyle(trees(2, 2)).opacity) === 1, 'unthreatened forest must retain its normal appearance')
+    check(cell(3, 5).querySelector('.cell-fire'), 'burning forest must retain flames')
+    check(doc.querySelector('#warning-layer .warning-line'), 'enemy direction arrow must remain visible')
+    doc.querySelector('#rotate-right').click()
+  }
+  report('Announced target and blast forests stand out in all orientations, including occupied and burning tiles')
+
+  game.enemyIntents = []
+  win.fixtureRender()
+  win.fixtureValidateMovement(7, 5)
+  const before = JSON.stringify(game)
+  cell(4, 5).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  check(cell(4, 5).closest('.tile').hasAttribute('data-preview'), 'real allied grenade hover must mark its forest impact')
+  check(Number(win.getComputedStyle(trees(4, 5)).opacity) <= .25, 'allied preview must also reveal occupied forest ground')
+  check(doc.querySelector('.preview-badge--player') && doc.querySelector('#player-layer .player-line'), 'allied damage text and blue attack path remain available')
+  cell(4, 5).focus()
+  check(doc.activeElement === cell(4, 5) && JSON.stringify(game) === before, 'keyboard focus and hover previews must not change combat state')
+  const playerOutline = win.getComputedStyle(cell(4, 5)).boxShadow
+  game.enemyIntents = [{ attacker: game.map[4][8].unit, offset: { row: 0, column: -3 }, order: 1, resolved: false }]
+  win.fixtureRender()
+  check(cell(4, 5).closest('.tile').classList.contains('tile--intent') && cell(4, 5).querySelector('.preview-badge--player'), 'combined threat setup must retain both enemy intention and allied preview')
+  check(win.getComputedStyle(cell(4, 5)).boxShadow === playerOutline, 'active allied impact must retain its own outline when the forest is also threatened by an enemy')
+  game.enemyIntents = []
+  win.fixtureRender()
+  const map = doc.querySelector('.map-scroll'), baseSize = parseFloat(map.style.getPropertyValue('--tile-size'))
+  const wheel = deltaY => map.dispatchEvent(new win.WheelEvent('wheel', { deltaY, clientX: 600, clientY: 400, bubbles: true, cancelable: true }))
+  for (const zoom of [.5, 1, 2]) {
+    for (let step = 0; step < 12; step++) wheel(1000)
+    for (let current = .5; current < zoom - .00001;) {
+      const delta = Math.min(120, Math.log(zoom / current) / .0015)
+      wheel(-delta); current *= Math.exp(delta * .0015)
+    }
+    await until(() => Math.abs(parseFloat(map.style.getPropertyValue('--tile-size')) - baseSize * zoom) < .01, 'zoom settled')
+    check(Number(win.getComputedStyle(trees(4, 5)).opacity) <= .25 && doc.querySelector('.preview-badge--player'), 'forest impact and damage remain readable at 50–200% zoom')
+    check(win.getComputedStyle(doc.querySelector('#map-table')).transform !== 'none', 'map must stay isometric at every zoom')
+  }
+  report('Allied hover and keyboard previews reveal forests without executing attacks')
+  cell(4, 5).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  cell(4, 5).dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  win.fixtureRender()
+  check(Number(win.getComputedStyle(trees(4, 4)).opacity) === 1, 'clearing previews restores ordinary forest appearance')
+  check(win.fixtureErrors.length === 0, `runtime errors: ${win.fixtureErrors}`)
+  report('Cleared previews restore forest presentation without runtime errors')
+  status.dataset.state = 'passed'; status.textContent = `PASS — ${results.children.length} forest attack visibility checks`
+} catch (error) { status.dataset.state = 'failed'; status.textContent = `FAIL: ${error.message}` }
+</script>
+</html>

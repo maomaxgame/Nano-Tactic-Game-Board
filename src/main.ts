@@ -234,14 +234,15 @@ const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
 const undoMoveButton = document.querySelector<HTMLButtonElement>('#undo-move')!
 const unitRoster = document.querySelector<HTMLOListElement>('#unit-roster')!
 const missionPanel = document.querySelector<HTMLElement>('.mission-panel')!
-// Defer layout writes so one panel cannot resize another during observer delivery.
-new ResizeObserver(() => {
-  requestAnimationFrame(() => app.style.setProperty('--roster-top', `${missionPanel.offsetTop + missionPanel.offsetHeight + 10}px`))
-}).observe(missionPanel)
 const selectedPanel = document.querySelector<HTMLElement>('#selected-unit')!
-new ResizeObserver(() => {
-  requestAnimationFrame(() => app.style.setProperty('--selected-height', `${selectedPanel.offsetHeight}px`))
-}).observe(selectedPanel)
+function updateHudLayout() {
+  app.style.setProperty('--roster-top', `${missionPanel.offsetTop + missionPanel.offsetHeight + 10}px`)
+  app.style.setProperty('--selected-height', `${selectedPanel.offsetHeight}px`)
+}
+// Defer layout writes so one panel cannot resize another during observer delivery.
+const hudLayoutObserver = new ResizeObserver(() => requestAnimationFrame(updateHudLayout))
+hudLayoutObserver.observe(missionPanel)
+hudLayoutObserver.observe(selectedPanel)
 const startBattleButton = document.querySelector<HTMLButtonElement>('#start-battle')!
 const deploymentPanel = document.querySelector<HTMLElement>('#deployment-panel')!
 const movementPreviewStatus = document.querySelector<HTMLElement>('#movement-preview-status')!
@@ -455,11 +456,13 @@ function renderFriendlyUnits(map: GameCell[][]) {
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused.unitId}"][data-army-row="${focused.armyRow}"][data-army-column="${focused.armyColumn}"]`)?.focus({ preventScroll: true })
   document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'
-  selectedPanel.hidden = !friendly || game.winner !== null
+  selectedPanel.hidden = !current || game.winner !== null
+  selectedPanel.dataset.team = String(current?.teamID ?? '')
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
-  document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = friendly
-    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${friendly.unitID} piece-team-0" aria-hidden="true"></span><strong>${UNIT_STATS[friendly.unitID].name}</strong><span class="unit-mobility">↗ ${unitMovement(friendly)} cases${friendly.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][friendly.unitID]}</p>${upgradeBadges(friendly)}${unitEffectsText(friendly) ? `<span class="unit-effects${friendly.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(friendly)}</span>` : ''}` : ''
-  document.querySelector<HTMLElement>('#aim-hint')!.textContent = game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
+  document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = current
+    ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${current.unitID} piece-team-${current.teamID}" aria-hidden="true"></span><span class="unit-team">${current.teamID === 0 ? 'Allié' : 'Ennemi'}</span><strong>${UNIT_STATS[current.unitID].name}</strong>${current.teamID === 1 ? `<span class="unit-vitals">${current.health} / ${unitMaxHealth(current)} PV</span>` : ''}<span class="unit-mobility">↗ ${unitMovement(current)} cases${current.unitID === 4 ? ' · Portée 4' : ''}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][attackUnitID(current)]}</p>${current.teamID === 0 ? upgradeBadges(current) : ''}${unitEffectsText(current) ? `<span class="unit-effects${current.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(current)}</span>` : ''}` : ''
+  document.querySelector<HTMLElement>('#aim-hint')!.textContent = current?.teamID === 1 ? 'Inspection uniquement · Déplacements en pointillés, portée en rouge.'
+    : game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
     : friendly?.unitID === 6 ? 'Cible alliée automatique. Prochain mouvement indiqué sur la carte.'
       : friendly?.attacked ? ''
       : friendly && !friendly.moved ? 'Choisissez une destination. Votre case : rester.'
@@ -633,7 +636,7 @@ function positionUnitIndicators() {
     const tile = indicator.closest('.tile')!.getBoundingClientRect()
     return { indicator, group, sprite, tile, box: indicator.getBoundingClientRect(), opacity: getComputedStyle(group).opacity }
   }).filter(({ tile, sprite }) => visible(tile) || visible(sprite))
-  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit:not([hidden]), .deployment-panel:not([hidden]), .game-controls, .board-controls, .enemy-order:not([hidden]), .tile-health--building, .protection-marker, .preview-badge'), (element) => element.getBoundingClientRect())].filter(visible)
+  const obstacles: { left: number, right: number, top: number, bottom: number }[] = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit:not([hidden]), .deployment-panel:not([hidden]), .game-controls, .board-controls, .enemy-order:not([hidden]), .tile-health--building, .protection-marker, .preview-badge'), (element) => element.getBoundingClientRect()).filter(visible)
   const boardBounds = board.getBoundingClientRect()
   const extent = boardExtent(game.map.length, game.map[0].length)
   const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * extent.width} ${(y - boardBounds.top) / boardBounds.height * extent.height}`
@@ -646,10 +649,12 @@ function positionUnitIndicators() {
     const unit = (viewMap ?? game.map)[Number(row)]?.[Number(column)]?.unit
     if (!unit) continue
     const reach = Math.max(box.width, tile.height / 2)
+    // Enemy health is foreground information; neighboring sprites must not displace it.
     const [position] = previewBadgePositions([box], {
       left: Math.max(viewport.left + 4, box.left - reach), top: Math.max(viewport.top + 4, box.top - reach),
       right: Math.min(viewport.right - 4, box.right + reach), bottom: Math.min(viewport.bottom - 4, box.bottom + reach),
-    }, obstacles)
+    }, unit.teamID === 1 ? obstacles : [...sprites, ...obstacles])
+    if (unit.teamID === 1) position.overflow = false
     if (!position.overflow) obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
     const tag = position.overflow ? 'button' : 'div'
     const previous = existing.get(key)
@@ -1164,6 +1169,7 @@ function renderMap(focus?: Position) {
   actionFeedback.classList.toggle('sr-only', visual?.kind !== 'failure')
   const feedbackHost = deploying ? deploymentPanel : document.querySelector<HTMLElement>('.context-feedback')!
   if (actionFeedback.parentElement !== feedbackHost) feedbackHost.prepend(actionFeedback)
+  updateHudLayout()
   renderAttackPreview()
 }
 
@@ -2351,6 +2357,7 @@ new ResizeObserver(() => {
   if (!indicatorFrame) indicatorFrame = requestAnimationFrame(positionAttackPreview)
 }).observe(unitRoster.parentElement!)
 window.addEventListener('resize', () => {
+  updateHudLayout()
   fitMap()
   centerMap()
   positionAttackPreview()

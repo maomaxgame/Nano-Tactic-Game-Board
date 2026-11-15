@@ -16,6 +16,32 @@ try{
   const win=frame.contentWindow,doc=frame.contentDocument,game=win.fixtureGame
   const cell=(r,c)=>doc.querySelector(`#map-table [data-row="${r}"][data-column="${c}"]`)
   const label=(r,c)=>doc.querySelector(`.unit-indicator-overlay[data-unit-row="${r}"][data-unit-column="${c}"]:has(.tile-health--1)`)
+  const crowdedEnemies=[[4,5],[5,4],[5,5],[6,5],[6,6]]
+  for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
+  game.enemyIntents=[]
+  for(const [r,c] of crowdedEnemies){game.map[r][c].unit={unitID:3,teamID:1,health:7,moved:false,attacked:false};game.map[r][c].groundTypeID=3}
+  game.map[4][4].unit={unitID:1,teamID:0,health:7,moved:false,attacked:false}
+  game.map[5][6].unit={unitID:2,teamID:0,health:6,moved:false,attacked:false}
+  game.map[5][5].buildingID=1;game.map[5][5].buildingHealth=4
+  game.map[9][11].buildingID=2;game.map[9][11].buildingHealth=4
+  win.fixtureRender()
+  for(let orientation=0;orientation<4;orientation++){
+    await new Promise(win.requestAnimationFrame)
+    await new Promise(win.requestAnimationFrame)
+    const boxes=[]
+    for(const [r,c] of crowdedEnemies){
+      const host=label(r,c),bar=host?.querySelector('.tile-health--1'),box=host?.getBoundingClientRect()
+      check(host && !host.closest('details:not([open])'),'crowded enemy health must not disappear into a collapsed list')
+      check(bar.textContent.trim()==='7 / 10 PV' && win.getComputedStyle(bar).visibility==='visible','every crowded enemy keeps visible exact health')
+      check(host.closest('.unit-indicator-layer'),'available board space must be used before moving enemy health into a list')
+      const anchor=cell(r,c).querySelector('.unit-status').getBoundingClientRect()
+      check(Math.abs(box.left-anchor.left)<=box.height+2 && Math.abs(box.top-anchor.top)<=box.height+2,'foreground enemy health must stay above its own unit with only a small nudge to avoid another health label')
+      for(const other of boxes)check(box.right<=other.left || box.left>=other.right || box.bottom<=other.top || box.top>=other.bottom,'crowded enemy health labels must not overlap')
+      boxes.push(box)
+    }
+    doc.querySelector('#rotate-right').click()
+  }
+  report('Crowded enemies keep visible separate health labels on the board in all four orientations')
   for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
   game.enemyIntents=[]
   game.map[4][4].unit={unitID:1,teamID:0,health:7,moved:false,attacked:false,rosterId:'clarity-rifle',upgrades:['power','movement']}
@@ -73,6 +99,7 @@ try{
   await until(()=>doc.querySelector('#map-table').dataset.stage==='planning' && !doc.querySelector('#end-turn').disabled,'sprite long-press')
   check(game.map[3][3].unit.health===2 && game.map[3][2].unit.attacked,`sprite long-press preserves deliberate allied targeting on touch: target=${JSON.stringify(game.map[3][3].unit)}, actor=${JSON.stringify(game.map[3][2].unit)}, feedback=${doc.querySelector('#action-feedback').textContent}`)
   report('Touch long-press on a sprite preserves deliberate allied attacks')
+  for(const [row,column] of [[7,7],[7,8],[8,7]])game.map[row][column].unit={unitID:3,teamID:1,health:10,moved:false,attacked:false}
   const wall=doc.createElement('span')
   wall.className='tile-health--building'
   wall.style.cssText='position:fixed;inset:0;pointer-events:none;opacity:0'
@@ -81,6 +108,11 @@ try{
   const overflow=doc.querySelector('#unit-overflow')
   check(overflow && !overflow.hidden,'saturated viewport must offer a reachable list of unit labels')
   check(overflow.closest('.unit-roster'),'overflow must reuse the existing scrollable roster instead of covering other HUD panels')
+  for(const group of doc.querySelectorAll('.unit-group:has(.tile-health--1)')){
+    const host=label(group.dataset.unitRow,group.dataset.unitColumn)
+    check(host?.closest('.unit-indicator-layer'),'foreground enemy health must never move into a scrollable overflow list, even when placement is saturated')
+    check(win.getComputedStyle(host.querySelector('.tile-health--1')).visibility==='visible','saturated enemy health must remain visibly rendered')
+  }
   overflow.open=true
   await new Promise(win.requestAnimationFrame)
   const fallback=overflow.querySelector('.unit-indicator-overlay[data-unit-row="3"][data-unit-column="3"]')

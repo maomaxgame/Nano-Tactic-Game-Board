@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Selected unit details checks</title>
+<style>body{margin:12px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1260px;height:820px;border:0}li{margin:6px}</style>
+<h1 id="status" role="status">Running selected unit details checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Allied and enemy selection details"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe'), status = document.querySelector('#status'), results = document.querySelector('#results')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; results.append(item) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+try {
+  await until(() => frame.contentWindow?.fixtureReady, 'fixture')
+  const win = frame.contentWindow, doc = frame.contentDocument, game = win.fixtureGame
+  const cell = (row, column) => doc.querySelector(`[data-row="${row}"][data-column="${column}"]`)
+  const panel = doc.querySelector('#selected-unit'), detail = doc.querySelector('#selected-unit-detail')
+  const cancel = () => doc.querySelector('.tile-button[aria-pressed="true"]')?.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  const paint = async () => { for (let count = 0; count < 4; count++) await new Promise(win.requestAnimationFrame) }
+  for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
+  game.enemyIntents = []
+  game.map[4][4].unit = { unitID: 1, teamID: 0, health: 6, moved: false, attacked: false, upgrades: ['movement', null] }
+  for (let index = 0; index < 4; index++) game.map[2][index + 1].unit = { unitID: index, teamID: 0, health: [5, 7, 6, 10][index], moved: false, attacked: false }
+  game.map[4][6].unit = { unitID: 3, teamID: 1, health: 7, moved: false, attacked: false, poisonTurns: 2, poisonDamage: 1, burnUntilRound: 3 }
+  game.map[5][6].unit = { unitID: 10, teamID: 1, health: 42, moved: false, attacked: false, bossAttack: 9 }
+  Object.assign(game.map[9][11], { buildingID: 2, buildingHealth: 4 })
+  win.fixtureRender()
+  const before = JSON.stringify(game)
+  cell(4, 6).click()
+  check(!panel.hidden, 'selecting an enemy must show the shared details panel')
+  check(panel.dataset.team === '1' && detail.querySelector('.unit-team')?.textContent === 'Ennemi', 'enemy team needs explicit text and red styling')
+  check(detail.textContent.includes('Pusher') && detail.textContent.includes('7 / 10 PV') && detail.textContent.includes('4 cases'), 'enemy details must retain name, exact health, movement and description')
+  check(detail.textContent.includes('Poison') && detail.textContent.includes('2 tours'), 'enemy effects must remain readable')
+  check(detail.textContent.includes('Brûlure') && detail.textContent.includes('1 PV'), 'enemy details must describe the existing burning effect even away from forest')
+  check(doc.querySelector('#aim-hint').textContent.includes('Inspection') && !doc.querySelector('#aim-hint').textContent.includes('Choisissez une cible'), 'enemy inspection must not offer allied action commands')
+  check(JSON.stringify(game) === before, 'enemy inspection must not mutate combat state')
+  const enemyBorder = win.getComputedStyle(panel).borderLeftColor
+  report('Enemy details show exact health, stats, effects and read-only identity')
+
+  cell(5, 6).click()
+  check(detail.textContent.includes('BOSS') && detail.textContent.includes('42 / 50 PV') && detail.textContent.includes('Grenade'), 'switching enemies must replace details and retain boss attack mode')
+  game.map[5][6].unit.health = 39
+  win.fixtureRender()
+  check(detail.textContent.includes('39 / 50 PV') && !detail.textContent.includes('42 / 50 PV'), 'selected enemy health must refresh from current combat state')
+  cancel()
+  check(panel.hidden, 'deselection must hide enemy details')
+  cell(4, 4).click()
+  check(!panel.hidden && panel.dataset.team === '0' && detail.querySelector('.unit-team')?.textContent === 'Allié', 'ally selection must restore explicit allied identity')
+  check(detail.textContent.includes('Rifle') && detail.querySelector('.upgrade-badge') && win.getComputedStyle(panel).borderLeftColor !== enemyBorder, 'allied details retain upgrades and distinct blue border')
+  check(!detail.textContent.includes('39 / 50 PV') && !detail.textContent.includes('Poison'), 'changing teams must clear stale enemy health and effects')
+  check(!panel.querySelector('.unit-hp, .unit-actions'), 'allied roster keeps health and readiness without duplication in the cartouche')
+  report('Enemy, boss and ally transitions refresh content without stale information')
+
+  cancel(); cell(4, 6).click()
+  for (const [width, height] of [[1260, 820], [390, 844], [960, 480], [320, 640]]) {
+    frame.style.width = `${width}px`; frame.style.height = `${height}px`
+    await until(() => win.innerWidth === width && win.innerHeight === height, 'viewport')
+    await paint()
+    cancel()
+    await paint()
+    cell(4, 6).click()
+    const bounds = panel.getBoundingClientRect()
+    check(bounds.left >= 0 && bounds.top >= 0 && bounds.right <= width && bounds.bottom <= height, `enemy details must remain in viewport at ${width}×${height}`)
+    for (const selector of ['.unit-roster', '.game-controls', '.board-controls']) {
+      const other = doc.querySelector(selector).getBoundingClientRect()
+      check(bounds.right <= other.left || bounds.left >= other.right || bounds.bottom <= other.top || bounds.top >= other.bottom, `enemy cartouche must not cover ${selector} at ${width}×${height}`)
+    }
+    check(win.getComputedStyle(panel).transform === 'none', 'HUD must remain flat and screen-aligned')
+  }
+  report('Enemy cartouche stays reachable without covering controls across desktop, narrow and short screens')
+  game.map[4][6].unit = null
+  win.fixtureRender()
+  check(panel.hidden && !detail.textContent.trim(), 'removed selected enemy must leave no stale panel content')
+  check(win.fixtureErrors.length === 0, `runtime errors: ${win.fixtureErrors}`)
+  report('Removed selected units clear details without runtime errors')
+  status.dataset.state = 'passed'; status.textContent = `PASS — ${results.children.length} selected unit details checks`
+} catch (error) { status.dataset.state = 'failed'; status.textContent = `FAIL: ${error.message}` }
+</script>
+</html>

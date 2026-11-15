@@ -1,8 +1,16 @@
 import { attackForecast, createGame as createBalancedGame, endTurn, enemyAttackPreviews as importGamePreviews } from './game.js'
-import type { Game, Position } from './game.js'
+import type { Game, GameUnit, Position } from './game.js'
 import type { Cell } from './map.js'
 import * as interactionExports from './interaction.js'
 import type { RosterUnit } from './player-progress.js'
+
+test('unit effects retain burning and poison together and clear expired burn text', () => {
+  const unit: GameUnit = { unitID: 3, teamID: 1, health: 7, moved: false, attacked: false, burnUntilRound: 3, poisonTurns: 2, poisonDamage: 1 }
+  const text = interactionExports.unitEffectsText(unit)
+  assert(text.includes('Brûlure') && text.includes('1 PV') && text.includes('Poison'), 'existing burning damage and poison must both be described')
+  delete unit.burnUntilRound
+  assert(!interactionExports.unitEffectsText(unit).includes('Brûlure') && interactionExports.unitEffectsText(unit).includes('Poison'), 'clearing burn must remove only its own effect text')
+})
 
 test('team statistics show equipped totals without counting free inventory or healing wounds', () => {
   const examples: [RosterUnit, string, string, string][] = [

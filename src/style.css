@@ -557,7 +557,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .unit-actions [data-movement='ready'] { color: #92c99b; }
 .unit-actions [data-action='ready'] { color: #91c5e8; }
 .unit-actions [data-movement='used'], .unit-actions [data-action='used'] { color: #a6b0b5; }
-.selected-unit { bottom: 12px; left: 20px; width: 280px; max-width: calc(100% - 40px); max-height: max(90px, calc(100dvh - var(--roster-top, 154px) - 100px)); padding: 12px; border-radius: 4px; overflow-y: auto; scrollbar-width: thin; }
+.selected-unit { --selection-accent: #83c8f0; bottom: 12px; left: 20px; width: 280px; max-width: calc(100% - 40px); max-height: max(90px, calc(100dvh - var(--roster-top, 154px) - 100px)); padding: 12px; border-color: var(--selection-accent); border-left-width: 3px; border-radius: 4px; overflow-y: auto; scrollbar-width: thin; }
+.selected-unit[data-team='1'] { --selection-accent: #ff9e8d; }
+.unit-team { display: block; margin-bottom: 3px; color: var(--selection-accent); font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.unit-vitals { display: block; margin-top: 4px; color: #ffe4dd; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .selected-unit > div > strong { font-size: 15px; }
 .army-piece--selected { float: left; width: 46px; height: 52px; margin-right: 5px; }
 .app-shell:has(.selected-unit:not([hidden])) .context-feedback { bottom: calc(var(--selected-height, 160px) + 30px); }
@@ -613,6 +616,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile:has(.tile-unit) .piece-ground-3 { opacity: .4; }
 .tile--move .piece-ground-3 { opacity: .55; }
 .tile--burning .piece-ground-3 { opacity: .45; }
+/* Reveal attack markings through trees while keeping the forest recognizable. */
+.tile--ground-3:is(.tile--intent, .tile--enemy-blast, [data-preview], [data-blast]) .piece-ground-3 { opacity: .2; }
+.tile--ground-3:is(.tile--intent, .tile--enemy-blast):not(:has(.preview-badge--player)) .tile-button { box-shadow: inset 0 0 0 2px #ffd3c5, inset 0 0 0 4px #43221f; }
 .cell-fire, .unit-burn {
   position: absolute;
   z-index: 5;
