@@ -1526,8 +1526,10 @@ function startNewCampaign() {
 
 menuNew.addEventListener('click', () => {
   playerProgress.refresh()
-  if (playerProgress.hasGame) newGameDialog.showModal()
-  else startNewCampaign()
+  if (playerProgress.hasGame) {
+    newGameDialog.showModal()
+    sounds.play('confirm')
+  } else startNewCampaign()
 })
 function cancelNewGame() {
   newGameDialog.close()
@@ -1546,7 +1548,7 @@ menuContinue.addEventListener('click', () => {
   if (!playerProgress.hasGame) return
   campaignMode = true
   const attempt = playerProgress.resumeMission()
-  if (!attempt) { void openWorldMap(); return }
+  if (!attempt) { void openWorldMap(); sounds.play('confirm'); return }
   activeMissionId = attempt.id
   selectedWorldMission = null
   missionFromWorld = true
@@ -1564,6 +1566,7 @@ menuTest.addEventListener('click', () => {
   activeMissionId = null
   selectedWorldMission = null
   openObjectivePicker(true)
+  sounds.play('confirm')
 })
 
 function closeWorldMap() {
@@ -1645,6 +1648,7 @@ menuWorldMap.addEventListener('click', () => {
   campaignMode = false
   activeMissionId = null
   void openWorldMap()
+  sounds.play('confirm')
 })
 mainMenu.addEventListener('click', event => {
   const button = (event.target as Element).closest('button')
@@ -1732,7 +1736,8 @@ function updateTeamSelection() {
   startMissionButton.disabled = campaignMode ? selectedTeam.length < 1 || selectedTeam.length > TEAM_SIZE : selectedTeam.length !== TEAM_SIZE
   document.querySelector<HTMLElement>('#team-count')!.textContent = `${selectedTeam.length} / ${TEAM_SIZE} ${campaignMode ? 'unités' : 'classes'} sélectionnées`
   const bonus = document.querySelector<HTMLElement>('#team-bonus')!
-  const amount = squadBonus(selectedWorldMission?.game.mission.difficulty ?? pickerDifficulty, selectedTeam.length)
+  const amount = selectedWorldMission?.game.mission.objective === 'boss' ? 0
+    : squadBonus(selectedWorldMission?.game.mission.difficulty ?? pickerDifficulty, selectedTeam.length)
   bonus.hidden = !campaignMode || amount <= 0
   bonus.querySelector<HTMLElement>('.team-bonus-value')!.textContent = `+${amount} pièces`
 }

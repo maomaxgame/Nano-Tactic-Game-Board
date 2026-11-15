@@ -13,5 +13,21 @@ if (new URLSearchParams(location.search).has('denied')) {
   Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError') } })
 }
 </script>
-<script type="module" src="/tests/economy-main.ts"></script>
+<script type="module">
+if (new URLSearchParams(location.search).get('audio') === 'tracked') {
+  const { SoundEffects } = await import('/src/sfx.ts')
+  const audio = window.economyAudio = { cues: [], plays: [], clips: [] }
+  const playCue = SoundEffects.prototype.play, playMedia = HTMLMediaElement.prototype.play
+  SoundEffects.prototype.play = function(cue) {
+    audio.cues.push(cue)
+    return playCue.call(this, cue)
+  }
+  HTMLMediaElement.prototype.play = function() {
+    if (!audio.clips.includes(this)) audio.clips.push(this)
+    audio.plays.push({ source: this.src, muted: this.muted, volume: this.volume })
+    return playMedia.call(this)
+  }
+}
+await import(/* @vite-ignore */ `/tests/economy-main.ts?run=${Date.now()}`)
+</script>
 </html>

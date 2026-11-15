@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bonus de groupe réduit — contrôles navigateur</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:820px;border:0}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Contrôles en cours…</h1>
+<ol id="results"></ol><iframe title="Jeu : bonus de groupe réduit"></iframe>
+<script type="module">
+import { createGame, UNIT_STATS } from '/src/game.ts'
+import { createExampleMap } from '/src/map.ts'
+import { PlayerProgress } from '/src/player-progress.ts'
+import { WORLD_REGIONS } from '/src/world-map.ts'
+
+const key = 'nano-tactic:player', original = localStorage.getItem(key)
+const frame = document.querySelector('iframe'), status = document.querySelector('#status')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; document.querySelector('#results').append(item) }
+const save = () => JSON.parse(localStorage.getItem(key))
+let doc, win, api, loads = 0
+const get = selector => doc.querySelector(selector)
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+function seed(completedCombats = 0) {
+  new PlayerProgress(localStorage).reset(() => 0)
+  const state = save()
+  state.units.push({ id: 'bonus-fourth', unitID: 0, health: UNIT_STATS[0].health })
+  state.completedCombats = completedCombats
+  if (completedCombats > 0) {
+    state.servicesRevealed = true
+    state.barracksStock = [3, 2, 1].map(unitID => ({ unitID, sold: false }))
+  }
+  localStorage.setItem(key, JSON.stringify(state))
+}
+async function load() {
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?bonus=${++loads}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture, 'jeu chargé')
+  api = win.economyFixture
+  get('#menu-continue').click()
+  await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'carte ouverte')
+}
+async function choose(difficulty, count, objective = 'defend-building-timed') {
+  const game = createGame(createExampleMap(), () => 0, true, objective, difficulty)
+  for (const row of game.map) for (const cell of row) { cell.buildingID = 0; cell.buildingHealth = null }
+  game.mission.targetBuilding = { row: 4, column: 10 }
+  Object.assign(game.map[4][10], { buildingID: 2, buildingHealth: 10 })
+  Object.assign(game.map[0][0], { buildingID: 1, buildingHealth: 4 })
+  Object.assign(game.map[0][1], { buildingID: 2, buildingHealth: 2 })
+  await api.showOffers([{ region: WORLD_REGIONS[0], game }])
+  get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
+  for (const button of doc.querySelectorAll('[data-team-unit][aria-pressed=true]')) button.click()
+  for (const button of [...doc.querySelectorAll('[data-team-unit]')].slice(0, count)) button.click()
+}
+try {
+  seed(); await load()
+  for (const [index, amounts] of [[20, 0, 0, 0], [40, 25, 0, 0], [70, 40, 0, 0]].entries()) {
+    for (const [offset, amount] of amounts.entries()) {
+      await choose(index + 1, offset + 1)
+      check(get('.team-bonus-value').textContent === `+${amount} pièces` && get('#team-bonus').hidden === (amount === 0), `${index + 1}/${offset + 1}: aperçu exact et visibilité du bonus`)
+      check(!get('#start-mission').disabled && save().coins === 0, 'sélection valide sans crédit prématuré')
+      if (amount) {
+        frame.style.width = '360px'; frame.style.height = '740px'
+        await new Promise(requestAnimationFrame)
+        const bonus = get('#team-bonus'), bounds = bonus.getBoundingClientRect()
+        check(bounds.left >= 0 && bounds.right <= 360 && bonus.scrollWidth <= bonus.clientWidth, 'bonus lisible sur mobile')
+      }
+      frame.style.width = '100%'; frame.style.height = '820px'
+      get('#team-back').click()
+    }
+  }
+  report('12 aperçus exacts, groupes de 1 à 4 unités, absence de crédit et lisibilité mobile')
+
+  for (const [difficulty, count, bonus, base] of [[1, 1, 20, 53], [2, 1, 40, 70], [2, 2, 25, 70], [3, 1, 70, 94], [3, 2, 40, 94]]) {
+    seed(); await load(); await choose(difficulty, count)
+    get('#start-mission').click()
+    await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'mission prête')
+    if (count === 2) api.game.pendingDeployment.shift()
+    api.finish(0)
+    const squad = [...doc.querySelectorAll('#result-rewards dl > div')].find(row => row.querySelector('dt').textContent === 'Groupe réduit')
+    check(squad.querySelector('dd').textContent.trim() === `+${bonus} pièces`, 'bilan utilise l’effectif initial malgré les pertes')
+    check(get('#result-earned').textContent === `+${base + bonus} pièces` && save().coins === base + bonus, 'bilan et sauvegarde incluent une fois le bonus et les gains inchangés')
+    const paid = localStorage.getItem(key)
+    api.render(); api.render()
+    check(localStorage.getItem(key) === paid, 'rendus répétés sans double crédit')
+    get('#new-match').click()
+    await until(() => !get('#world-map-host').hidden, 'retour carte')
+    check(save().coins === base + bonus, 'retour sans double crédit')
+    await load()
+    check(save().coins === base + bonus && get('#world-coins').textContent === String(base + bonus), 'rechargement conserve exactement les gains')
+  }
+  report('5 bonus positifs : effectif initial, total affiché et crédit unique après pertes, retour et rechargement')
+
+  seed(20); await load(); await choose(1, 1, 'boss')
+  check(get('#team-bonus').hidden, 'boss final sans bonus annoncé')
+  get('#start-mission').click()
+  await until(() => !get('.app-shell').hidden && get('#map-table').getAttribute('aria-busy') === 'false', 'boss prêt')
+  api.finish(0)
+  check(save().coins === 0 && get('#result-earned').textContent === '+0 pièces', 'boss final sans récompense')
+  report('Boss final : aperçu et victoire sans bonus ni crédit')
+  check(win.economyErrors.length === 0, `erreurs : ${win.economyErrors.join('; ')}`)
+  status.textContent = `PASS — ${document.querySelector('#results').children.length} groupes de contrôles des bonus`
+  status.dataset.state = 'passed'
+} catch (error) {
+  status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+} finally {
+  if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original)
+}
+</script>
+</html>

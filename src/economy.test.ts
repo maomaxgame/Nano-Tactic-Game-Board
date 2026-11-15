@@ -64,7 +64,7 @@ delete game.mission.objective
 assert(missionEarnings(game).total === 0, 'legacy unnamed combat fixtures never fabricate an economic reward')
 console.log('✓ 21 reward combinations, secondary failure, eligible buildings, zero payouts and immutable calculation')
 
-for (const [index, amounts] of [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]].entries()) {
+for (const [index, amounts] of [[20, 0, 0, 0], [40, 25, 0, 0], [70, 40, 0, 0]].entries()) {
   const difficulty = (index + 1) as Difficulty
   for (const [count, expected] of amounts.entries()) {
     const victory = finished('defend-building-timed', difficulty)
@@ -77,8 +77,16 @@ for (const [index, amounts] of [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]].ent
     }
   }
 }
-assert(squadBonus(3, 0) === 0 && squadBonus(3, 5) === 0, 'invalid squad sizes have no bonus')
+for (const difficulty of [1, 2, 3] as const) for (const count of [-1, 0, 1.5, 5, NaN, Infinity, -Infinity]) {
+  assert(squadBonus(difficulty, count) === 0, 'invalid squad sizes have no bonus')
+}
 
-const finalVictory = finished('boss', 1)
-assert(Object.values(getMissionRewards('boss', 1)).every(value => value === 0), 'final combat preview invents no rewards')
-assert(Object.values(missionEarnings(finalVictory, 1)).every(value => value === 0), 'final combat adds no primary, secondary, building or small-squad payout')
+for (const difficulty of [1, 2, 3] as const) {
+  const finalVictory = finished('boss', difficulty)
+  assert(Object.values(getMissionRewards('boss', difficulty)).every(value => value === 0), 'final combat preview invents no rewards')
+  for (const count of [1, 2, 3, 4]) {
+    assert(Object.values(missionEarnings(finalVictory, count)).every(value => value === 0), 'final combat adds no primary, secondary, building or small-squad payout')
+  }
+  const miniBossVictory = finished('mini-boss', difficulty)
+  assert(missionEarnings(miniBossVictory, 1).total === [83, 120, 174][difficulty - 1], 'mini-boss victories remain eligible for the increased solo bonus')
+}

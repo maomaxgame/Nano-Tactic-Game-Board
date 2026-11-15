@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sons du menu principal — contrôles navigateur</title>
+<style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:820px;border:0}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
+<h1 id="status" role="status">Contrôles audio prêts</h1>
+<button id="run">Vérifier les sons du menu</button>
+<ol id="results"></ol><iframe title="Jeu : sons du menu"></iframe>
+<script type="module">
+import { createGame } from '/src/game.ts'
+import { createExampleMap } from '/src/map.ts'
+import { PlayerProgress } from '/src/player-progress.ts'
+
+const key = 'nano-tactic:player', frame = document.querySelector('iframe'), status = document.querySelector('#status'), run = document.querySelector('#run')
+const check = (condition, message) => { if (!condition) throw new Error(message) }
+const report = message => { const item = document.createElement('li'); item.textContent = `PASS: ${message}`; document.querySelector('#results').append(item) }
+let doc, win, audio, loads = 0
+const get = selector => doc.querySelector(selector)
+async function until(predicate, message) {
+  const deadline = performance.now() + 20000
+  while (!predicate()) { check(performance.now() < deadline, `Timeout: ${message}`); await new Promise(requestAnimationFrame) }
+}
+async function load(saved, active = false) {
+  localStorage.removeItem(key)
+  if (saved) {
+    const progress = new PlayerProgress(localStorage)
+    progress.reset(() => 0)
+    if (active) progress.startMission(createGame(createExampleMap(), () => 0, true, 'defend-building-timed', 1), progress.units.map(unit => unit.id))
+  }
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = `/tests/economy-frame.html?audio=tracked&menu=${++loads}`
+  await loaded
+  doc = frame.contentDocument; win = frame.contentWindow
+  await until(() => win.economyFixture && win.economyAudio, 'jeu et suivi audio chargés')
+  audio = win.economyAudio
+  doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+}
+const confirms = () => audio.cues.filter(cue => cue === 'confirm').length
+const mediaConfirms = () => audio.plays.filter(clip => !clip.muted && clip.source.includes('/confirm.mp3'))
+run.onclick = async () => {
+  const original = localStorage.getItem(key)
+  run.disabled = true; document.querySelector('#results').replaceChildren(); status.dataset.state = 'running'
+  try {
+    const cases = [
+      ['#menu-new', false, false], ['#menu-new', true, false],
+      ['#menu-continue', true, false], ['#menu-continue', true, true],
+      ['#menu-options', false, false], ['#menu-test', false, false], ['#menu-world-map', false, false],
+    ]
+    for (const mode of ['enabled', 'muted', 'zero']) {
+      for (const [selector, saved, active] of cases) {
+        await load(saved, active)
+        get('#menu-options').click()
+        get('#audio-volume').value = mode === 'zero' ? '0' : '25'
+        get('#audio-volume').dispatchEvent(new win.Event('input', { bubbles: true }))
+        if (mode === 'muted') get('#sfx-toggle').click()
+        get('#options-back').click()
+        const before = localStorage.getItem(key)
+        audio.cues.length = 0; audio.plays.length = 0
+        get(selector).focus()
+        get(selector).dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+        check(audio.cues.length === 0, 'focus et survol silencieux')
+        get(selector).click()
+        check(confirms() === 1, `${mode} ${selector} saved=${saved} active=${active}: une seule demande confirm`)
+        const clips = mediaConfirms()
+        check(mode === 'muted' ? clips.length === 0 : clips.length === 1 && clips[0].volume === (mode === 'zero' ? 0 : .125), 'lecture native respecte bruitages et volume')
+        if (selector === '#menu-new' && saved) {
+          check(get('#new-game-dialog').open && localStorage.getItem(key) === before, 'avertissement sans effacement')
+          get('#cancel-new-game').click()
+          check(audio.cues.at(-1) === 'back' && localStorage.getItem(key) === before, 'annulation conserve son back et sauvegarde')
+        }
+        check(win.economyErrors.length === 0, `erreurs : ${win.economyErrors.join('; ')}`)
+      }
+      report(`Sept parcours du menu, confirmation unique, focus/survol silencieux, volume et sauvegarde : ${mode}`)
+    }
+    await load(true, true)
+    audio.cues.length = 0
+    for (const selector of ['#menu-test', '#menu-world-map']) {
+      check(get(selector).disabled, 'mission active bloque les modes concurrents')
+      get(selector).click()
+    }
+    check(audio.cues.length === 0, 'boutons désactivés silencieux')
+    report('Test et carte du monde désactivés : aucune demande audio')
+    status.textContent = `PASS — ${document.querySelector('#results').children.length} groupes de contrôles audio du menu`
+    status.dataset.state = 'passed'
+  } catch (error) {
+    status.textContent = `FAIL: ${error.message}`; status.dataset.state = 'failed'; console.error(error)
+  } finally {
+    if (original === null) localStorage.removeItem(key); else localStorage.setItem(key, original)
+    run.disabled = false
+  }
+}
+</script>
+</html>

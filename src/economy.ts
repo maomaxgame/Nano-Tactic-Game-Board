@@ -20,7 +20,7 @@ export function getMissionRewards(objective: ObjectiveID, difficulty: Difficulty
 
 export function squadBonus(difficulty: Difficulty, count: number): number {
   if (!Number.isInteger(count) || count < 1 || count > 4) return 0
-  return [[5, 0, 0, 0], [10, 5, 0, 0], [20, 10, 0, 0]][difficulty - 1][count - 1]
+  return [[20, 0, 0, 0], [40, 25, 0, 0], [70, 40, 0, 0]][difficulty - 1][count - 1]
 }
 
 export function missionEarnings(game: Game, initialUnitCount = 0) {

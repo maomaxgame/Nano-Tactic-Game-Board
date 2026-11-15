@@ -80,8 +80,8 @@ try {
   }
   check(get('#team-bonus').hidden, 'aucun bonus affiché sans sélection')
   all('[data-team-unit]')[0].click()
-  check(!get('#start-mission').disabled && !get('#team-bonus').hidden && get('#team-bonus').textContent.includes('+5'), 'une unité autorisée et bonus facile de cinq pièces visible')
-  check(get('#team-bonus').textContent.includes('optionnel') && get('#team-bonus .team-bonus-value')?.textContent === '+5 pièces', 'bonus optionnel identifié et montant mis en avant')
+  check(!get('#start-mission').disabled && !get('#team-bonus').hidden && get('#team-bonus').textContent.includes('+20'), 'une unité autorisée et bonus facile de vingt pièces visible')
+  check(get('#team-bonus').textContent.includes('optionnel') && get('#team-bonus .team-bonus-value')?.textContent === '+20 pièces', 'bonus optionnel identifié et montant mis en avant')
   check(!get('[data-team-unit] .team-selected').hidden, 'sélection signalée autrement que par couleur')
   frame.style.width = '360px'; frame.style.height = '740px'
   await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
@@ -91,7 +91,7 @@ try {
   all('[data-team-unit]')[1].click()
   check(get('#team-bonus').hidden && get('#team-bonus').textContent.includes('+0'), 'deux unités faciles : zéro calculé mais aucun encart affiché')
   all('[data-team-unit]')[1].click()
-  check(!get('#team-bonus').hidden && get('#team-bonus').textContent.includes('+5'), 'bonus réapparaît après désélection')
+  check(!get('#team-bonus').hidden && get('#team-bonus').textContent.includes('+20'), 'bonus réapparaît après désélection')
   all('[data-team-unit]')[0].click()
   check(get('#team-bonus').hidden && get('#start-mission').disabled, 'retirer la dernière unité masque bonus et bloque lancement')
   all('[data-team-unit]')[0].click(); all('[data-team-unit]')[1].click()
