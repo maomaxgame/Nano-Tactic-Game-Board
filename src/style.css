@@ -561,6 +561,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .selected-unit[data-team='1'] { --selection-accent: #ff9e8d; }
 .unit-team { display: block; margin-bottom: 3px; color: var(--selection-accent); font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
 .unit-vitals { display: block; margin-top: 4px; color: #ffe4dd; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.unit-damage { display: block; clear: both; margin-top: 6px; color: #e7efed; font-size: 12px; font-weight: 600; line-height: 1.4; }
 .selected-unit > div > strong { font-size: 15px; }
 .army-piece--selected { float: left; width: 46px; height: 52px; margin-right: 5px; }
 .app-shell:has(.selected-unit:not([hidden])) .context-feedback { bottom: calc(var(--selected-height, 160px) + 30px); }

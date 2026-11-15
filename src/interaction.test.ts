@@ -12,6 +12,19 @@ test('unit effects retain burning and poison together and clear expired burn tex
   assert(!interactionExports.unitEffectsText(unit).includes('Brûlure') && interactionExports.unitEffectsText(unit).includes('Poison'), 'clearing burn must remove only its own effect text')
 })
 
+test('combat damage text uses actual bonuses and current boss weapons', () => {
+  const cases: [GameUnit, string][] = [
+    [{ unitID: 1, teamID: 0, health: 7, moved: false, attacked: false, rosterId: 'rifle', upgrades: ['power', 'power'] }, '5 DMG (+2)'],
+    [{ unitID: 1, teamID: 1, health: 7, moved: false, attacked: false, upgrades: ['power', 'power'] }, '3 DMG'],
+    [{ unitID: 3, teamID: 1, health: 10, moved: false, attacked: false }, '0 DMG · Poussée · Collision : 1 DMG (2 DMG si allié contre ennemi)'],
+    [{ unitID: 10, teamID: 1, health: 50, moved: false, attacked: false, bossAttack: 9 }, '3 DMG au centre · 2 DMG en zone'],
+    [{ unitID: 10, teamID: 1, health: 50, moved: false, attacked: false, bossAttack: 7 }, '5 DMG · Poussée'],
+  ]
+  for (const [unit, expected] of cases) {
+    assert(interactionExports.unitDamageText(unit) === expected, `combat damage must match ${expected}`)
+  }
+})
+
 test('team statistics show equipped totals without counting free inventory or healing wounds', () => {
   const examples: [RosterUnit, string, string, string][] = [
     [{ id: 'plain', unitID: 1, health: 7 }, '7 / 7 PV', '3 DMG', '3 MOV'],

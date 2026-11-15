@@ -23,7 +23,7 @@ try {
   const paint = async () => { for (let count = 0; count < 4; count++) await new Promise(win.requestAnimationFrame) }
   for (const row of game.map) for (const value of row) Object.assign(value, { groundTypeID: 2, buildingID: 0, buildingHealth: null, unit: null })
   game.enemyIntents = []
-  game.map[4][4].unit = { unitID: 1, teamID: 0, health: 6, moved: false, attacked: false, upgrades: ['movement', null] }
+  game.map[4][4].unit = { unitID: 1, teamID: 0, health: 6, moved: false, attacked: false, rosterId: 'damage-rifle', upgrades: ['power', 'movement'] }
   for (let index = 0; index < 4; index++) game.map[2][index + 1].unit = { unitID: index, teamID: 0, health: [5, 7, 6, 10][index], moved: false, attacked: false }
   game.map[4][6].unit = { unitID: 3, teamID: 1, health: 7, moved: false, attacked: false, poisonTurns: 2, poisonDamage: 1, burnUntilRound: 3 }
   game.map[5][6].unit = { unitID: 10, teamID: 1, health: 42, moved: false, attacked: false, bossAttack: 9 }
@@ -34,6 +34,7 @@ try {
   check(!panel.hidden, 'selecting an enemy must show the shared details panel')
   check(panel.dataset.team === '1' && detail.querySelector('.unit-team')?.textContent === 'Ennemi', 'enemy team needs explicit text and red styling')
   check(detail.textContent.includes('Pusher') && detail.textContent.includes('7 / 10 PV') && detail.textContent.includes('4 cases'), 'enemy details must retain name, exact health, movement and description')
+  check(detail.querySelector('.unit-damage')?.textContent === 'Dégâts : 0 DMG · Poussée · Collision : 1 DMG (2 DMG si allié contre ennemi)', 'selected enemy Pusher must describe collisions from the player’s team perspective')
   check(detail.textContent.includes('Poison') && detail.textContent.includes('2 tours'), 'enemy effects must remain readable')
   check(detail.textContent.includes('Brûlure') && detail.textContent.includes('1 PV'), 'enemy details must describe the existing burning effect even away from forest')
   check(doc.querySelector('#aim-hint').textContent.includes('Inspection') && !doc.querySelector('#aim-hint').textContent.includes('Choisissez une cible'), 'enemy inspection must not offer allied action commands')
@@ -43,6 +44,7 @@ try {
 
   cell(5, 6).click()
   check(detail.textContent.includes('BOSS') && detail.textContent.includes('42 / 50 PV') && detail.textContent.includes('Grenade'), 'switching enemies must replace details and retain boss attack mode')
+  check(detail.querySelector('.unit-damage')?.textContent === 'Dégâts : 3 DMG au centre · 2 DMG en zone', 'selected grenade BOSS must show current center and area damage')
   game.map[5][6].unit.health = 39
   win.fixtureRender()
   check(detail.textContent.includes('39 / 50 PV') && !detail.textContent.includes('42 / 50 PV'), 'selected enemy health must refresh from current combat state')
@@ -51,6 +53,7 @@ try {
   cell(4, 4).click()
   check(!panel.hidden && panel.dataset.team === '0' && detail.querySelector('.unit-team')?.textContent === 'Allié', 'ally selection must restore explicit allied identity')
   check(detail.textContent.includes('Rifle') && detail.querySelector('.upgrade-badge') && win.getComputedStyle(panel).borderLeftColor !== enemyBorder, 'allied details retain upgrades and distinct blue border')
+  check(detail.querySelector('.unit-damage')?.textContent === 'Dégâts : 4 DMG (+1)', 'allied selection must show actual damage including equipped power')
   check(!detail.textContent.includes('39 / 50 PV') && !detail.textContent.includes('Poison'), 'changing teams must clear stale enemy health and effects')
   check(!panel.querySelector('.unit-hp, .unit-actions'), 'allied roster keeps health and readiness without duplication in the cartouche')
   report('Enemy, boss and ally transitions refresh content without stale information')

@@ -6,18 +6,24 @@ import { unitAttackDamage } from './game.js'
 import { UPGRADES, upgradeCount } from './upgrades.js'
 import type { RosterUnit } from './player-progress.js'
 
+export function unitDamageText(unit: GameUnit): string {
+  const damageBonus = unit.teamID === 0 && unit.rosterId ? upgradeCount(unit, 'power') : 0
+  const stat = (total: number) => `${total} DMG${damageBonus ? ` (+${damageBonus})` : ''}`
+  const weapon = weaponID(attackUnitID(unit))
+  let damage = stat(unitAttackDamage(unit))
+  if (weapon === 2) damage += ` au centre · ${stat(unitAttackDamage(unit, true))} en zone`
+  if (weapon === 0) damage += ' · Poussée'
+  if (weapon === 3) damage += ` · Poussée · Collision : ${COLLISION_DAMAGE} DMG (2 DMG si ${unit.teamID === 0 ? 'ennemi contre allié' : 'allié contre ennemi'})`
+  if (weapon === 4) damage += ' · Soin +2 PV · Poison +1 PV/t pendant 3 tours'
+  return damage
+}
+
 export function teamUnitStatistics(unit: RosterUnit): { health: string, damage: string, movement: string } {
   const stat = (total: number | string, label: string, bonus: number) => `${total} ${label}${bonus ? ` (+${bonus})` : ''}`
   const actor: GameUnit = { ...unit, teamID: 0, rosterId: unit.id, moved: false, attacked: false }
-  const damageBonus = upgradeCount(unit, 'power')
-  let damage = stat(unitAttackDamage(actor), 'DMG', damageBonus)
-  if (unit.unitID === 2) damage += ` au centre · ${stat(unitAttackDamage(actor, true), 'DMG', damageBonus)} en zone`
-  if (unit.unitID === 0) damage += ' · Poussée'
-  if (unit.unitID === 3) damage += ` · Poussée · Collision : ${COLLISION_DAMAGE} DMG (2 DMG si ennemi contre allié)`
-  if (unit.unitID === 4) damage += ' · Soin +2 PV · Poison +1 PV/t pendant 3 tours'
   return {
     health: stat(`${unit.health} / ${unitMaxHealth(unit)}`, 'PV', upgradeCount(unit, 'protection')),
-    damage,
+    damage: unitDamageText(actor),
     movement: stat(unitMovement(unit), 'MOV', upgradeCount(unit, 'movement')),
   }
 }
