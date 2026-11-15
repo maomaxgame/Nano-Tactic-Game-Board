@@ -107,8 +107,8 @@ app.innerHTML = `
       <p class="sr-only" id="deployment-preview-status" role="status" aria-live="polite" lang="fr"></p>
     </div>
     <nav class="board-controls" aria-label="Orientation du plateau" lang="fr">
-      <button class="button button--secondary" id="rotate-left" type="button" aria-label="Tourner le plateau de 90° vers la gauche" title="Tourner de 90° vers la gauche"><span aria-hidden="true">↶</span></button>
-      <button class="button button--secondary" id="rotate-right" type="button" aria-label="Tourner le plateau de 90° vers la droite" title="Tourner de 90° vers la droite"><span aria-hidden="true">↷</span></button>
+      <button class="button button--secondary" id="rotate-left" type="button" aria-label="Tourner le plateau de 90° vers la gauche" title="Tourner de 90° vers la gauche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9a7.5 7.5 0 0 1-15 0"/><path d="m4.5 5.5-3.1 4.8h6.2z" fill="currentColor" stroke="none"/></svg></button>
+      <button class="button button--secondary" id="rotate-right" type="button" aria-label="Tourner le plateau de 90° vers la droite" title="Tourner de 90° vers la droite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9a7.5 7.5 0 0 0 15 0"/><path d="m19.5 5.5-3.1 4.8h6.2z" fill="currentColor" stroke="none"/></svg></button>
       <span class="sr-only" id="board-orientation" role="status" aria-live="polite"></span>
     </nav>
     <main class="map-area">
@@ -617,14 +617,13 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
 }
 
 let indicatorFrame = 0
-let hoveredIndicator: HTMLButtonElement | null = null
 
 function positionUnitIndicators() {
   const viewport = mapScroll.getBoundingClientRect()
   const all = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:not(.movement-preview-unit) > .unit-status'))
   const sprites = Array.from(table.querySelectorAll<HTMLElement>('.unit-group:not(.movement-preview-unit):has(.tile-health)')).map((group) => {
     const sprite = group.querySelector('.tile-unit')!.getBoundingClientRect()
-    return { group, left: sprite.left, right: sprite.right, top: group.querySelector('.tile-health')!.getBoundingClientRect().bottom + 2, bottom: sprite.bottom }
+    return { group, left: sprite.left, right: sprite.right, top: group.querySelector('.unit-status')!.getBoundingClientRect().bottom + 2, bottom: sprite.bottom }
   })
   const visible = (box: DOMRect | { left: number, right: number, top: number, bottom: number }) => box.right > viewport.left && box.left < viewport.right && box.bottom > viewport.top && box.top < viewport.bottom
   // Read geometry and styles together before placing any labels.
@@ -634,36 +633,42 @@ function positionUnitIndicators() {
     const tile = indicator.closest('.tile')!.getBoundingClientRect()
     return { indicator, group, sprite, tile, box: indicator.getBoundingClientRect(), opacity: getComputedStyle(group).opacity }
   }).filter(({ tile, sprite }) => visible(tile) || visible(sprite))
-  const pinned = hoveredIndicator?.parentElement === indicatorLayer && !playback.busy && !zoomFrame && !mapScroll.classList.contains('map-scroll--dragging') ? hoveredIndicator.getBoundingClientRect() : null
-  const groundTargets = Array.from(table.querySelectorAll<HTMLElement>('.tile--move .tile-button, .tile--range .tile-button, .tile--target .tile-button, .tile--deployment .tile-button, .tile--escort-route .tile-button'), (button) => {
-    const box = button.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2
-    return { left: x - 1, right: x + 1, top: y - 1, bottom: y + 1 }
-  })
-  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...groundTargets, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit:not([hidden]), .deployment-panel:not([hidden]), .game-controls, .board-controls, .enemy-order:not([hidden]), .tile-health--building, .protection-marker, .preview-badge'), (element) => element.getBoundingClientRect()), ...pinned ? [pinned] : []].filter(visible)
+  const obstacles: { left: number, right: number, top: number, bottom: number }[] = [...sprites, ...Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .unit-roster, .selected-unit:not([hidden]), .deployment-panel:not([hidden]), .game-controls, .board-controls, .enemy-order:not([hidden]), .tile-health--building, .protection-marker, .preview-badge'), (element) => element.getBoundingClientRect())].filter(visible)
   const boardBounds = board.getBoundingClientRect()
   const extent = boardExtent(game.map.length, game.map[0].length)
   const point = (x: number, y: number) => `${(x - boardBounds.left) / boardBounds.width * extent.width} ${(y - boardBounds.top) / boardBounds.height * extent.height}`
-  const existing = new Map([...indicatorLayer.querySelectorAll<HTMLButtonElement>('.unit-indicator-overlay'), ...indicatorOverflowList.querySelectorAll<HTMLButtonElement>('.unit-indicator-overlay')].map((host) => [host.dataset.anchor!, host]))
+  const existing = new Map([...indicatorLayer.querySelectorAll<HTMLElement>('.unit-indicator-overlay'), ...indicatorOverflowList.querySelectorAll<HTMLElement>('.unit-indicator-overlay')].map((host) => [host.dataset.anchor!, host]))
   const tileSize = mapScroll.style.getPropertyValue('--tile-size')
   if (indicatorOverflow.style.getPropertyValue('--tile-size') !== tileSize) indicatorOverflow.style.setProperty('--tile-size', tileSize)
-  for (const { indicator, group, sprite, box, opacity } of indicators) {
-    const blocked = obstacles.filter((obstacle) => obstacle !== sprite)
-    const bottom = Math.max(viewport.top + box.height + 4, Math.min(viewport.bottom - 4, box.bottom))
-    let [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom }, blocked)
-    if (position.overflow) [position] = previewBadgePositions([box], { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, blocked)
-    if (pinned && hoveredIndicator && group.dataset.unitRow === hoveredIndicator.dataset.unitRow && group.dataset.unitColumn === hoveredIndicator.dataset.unitColumn) position = { left: pinned.left, top: pinned.top, overflow: false }
-    if (!position.overflow) obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
+  let restoreFocus: HTMLButtonElement | null = null
+  for (const { indicator, group, tile, box, opacity } of indicators) {
     const row = group.dataset.unitRow!, column = group.dataset.unitColumn!, key = `${row}:${column}`
-    const host = existing.get(key) ?? document.createElement('button')
+    const unit = (viewMap ?? game.map)[Number(row)]?.[Number(column)]?.unit
+    if (!unit) continue
+    const reach = Math.max(box.width, tile.height / 2)
+    const [position] = previewBadgePositions([box], {
+      left: Math.max(viewport.left + 4, box.left - reach), top: Math.max(viewport.top + 4, box.top - reach),
+      right: Math.min(viewport.right - 4, box.right + reach), bottom: Math.min(viewport.bottom - 4, box.bottom + reach),
+    }, obstacles)
+    if (!position.overflow) obstacles.push({ left: position.left, top: position.top, right: position.left + box.width, bottom: position.top + box.height })
+    const tag = position.overflow ? 'button' : 'div'
+    const previous = existing.get(key)
+    const host = previous?.tagName.toLowerCase() === tag ? previous : document.createElement(tag)
+    const button = table.querySelector<HTMLButtonElement>(`[data-row="${row}"][data-column="${column}"]`)
+    if (previous && previous !== host) {
+      if (previous === document.activeElement) restoreFocus = button
+      previous.remove()
+    }
     existing.delete(key)
-    host.type = 'button'
     host.className = 'unit-indicator-overlay'
     host.dataset.unitRow = row
     host.dataset.unitColumn = column
     host.dataset.anchor = key
-    host.tabIndex = position.overflow ? 0 : -1
-    host.disabled = playback.busy || game.turn !== 0 || game.winner !== null
-    const description = table.querySelector(`[data-row="${row}"][data-column="${column}"]`)?.getAttribute('aria-label') ?? ''
+    if (host instanceof HTMLButtonElement) {
+      host.type = 'button'
+      host.disabled = playback.busy || game.turn !== 0 || game.winner !== null
+    } else host.setAttribute('role', 'img')
+    const description = button?.getAttribute('aria-label') ?? ''
     if (host.getAttribute('aria-label') !== description) host.setAttribute('aria-label', description)
     for (const [property, value] of Object.entries({ position: position.overflow ? 'relative' : 'absolute', left: position.overflow ? '' : `${position.left - boardBounds.left}px`, top: position.overflow ? '' : `${position.top - boardBounds.top}px`, width: position.overflow ? '100%' : `${box.width}px`, height: position.overflow ? 'auto' : `${box.height}px`, opacity })) {
       if (host.style.getPropertyValue(property) !== value) host.style.setProperty(property, value)
@@ -679,7 +684,6 @@ function positionUnitIndicators() {
       wrapper.append(copy)
       host.replaceChildren(wrapper)
       if (position.overflow) {
-        const unit = (viewMap ?? game.map)[Number(row)][Number(column)].unit!
         const name = document.createElement('span')
         name.className = 'unit-indicator-name'
         name.textContent = `${unit.teamID === 0 ? 'Allié' : 'Ennemi'} ${UNIT_STATS[unit.unitID].name} · ${unit.health}/${unitMaxHealth(unit)} PV · ${Number(row) + 1},${Number(column) + 1}`
@@ -714,18 +718,17 @@ function positionUnitIndicators() {
   const summaryText = `Unités superposées (${count})`
   if (summary.textContent !== summaryText) summary.textContent = summaryText
   if (table.querySelector('.map-movement') || arrivingTeam !== null) indicatorFrame = requestAnimationFrame(positionAttackPreview)
+  restoreFocus?.focus({ preventScroll: true })
 }
 
 for (const type of ['pointerdown', 'pointerover', 'pointerout', 'click'] as const) {
-  for (const container of [indicatorLayer, indicatorOverflowList]) container.addEventListener(type, (event) => {
+  indicatorOverflowList.addEventListener(type, (event) => {
     const host = (event.target as Element).closest<HTMLButtonElement>('.unit-indicator-overlay')
     if (!host || host.disabled) return
     const button = table.querySelector<HTMLButtonElement>(`[data-row="${host.dataset.unitRow}"][data-column="${host.dataset.unitColumn}"]`)
     if (!button) return
     const related = event.relatedTarget instanceof Element ? event.relatedTarget.closest<HTMLElement>('.unit-indicator-overlay') : null
     if ((type === 'pointerover' || type === 'pointerout') && related === host) return
-    if (type === 'pointerover') hoveredIndicator = host
-    if (type === 'pointerout' && hoveredIndicator === host) hoveredIndicator = null
     const relatedTarget = related ? table.querySelector(`[data-row="${related.dataset.unitRow}"][data-column="${related.dataset.unitColumn}"]`) : event.relatedTarget
     event.stopPropagation()
     if (type === 'click') button.focus({ preventScroll: true })
@@ -754,7 +757,6 @@ function positionDamagePreviews() {
   })
   const boxes = badges.map((badge) => badge.getBoundingClientRect())
   const obstacles = Array.from(document.querySelectorAll<HTMLElement>('.mission-panel, .game-controls, .board-controls, .enemy-order:not([hidden])'), (panel) => panel.getBoundingClientRect())
-  if (hoveredIndicator?.isConnected) obstacles.push(hoveredIndicator.getBoundingClientRect())
   const positions = previewBadgePositions(boxes, { left: viewport.left + 4, top: viewport.top + 4, right: viewport.right - 4, bottom: viewport.bottom - 4 }, obstacles)
   const boardBounds = board.getBoundingClientRect()
   const extent = boardExtent(game.map.length, game.map[0].length)
@@ -2264,7 +2266,6 @@ rotateLeft.addEventListener('click', () => rotateBoard(-1))
 rotateRight.addEventListener('click', () => rotateBoard(1))
 
 function fitMap() {
-  hoveredIndicator = null
   const rows = rotation % 2 ? game.map[0].length : game.map.length
   const columns = rotation % 2 ? game.map.length : game.map[0].length
   const size = fitTileSize(mapScroll.clientWidth, mapScroll.clientHeight, rows, columns) * zoom
@@ -2340,9 +2341,11 @@ mapScroll.addEventListener('scroll', () => {
   if (!indicatorFrame) indicatorFrame = requestAnimationFrame(positionAttackPreview)
 }, { passive: true })
 new ResizeObserver(() => {
-  zoomAnchor = null
-  fitMap()
-  positionAttackPreview()
+  requestAnimationFrame(() => {
+    zoomAnchor = null
+    fitMap()
+    positionAttackPreview()
+  })
 }).observe(mapScroll)
 new ResizeObserver(() => {
   if (!indicatorFrame) indicatorFrame = requestAnimationFrame(positionAttackPreview)

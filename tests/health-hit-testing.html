@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<title>Informational map health labels</title>
+<style>body{margin:12px;background:#10171c;color:#edf3e8;font:14px system-ui}iframe{width:1200px;height:800px;border:0}li{margin:6px}</style>
+<h1 id="status" role="status">Running health hit-testing checks…</h1>
+<ol id="results"></ol>
+<iframe src="/tests/fixture.html" title="Map health input regression"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'),status=document.querySelector('#status'),results=document.querySelector('#results')
+const check=(value,message)=>{if(!value)throw new Error(message)}
+const until=async(predicate,message)=>{const start=performance.now();while(!predicate()){check(performance.now()-start<20000,`Timeout: ${message}`);await new Promise(requestAnimationFrame)}}
+const report=message=>{const item=document.createElement('li');item.textContent=`PASS: ${message}`;results.append(item)}
+try{
+  await until(()=>frame.contentWindow.fixtureReady,'fixture')
+  const win=frame.contentWindow,doc=frame.contentDocument,game=win.fixtureGame
+  const cell=(r,c)=>doc.querySelector(`#map-table [data-row="${r}"][data-column="${c}"]`)
+  const label=(r,c)=>doc.querySelector(`.unit-indicator-overlay[data-unit-row="${r}"][data-unit-column="${c}"]`)
+  const ready=()=>doc.querySelector('#map-table').dataset.stage==='planning'&&!doc.querySelector('#end-turn').disabled
+  for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
+  game.enemyIntents=[]
+  const actor=game.map[4][4].unit={unitID:1,teamID:0,health:7,moved:false,attacked:false}
+  game.map[4][6].unit={unitID:0,teamID:1,health:5,moved:false,attacked:false}
+  game.map[5][4].unit={unitID:3,teamID:0,health:10,moved:false,attacked:false}
+  game.map[7][8].unit={unitID:3,teamID:0,health:10,moved:false,attacked:false,upgrades:['movement'],poisonDamage:1,poisonTurns:2}
+  Object.assign(game.map[9][11],{buildingID:2,buildingHealth:4})
+  win.fixtureRender()
+  for(const host of doc.querySelectorAll('.unit-indicator-layer .unit-indicator-overlay')){
+    check(!host.matches('button,[role="button"]')&&host.tabIndex<0,'map health labels must be informational, never unit-selection controls')
+    check(win.getComputedStyle(host).pointerEvents==='none','ally and enemy map labels must let all pointer input pass through')
+  }
+  check(label(4,6).textContent.trim()==='5 / 5 PV','enemy HP remains visible without selection')
+  check(cell(4,6).getAttribute('aria-label').includes('5/5 PV'),'exact HP stays available on the keyboard-accessible unit')
+  const clearStatus=label(7,8),naturalStatus=cell(7,8).querySelector('.unit-status').getBoundingClientRect(),placedStatus=clearStatus.getBoundingClientRect()
+  check(clearStatus.closest('.unit-indicator-layer')&&Math.abs(placedStatus.left-naturalStatus.left)<1&&Math.abs(placedStatus.top-naturalStatus.top)<1,'unobstructed HP, poison and upgrade groups must stay at their natural unit anchor')
+  check(clearStatus.querySelector('.unit-poison')&&clearStatus.querySelector('.upgrade-badge')?.textContent==='M+','nearby map status must preserve poison and installed upgrades')
+  report('Ally and enemy map health labels are informational with accessible HP')
+
+  cell(4,4).click()
+  const destination=cell(4,5),ground=destination.getBoundingClientRect(),board=doc.querySelector('.board').getBoundingClientRect()
+  check(destination.closest('.tile--move'),'fixture must expose a legal ground destination')
+  const host=label(4,6),box=host.getBoundingClientRect(),x=ground.left+ground.width/2,y=ground.top+ground.height/2
+  host.style.left=`${x-board.left-box.width/2}px`;host.style.top=`${y-board.top-box.height/2}px`
+  const hit=doc.elementFromPoint(x,y)
+  check(hit?.closest('.tile-button')===destination,'a health label over legal ground must hit the ground, not its remote owner')
+  hit.click()
+  await until(()=>ready()&&game.map[4][5].unit===actor,'click-through movement')
+  check(game.map[4][4].unit===null&&game.map[4][6].unit.health===5,'click-through moves the actor without attacking the label owner')
+  report('Clicking ground through an enemy label performs the real legal movement')
+
+  win.fixtureValidateMovement(4,5)
+  cell(4,6).querySelector('.tile-unit').click()
+  await until(()=>ready()&&game.map[4][6].unit?.health===2,'direct sprite attack')
+  check(label(4,6).textContent.trim()==='2 / 5 PV','direct sprite attack refreshes numeric HP')
+  cell(4,6).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  cell(4,6).querySelector('.tile-unit').click()
+  check(cell(4,6).getAttribute('aria-pressed')==='true','direct sprite clicks still select the actual unit')
+  report('Direct sprite attacks, HP updates and unit selection remain functional')
+
+  const wall=doc.createElement('span')
+  wall.className='tile-health--building';wall.style.cssText='position:fixed;inset:0;pointer-events:none;opacity:0'
+  doc.body.append(wall);win.fixtureRender()
+  const overflow=doc.querySelector('#unit-overflow')
+  overflow.open=true
+  const fallback=overflow.querySelector('[data-unit-row="4"][data-unit-column="6"]')
+  check(fallback?.matches('button'),'crowded status must remain available as a HUD unit command')
+  fallback.focus()
+  wall.remove();win.fixtureRender()
+  check(!label(4,6).matches('button'),'cleared space must restore an informational map label')
+  check(doc.activeElement===cell(4,6),'restoring a map label must return HUD keyboard focus to its real unit')
+  report('HUD fallback returns keyboard focus to the unit when nearby map space becomes available')
+
+  const map=doc.querySelector('.map-scroll'),base=parseFloat(map.style.getPropertyValue('--tile-size'))
+  for(const width of [1200,390]){
+    frame.style.width=`${width}px`
+    await until(()=>doc.documentElement.clientWidth===width,'viewport resize')
+    for(const zoom of [.5,1,2]){
+      const wheel=deltaY=>map.dispatchEvent(new win.WheelEvent('wheel',{deltaY,clientX:150,clientY:200,bubbles:true,cancelable:true}))
+      for(let n=0;n<12;n++)wheel(1000)
+      for(let target=.5;target<zoom-.00001;){const delta=Math.min(120,Math.log(zoom/target)/.0015);wheel(-delta);target*=Math.exp(delta*.0015)}
+      await until(()=>Math.abs(parseFloat(map.style.getPropertyValue('--tile-size'))-(width===390?28:base)*zoom)<.01,'zoom settles')
+      for(let rotation=0;rotation<4;rotation++){
+        doc.querySelector('#rotate-right').click()
+        const boxes=[]
+        for(const overlay of doc.querySelectorAll('.unit-indicator-layer .unit-indicator-overlay')){
+          const button=cell(+overlay.dataset.unitRow,+overlay.dataset.unitColumn)
+          const source=button.querySelector('.unit-status').getBoundingClientRect(),actual=overlay.getBoundingClientRect()
+          const reach=Math.max(source.width,button.getBoundingClientRect().height/2)
+          check(Math.abs(actual.left-source.left)<=reach+1&&Math.abs(actual.top-source.top)<=reach+1,'labels must stay near their own source instead of drifting across the board')
+          check(win.getComputedStyle(overlay).pointerEvents==='none','rotation and zoom cannot restore label hit areas')
+          const point={x:actual.left+actual.width/2,y:actual.top+actual.height/2}
+          check(!doc.elementFromPoint(point.x,point.y)?.closest('.unit-indicator-layer .unit-indicator-overlay'),'actual hit testing must pass through labels in every orientation')
+          boxes.push(actual)
+        }
+        for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+          const a=boxes[i],b=boxes[j]
+          check(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top,'nearby readable map labels must not overlap')
+        }
+        const hp=label(4,6)
+        if(hp)check(hp.textContent.includes('2 / 5 PV'),'visible or HUD fallback label retains exact ownership and HP')
+      }
+    }
+  }
+  report('Four rotations and 50–200% zoom retain nearby, non-overlapping, click-through labels on desktop and mobile')
+  check(win.fixtureErrors.length===0,`runtime errors: ${win.fixtureErrors}`)
+  status.dataset.state='passed';status.textContent=`PASS — ${results.children.length} health hit-testing checks`
+}catch(error){status.dataset.state='failed';status.textContent=`FAIL: ${error.message}`}
+</script>
+</html>

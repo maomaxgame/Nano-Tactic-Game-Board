@@ -56,6 +56,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .game-controls { position: absolute; z-index: 30; right: 20px; bottom: 18px; display: flex; align-items: flex-end; gap: 8px; }
 .board-controls { position: absolute; z-index: 31; top: 18px; right: 20px; display: flex; gap: 4px; }
 .board-controls .button { width: 44px; height: 44px; padding: 0; font-size: 28px; }
+.board-controls svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .context-feedback { position: absolute; z-index: 30; left: 20px; bottom: 82px; max-width: min(460px, calc(100% - 40px)); }
 .enemy-order { position: absolute; z-index: 30; left: 50%; bottom: 18px; max-width: calc(100% - 440px); transform: translateX(-50%); padding: 5px 8px; border-bottom: 1px solid #d8bd87; background: #0b1715e8; }
 .enemy-order ol { display: flex; gap: 5px; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: thin; }
@@ -664,8 +665,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .unit-status > .unit-poison { order: 0; min-height: 17px; }
 .unit-status :is(.tile-health, .unit-upgrades, .unit-poison)::before { content: none; }
 .unit-indicator-layer { position: absolute; z-index: 21; inset: 0; pointer-events: none; }
-.unit-indicator-overlay { position: absolute; display: block; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; pointer-events: auto; }
-.unit-indicator-overlay:is(:hover, :focus-visible) { outline: 1px solid #d5ed90; outline-offset: 2px; }
+.unit-indicator-overlay { position: absolute; display: block; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; pointer-events: none; }
+.unit-overflow .unit-indicator-overlay:is(:hover, :focus-visible) { outline: 1px solid #d5ed90; outline-offset: 2px; }
 .unit-indicator-overlay:disabled { cursor: default; }
 .unit-indicator-tether { stroke: #9aaea4; stroke-width: 1px; opacity: .55; }
 .movement-preview-unit > .unit-status { visibility: hidden; }
@@ -676,5 +677,5 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .unit-overflow { margin: 6px 0; border: 1px solid #69778088; border-radius: 3px; background: #111c23; color: #e7efed; font-size: 12px; }
 .unit-overflow > summary { padding: 10px; cursor: pointer; }
 #unit-overflow-list { display: grid; gap: 5px; max-height: min(240px, calc(100dvh - 180px)); padding: 6px; overflow-y: auto; }
-.unit-overflow .unit-indicator-overlay { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 3px; border: 1px solid #69778066; text-align: left; }
+.unit-overflow .unit-indicator-overlay { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 3px; border: 1px solid #69778066; text-align: left; cursor: pointer; pointer-events: auto; }
 .unit-indicator-name { flex: 1; min-width: 0; overflow-wrap: anywhere; max-width: 140px; font-size: 11px; line-height: 1.3; }

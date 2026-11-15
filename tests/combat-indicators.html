@@ -91,7 +91,8 @@ try {
       const viewport = map.getBoundingClientRect()
       const boxes = enemies.flatMap((_, index) => {
         const origin = cell(4, index + 1).getBoundingClientRect()
-        return origin.right > viewport.left && origin.left < viewport.right && origin.bottom > viewport.top && origin.top < viewport.bottom ? [bar(4, index + 1).getBoundingClientRect()] : []
+        const healthBar = bar(4, index + 1)
+        return !healthBar.closest('.unit-overflow') && origin.right > viewport.left && origin.left < viewport.right && origin.bottom > viewport.top && origin.top < viewport.bottom ? [healthBar.getBoundingClientRect()] : []
       })
       for (let first = 0; first < boxes.length; first++) for (let second = first + 1; second < boxes.length; second++) {
         const a = boxes[first], b = boxes[second]

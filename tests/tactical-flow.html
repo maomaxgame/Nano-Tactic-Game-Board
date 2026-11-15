@@ -137,6 +137,7 @@ try {
   await until(deployReady, 'restart during opening phase')
   placeArmy()
   check(win.fixtureGame === restarted && restarted.phase === 'deployment' && restarted.map[4][0].unit.health === 7, 'stale opening playback must not damage restarted match')
+  check(win.fixtureErrors.length === 0, `restarting must not read stale unit labels: ${win.fixtureErrors.join('; ')}`)
   report('Restart cancels opening playback and restores unspent deployment state')
   get('#start-battle').click()
   await until(ready, 'keyboard aiming match')

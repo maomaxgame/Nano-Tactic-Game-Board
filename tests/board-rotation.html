@@ -19,6 +19,18 @@ try {
   const left=get('#rotate-left'), right=get('#rotate-right')
   check(left && right,'accessible left and right rotation buttons must exist')
   check(left.getAttribute('aria-label').includes('90') && right.getAttribute('aria-label').includes('90'),'buttons explain their direction and quarter turn')
+  for(const [button,side] of [[left,'left'],[right,'right']]) {
+    const icon=button.querySelector('svg'),paths=icon?.querySelectorAll('path')
+    check(icon && paths.length===2,'rotation controls must show the approved curved SVG arrow and filled head')
+    check(icon.getAttribute('aria-hidden')==='true','decorative arrows must preserve the native button accessible name')
+    const arc=paths[0],start=arc.getPointAtLength(0),end=arc.getPointAtLength(arc.getTotalLength()),middle=arc.getPointAtLength(arc.getTotalLength()/2)
+    check(Math.abs(start.y-end.y)<1 && middle.y>start.y+6,'rotation arrows must form a lower semicircle like a U')
+    const head=paths[1].getBBox(),center=head.x+head.width/2
+    check(side==='left'?center<12:center>12,'approved arrowheads must be on the left for the left button and right for the right button')
+    check(win.getComputedStyle(paths[1]).fill!=='none' && head.width>5 && head.height>4,'rotation arrowheads must remain filled and readable')
+    const bounds=icon.getBoundingClientRect()
+    check(bounds.width>=24 && bounds.height>=24,'rotation SVGs must keep their readable preview size')
+  }
   for(const row of game.map)for(const value of row)Object.assign(value,{groundTypeID:2,buildingID:0,buildingHealth:null,unit:null})
   game.map[4][4].unit={unitID:0,teamID:0,health:5,moved:false,attacked:false}
   game.map[4][6].unit={unitID:1,teamID:1,health:7,moved:false,attacked:false}

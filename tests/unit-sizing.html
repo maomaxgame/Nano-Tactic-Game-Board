@@ -77,9 +77,14 @@ try {
       check(win.getComputedStyle(piece, '::before').clipPath.startsWith(gutter), 'sprite-specific gutter crop must remove atlas fragments while keeping red helmets complete')
     }
     check(building.getBoundingClientRect().top < unit.getBoundingClientRect().top, 'occupied building must sit higher than the unit sharing its cell')
-    const unitBar = button.querySelector('.unit-group .tile-health').getBoundingClientRect()
-    const buildingBar = button.querySelector('.tile-health--building').getBoundingClientRect()
-    check(unitBar.bottom <= buildingBar.top || buildingBar.bottom <= unitBar.top || unitBar.right <= buildingBar.left || buildingBar.right <= unitBar.left, 'unit and building health bars must remain separate')
+    const visibleBar = doc.querySelector(`.unit-indicator-layer .unit-indicator-overlay[data-unit-row="${row}"][data-unit-column="${column}"] .tile-health`)
+    if (visibleBar) {
+      const unitBar = visibleBar.getBoundingClientRect(), buildingBar = button.querySelector('.tile-health--building').getBoundingClientRect()
+      check(unitBar.bottom <= buildingBar.top || buildingBar.bottom <= unitBar.top || unitBar.right <= buildingBar.left || buildingBar.right <= unitBar.left, 'visible unit and building health bars must remain separate')
+    } else {
+      const fallback = doc.querySelector(`#unit-overflow-list .unit-indicator-overlay[data-unit-row="${row}"][data-unit-column="${column}"]`)
+      check(fallback?.matches('button') && fallback.getAttribute('aria-label') === button.getAttribute('aria-label'), 'a crowded unit health bar must remain available in the accessible HUD list')
+    }
   }
   check(cell(8, 4).querySelector('.tile-building').getBoundingClientRect().top < cell(8, 4).getBoundingClientRect().top, 'standalone building artwork must be raised within its cell')
   // Preserve the 2px bar gap plus subpixel sprite sampling at the smallest tile sizes.
