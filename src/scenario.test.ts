@@ -149,6 +149,16 @@ for (const survival of [true, false]) for (const baseCount of [2, 3, 4, 5]) {
 for (const [rows, columns] of [[11, 13], [20, 24], [100, 100]]) checkScenario(createScenario(rows, columns, null, seeded(rows)), rows, columns)
 for (let seed = 41; seed <= 200; seed++) checkScenario(createScenario(10, 12, null, seeded(seed * 7919)), 10, 12)
 
+// These rolls grow two mountain patches toward each other along column 6.
+for (const objective of ['escort', 'destroy-building'] as const) {
+  const rolls = [0, 0, .999, 9 / 52, .5, 1 / 6, .5, 9 / 14, 13 / 18, .999, .82, .5, 1 / 6, .5, 9 / 14, 13 / 18]
+  const map = maps.createScenario(10, 12, null, () => rolls.shift() ?? 0, 'open')
+  const game = createGame(map, () => 0, true, objective)
+  assert(deploymentCells(game).length >= 5, `${objective}: converging mountains must leave legal deployment`)
+  assert(objective === 'escort' ? (game.mission.escortRoute?.length ?? 0) > 1 : Boolean(game.mission.targetBuilding),
+    `${objective}: converging mountains must leave a reachable objective across the map`)
+}
+
 const original = createScenario(10, 12, null, seeded(7))
 const saved = JSON.stringify(original)
 const next = createScenario(10, 12, original, seeded(7))

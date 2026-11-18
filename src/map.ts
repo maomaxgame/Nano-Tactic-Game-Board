@@ -71,7 +71,7 @@ export function isValidDimensions(rows: number, columns: number): boolean {
     && rows <= MAX_DIMENSION && columns <= MAX_DIMENSION
 }
 
-export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_MAP_SIZE.columns, previous: Cell[][] | null = null, random: () => number = Math.random): Cell[][] {
+export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_MAP_SIZE.columns, previous: Cell[][] | null = null, random: () => number = Math.random, layout: 'river' | 'open' = 'river'): Cell[][] {
   if (!isValidDimensions(rows, columns)) throw new RangeError('Invalid map dimensions')
 
   const deploymentWidth = Math.ceil(columns / 4)
@@ -88,24 +88,32 @@ export function createScenario(rows = EXAMPLE_MAP_SIZE.rows, columns = EXAMPLE_M
     { row: row - 1, column }, { row: row + 1, column }, { row, column: column - 1 }, { row, column: column + 1 },
   ].filter((position) => position.row >= 0 && position.row < rows && position.column >= 0 && position.column < columns)
 
-  const riverWidth = 1 + Math.floor(random() * 2)
-  const riverMin = 2
-  const riverMax = columns - riverWidth - 2
-  let riverColumn = riverMin + Math.floor(random() * (riverMax - riverMin + 1))
-  for (let row = 0; row < rows; row++) {
-    const previousColumn = riverColumn
-    if (row > 0 && row % 2 === 0) riverColumn = Math.max(riverMin, Math.min(riverMax, riverColumn + Math.floor(random() * 3) - 1))
-    // Fill the bend as well as the channel so successive rows share an orthogonal water edge.
-    for (let column = Math.min(previousColumn, riverColumn); column < Math.max(previousColumn, riverColumn) + riverWidth; column++) map[row][column].groundTypeID = 1
+  const crossingRows = new Set<number>()
+  if (layout === 'river') {
+    const riverWidth = 1 + Math.floor(random() * 2)
+    const riverMin = 2
+    const riverMax = columns - riverWidth - 2
+    let riverColumn = riverMin + Math.floor(random() * (riverMax - riverMin + 1))
+    for (let row = 0; row < rows; row++) {
+      const previousColumn = riverColumn
+      if (row > 0 && row % 2 === 0) riverColumn = Math.max(riverMin, Math.min(riverMax, riverColumn + Math.floor(random() * 3) - 1))
+      // Fill the bend as well as the channel so successive rows share an orthogonal water edge.
+      for (let column = Math.min(previousColumn, riverColumn); column < Math.max(previousColumn, riverColumn) + riverWidth; column++) map[row][column].groundTypeID = 1
+    }
+    const half = Math.floor(rows / 2)
+    crossingRows.add(1 + Math.floor(random() * (half - 1)))
+    crossingRows.add(half + Math.floor(random() * (rows - half - 1)))
+    for (const row of crossingRows) for (const cell of map[row]) if (cell.groundTypeID === 1) cell.buildingID = 3
+  } else {
+    // Keep routes open when mountains grow from both edges.
+    crossingRows.add(Math.floor(rows / 3))
+    crossingRows.add(Math.floor(rows * 2 / 3))
   }
-  const half = Math.floor(rows / 2)
-  const bridgeRows = new Set([1 + Math.floor(random() * (half - 1)), half + Math.floor(random() * (rows - half - 1))])
-  for (const row of bridgeRows) for (const cell of map[row]) if (cell.groundTypeID === 1) cell.buildingID = 3
 
   function growPatch(terrain: 3 | 4, size: number) {
     // Keep two grass columns so nearby objectives do not cut off a narrow riverbank.
     const eligible = ({ row, column }: typeof positions[number]) => map[row][column].groundTypeID === 2 && column > 1
-      && (terrain === 3 || column < columns - 1 && !bridgeRows.has(row))
+      && (terrain === 3 || column < columns - 1 && !crossingRows.has(row))
     const seeds = positions.filter((position) => eligible(position) && (terrain === 3 || position.row === 0 || position.row === rows - 1 || position.column === columns - 2))
     while (seeds.length) {
       const frontier = [take(seeds)]

@@ -31,7 +31,8 @@ export function createWorldMissions(random: () => number = Math.random, complete
   return Array.from({ length: count }, () => {
     const region = take(regions), objective = take(objectives)
     const difficulty = missionDifficulty(completedCombats, random())
-    const map = createScenario(undefined, undefined, null, random)
+    const layout = region.id === 'aster' ? 'open' : 'river'
+    const map = createScenario(undefined, undefined, null, random, layout)
     return { region, game: createGame(map, random, true, objective.id, difficulty) }
   })
 }
