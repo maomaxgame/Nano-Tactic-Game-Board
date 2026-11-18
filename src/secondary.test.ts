@@ -1,7 +1,7 @@
 import { attackForecast, attackOutcome, createGame as createBalancedGame, endTurn, moveUnit, runEnemyTurn } from './game.js'
 import type { Game } from './game.js'
 import type { Cell } from './map.js'
-import * as feedback from './interaction.js'
+import { secondaryObjectiveInfo } from './interaction.js'
 
 // These combat scenarios use authored health to isolate their original damage assertions.
 function createGame(...args: Parameters<typeof createBalancedGame>): ReturnType<typeof createBalancedGame> {
@@ -63,15 +63,47 @@ assert(!preview.secondaryObjective.failed, 'preview must never fail live bonus')
 assert(moveUnit(preview, { row: 2, column: 2 }, { row: 2, column: 2 }), 'validate collateral attack movement')
 attackOutcome(preview, { row: 2, column: 2 }, { row: 2, column: 3 })
 assert(preview.secondaryObjective.failed && preview.winner === 0, 'collateral friendly damage fails bonus while allowing primary victory')
-const info = feedback as unknown as { secondaryObjectiveInfo?: (game: Game) => { text: string, state: string } }
-assert(typeof info.secondaryObjectiveInfo === 'function' && info.secondaryObjectiveInfo(preview).state === 'failed', 'result must distinguish primary victory from failed bonus')
+assert(secondaryObjectiveInfo(preview).state === 'failed', 'result must distinguish primary victory from failed bonus')
+assert(secondaryObjectiveInfo(preview).reason === 'Unité alliée blessée (Grenade) · impact, −1 PV', 'victory explains the allied injury that lost the bonus')
+
+const buildingMap = field()
+buildingMap[2][3].unit = null
+buildingMap[2][3].buildingID = 1
+buildingMap[0][3].unit = { unitID: 2, teamID: 1 }
+const damagedBuilding = match(3, buildingMap)
+damagedBuilding.turn = 1
+const from = { row: 0, column: 3 }, target = { row: 2, column: 3 }
+assert(attackForecast(damagedBuilding, from, target) !== null, 'building damage is forecastable')
+assert(!secondaryObjectiveInfo(damagedBuilding).reason, 'forecast cannot record a live failure reason')
+const buildingHit = attackOutcome(damagedBuilding, from, target)
+assert(buildingHit !== null && damagedBuilding.map[2][3].buildingHealth! > 0, 'allied building survives its first hit')
+assert(secondaryObjectiveInfo(damagedBuilding).reason === 'Bâtiment allié endommagé · impact, −2 PV', 'Perfect bâtiments explains nonlethal damage')
+const firstAndLater = match(4, buildingMap)
+firstAndLater.turn = 1
+const blast = attackOutcome(firstAndLater, from, target)
+assert(blast?.effects.some(effect => effect.team === 0) === true, 'same blast also damages an ally')
+assert(secondaryObjectiveInfo(firstAndLater).reason === secondaryObjectiveInfo(damagedBuilding).reason, 'the first disqualifying event survives later allied damage')
+firstAndLater.map[0][3].unit!.attacked = false
+firstAndLater.map[2][3].buildingHealth = 1
+assert(attackOutcome(firstAndLater, from, target)?.defeated === true, 'next blast destroys the building')
+assert(secondaryObjectiveInfo(firstAndLater).reason === secondaryObjectiveInfo(damagedBuilding).reason, 'later destruction keeps the original reason')
+
+const lostBuilding = match(1, buildingMap)
+lostBuilding.turn = 1
+lostBuilding.map[2][3].buildingHealth = 1
+attackOutcome(lostBuilding, from, target)
+assert(secondaryObjectiveInfo(lostBuilding).reason === 'Bâtiment allié détruit · impact, −1 PV', 'building loss describes actual capped damage and destruction')
+const legacy = match(0)
+legacy.secondaryObjective.failed = true
+assert(secondaryObjectiveInfo(legacy).state === 'failed' && !secondaryObjectiveInfo(legacy).reason, 'legacy failed objective still renders without a reason')
+
 const victory = match(0)
 victory.map[2][3].unit!.health = 4
 assert(moveUnit(victory, { row: 2, column: 2 }, { row: 2, column: 2 }), 'validate winning attack movement')
 attackOutcome(victory, { row: 2, column: 2 }, { row: 2, column: 3 })
-assert(info.secondaryObjectiveInfo(victory).state === 'complete', 'undamaged victory earns secondary objective')
+assert(secondaryObjectiveInfo(victory).state === 'complete', 'undamaged victory earns secondary objective')
 const ongoing = match(2)
-assert(info.secondaryObjectiveInfo(ongoing).state === 'active', 'bonus remains pending while mission runs')
+assert(secondaryObjectiveInfo(ongoing).state === 'active', 'bonus remains pending while mission runs')
 ongoing.turn = 1
 attackOutcome(ongoing, { row: 2, column: 3 }, { row: 2, column: 2 })
 ongoing.turn = 0

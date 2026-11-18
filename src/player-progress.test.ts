@@ -57,6 +57,18 @@ assert(restart.id === attempt.id && restart.game.pendingDeployment[0].health ===
 const roundTrip = new PlayerProgress(storage).resumeMission()!
 assert(JSON.stringify(roundTrip.game.map) === JSON.stringify(restart.game.map), 'JSON round trip restores the same map')
 assert(roundTrip.game.enemyIntents.every(intent => roundTrip.game.map.flat().some(cell => cell.unit === intent.attacker)), 'hydrated enemy intent attackers reference live map units')
+const failureStorage = new MemoryStorage()
+const bonusSave = JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!) as { activeMission: { game: Game } }
+const savedBonus = bonusSave.activeMission.game.secondaryObjective
+savedBonus.failed = true
+failureStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(bonusSave))
+assert(new PlayerProgress(failureStorage).resumeMission()?.game.secondaryObjective.failed, 'legacy mission snapshot with a failed bonus still loads')
+savedBonus.failure = { unitID: 0, cause: 'fire', damage: 1, defeated: false }
+failureStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(bonusSave))
+assert(new PlayerProgress(failureStorage).resumeMission()?.game.secondaryObjective.failure?.cause === 'fire', 'stored failure reason survives a mission snapshot round trip')
+savedBonus.failure.damage = 0
+failureStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify(bonusSave))
+assert(new PlayerProgress(failureStorage).corrupt, 'a stored damage event must report positive damage')
 progress.completeMission(attempt.id, restart.game)
 assert(progress.coins === 0 && progress.resumeMission() !== null, 'ongoing mission never pays or consumes snapshot')
 const victory = finish(restart.game)

@@ -1,4 +1,4 @@
-import { planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit } from './game.js'
+import { DAMAGE_CAUSES, planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit } from './game.js'
 import { MAX_DIMENSION } from './map.js'
 import { BOSS_UNLOCK_COMBATS, OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
@@ -50,6 +50,10 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
     || mission.escortRoute !== undefined && (!Array.isArray(mission.escortRoute) || !mission.escortRoute.every(position))
     || !game.secondaryObjective || !SECONDARY_OBJECTIVES.some(objective => objective.id === game.secondaryObjective.id)
     || typeof game.secondaryObjective.failed !== 'boolean') return false
+  const failure = game.secondaryObjective.failure
+  if (failure !== undefined && (!failure || !game.secondaryObjective.failed || !DAMAGE_CAUSES.includes(failure.cause)
+    || failure.unitID !== null && !integer(failure.unitID, 0, UNIT_STATS.length - 1)
+    || !integer(failure.damage, 1) || typeof failure.defeated !== 'boolean')) return false
   const mapUnits = game.map.flat().flatMap(cell => cell.unit ? [cell.unit] : [])
   if (!mapUnits.some(unit => unit.teamID === 1) || mapUnits.some(unit => unit.teamID === 0 && unit.unitID <= 4)) return false
   if (mission.objective!.startsWith('defend-building') || mission.objective === 'destroy-building') {

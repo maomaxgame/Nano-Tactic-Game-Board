@@ -49,12 +49,16 @@ export function unitMovement(unit: Pick<GameUnit, 'unitID' | 'upgrades'> & Parti
   return UNIT_STATS[unit.unitID].movement + (unit.teamID === undefined || unit.teamID === 0 && unit.rosterId ? upgradeCount(unit, 'movement') : 0)
 }
 export type GameCell = Omit<Cell, 'unit'> & { unit: GameUnit | null, buildingHealth: number | null, fireUntilRound?: number, destroyed?: boolean }
+export const DAMAGE_CAUSES = ['hit', 'collision', 'water', 'reinforcement', 'fire', 'poison', 'collapse'] as const
+type DamageCause = typeof DAMAGE_CAUSES[number]
+type SecondaryFailure = { unitID: UnitID | null, cause: DamageCause, damage: number, defeated: boolean }
+
 export type StrikeEffect = {
   position: Position
   unit: GameUnit | null
   target: 'unit' | 'building'
   team: TeamID | null
-  cause: 'hit' | 'collision' | 'water' | 'reinforcement' | 'fire' | 'heal' | 'poison-apply' | 'poison' | 'collapse'
+  cause: DamageCause | 'heal' | 'poison-apply'
   damage: number
   healing?: number
   poisonDamage?: number
@@ -104,7 +108,7 @@ export type Game = {
     arena?: { threatened: Position[], nextDestructionTurn: number }
   }
   waveReport: string[]
-  secondaryObjective: { id: typeof SECONDARY_OBJECTIVES[number]['id'], failed: boolean }
+  secondaryObjective: { id: typeof SECONDARY_OBJECTIVES[number]['id'], failed: boolean, failure?: SecondaryFailure }
 }
 export type EnemyAttackPreview = {
   order: number
@@ -674,7 +678,7 @@ export function attackableCells(game: Game, from: Position): Position[] {
   })
 }
 
-function damageAt(game: Game, position: Position, amount: number, cause: StrikeEffect['cause'], effects: StrikeEffect[], building = false, victim?: GameUnit) {
+function damageAt(game: Game, position: Position, amount: number, cause: DamageCause, effects: StrikeEffect[], building = false, victim?: GameUnit) {
   const cell = game.map[position.row]?.[position.column]
   if (!cell || amount === 0) return
   const unit = building ? null : victim ?? cell.unit
@@ -682,11 +686,16 @@ function damageAt(game: Game, position: Position, amount: number, cause: StrikeE
   if (health === 0) return
   const damage = Math.min(amount, health)
   const remainingHealth = health - damage
+  const defeated = remainingHealth === 0
   const objective = game.secondaryObjective
-  const adverseBuilding = !unit && enemyObjectiveBuilding(game, position)
-  if (unit?.teamID === 0 && (objective.id === 'perfect-units' || objective.id === 'masterpiece' || remainingHealth === 0 && objective.id === 'no-unit-loss')
-    || !unit && !adverseBuilding && (objective.id === 'perfect-buildings' || objective.id === 'masterpiece' || remainingHealth === 0 && objective.id === 'no-building-loss')) objective.failed = true
-  effects.push({ position: { ...position }, unit: unit ? { ...unit } : null, target: unit ? 'unit' : 'building', team: unit?.teamID ?? null, cause, damage, remainingHealth, defeated: remainingHealth === 0 })
+  const failedUnit = unit?.teamID === 0 && (objective.id === 'perfect-units' || objective.id === 'masterpiece' || defeated && objective.id === 'no-unit-loss')
+  const failedBuilding = !unit && !enemyObjectiveBuilding(game, position)
+    && (objective.id === 'perfect-buildings' || objective.id === 'masterpiece' || defeated && objective.id === 'no-building-loss')
+  if (!objective.failed && (failedUnit || failedBuilding)) {
+    objective.failed = true
+    objective.failure = { unitID: unit?.unitID ?? null, cause, damage, defeated }
+  }
+  effects.push({ position: { ...position }, unit: unit ? { ...unit } : null, target: unit ? 'unit' : 'building', team: unit?.teamID ?? null, cause, damage, remainingHealth, defeated })
   if (unit) {
     unit.health = remainingHealth
     if (remainingHealth === 0 && cell.unit === unit) cell.unit = null

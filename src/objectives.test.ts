@@ -458,18 +458,20 @@ test('boss melee uses five damage and killing the boss wins with guards still al
   assert(game.winner === 0 && game.map.flat().some(cell => cell.unit?.guard), 'boss elimination completes objective without clearing guards')
 })
 
-test('destruction target accepts melee and is excluded from friendly building-loss bonus', () => {
-  const game = mission('destroy-building')
-  game.secondaryObjective.id = 'no-building-loss'
-  const target = game.mission.targetBuilding!
-  game.map[target.row][target.column].buildingHealth = 4
-  const hero = game.map[0][0].unit!
-  game.map[0][0].unit = null
-  const adjacent = target.column > 0 ? p(target.row, target.column - 1) : p(target.row, target.column + 1)
-  game.map[adjacent.row][adjacent.column].unit = hero
-  hero.moved = true
-  const strike = attackOutcome(game, adjacent, target)
-  assert(strike?.damage === 4 && game.winner === 0 && !game.secondaryObjective.failed, 'destroying adverse target is victory, not friendly loss')
+test('destruction target accepts melee and is excluded from friendly building bonuses', () => {
+  for (const id of ['no-building-loss', 'perfect-buildings'] as const) {
+    const game = mission('destroy-building')
+    game.secondaryObjective.id = id
+    const target = game.mission.targetBuilding!
+    game.map[target.row][target.column].buildingHealth = 4
+    const hero = game.map[0][0].unit!
+    game.map[0][0].unit = null
+    const adjacent = target.column > 0 ? p(target.row, target.column - 1) : p(target.row, target.column + 1)
+    game.map[adjacent.row][adjacent.column].unit = hero
+    hero.moved = true
+    const strike = attackOutcome(game, adjacent, target)
+    assert(strike?.damage === 4 && game.winner === 0 && !game.secondaryObjective.failed, 'destroying adverse target is victory, not friendly loss')
+  }
 })
 
 test('boss prioritizes lowest-health player when planning its rifle shot', () => {

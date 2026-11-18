@@ -1144,7 +1144,7 @@ function renderMap(focus?: Position) {
     const secondaryResult = document.querySelector<HTMLElement>('#result-secondary')!
     secondaryResult.dataset.state = secondary.state
     secondaryResult.innerHTML = `<span class="result-secondary-mark" aria-hidden="true">${{ complete: '✓', failed: '×', incomplete: '−', active: '◇' }[secondary.state]}</span>
-      <div class="result-secondary-copy"><span class="result-caption">Objectif secondaire</span><p class="result-secondary-name">${secondary.label}</p></div>
+      <div class="result-secondary-copy"><span class="result-caption">Objectif secondaire</span><p class="result-secondary-name">${secondary.label}</p>${secondary.reason ? `<p class="result-secondary-name">${secondary.reason}</p>` : ''}</div>
       <strong class="result-secondary-status">${secondary.status}</strong>`
     const earned = missionEarnings(game, campaignMode ? missionTeam.length : 0)
     const gains = document.querySelector<HTMLElement>('#result-gains')!

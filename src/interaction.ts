@@ -57,13 +57,15 @@ function coordinates(position: Position): string {
   return `${position.row + 1},${position.column + 1}`
 }
 
+const damageCauseLabel = { hit: 'impact', collision: 'collision', water: 'noyade', collapse: 'effondrement', reinforcement: 'renfort', fire: 'feu', poison: 'poison' }
+
 function strikeText(outcome: AttackForecast): string {
   const push = outcome.push ? `Poussée ${outcome.push.blocked ? 'bloquée en' : 'vers'} ${coordinates(outcome.push.to)}. ` : ''
   const effects = outcome.effects.map((effect) => {
     const target = effect.target === 'building' ? 'bâtiment' : `unité ${effect.team === 0 ? 'alliée' : 'ennemie'}`
     if (effect.cause === 'heal') return `soin : ${target} en ${coordinates(effect.position)} · +${effect.healing} PV · PV ${effect.remainingHealth - effect.healing!} → ${effect.remainingHealth}`
     if (effect.cause === 'poison-apply') return `poison : ${target} en ${coordinates(effect.position)} · ${effect.poisonDamage} PV au début de chaque tour ennemi · ${effect.poisonTurns} tours · aucun dégât immédiat`
-    return `${{ hit: 'impact', collision: 'collision', water: 'noyade', collapse: 'effondrement', reinforcement: 'renfort', fire: 'feu', poison: 'poison' }[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
+    return `${damageCauseLabel[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
   }).join('; ')
   return `${push}${effects || (outcome.push ? 'Aucun dégât direct' : 'Raté · aucun dégât')}`
 }
@@ -188,7 +190,15 @@ export function secondaryObjectiveInfo(game: Game) {
   const objective = SECONDARY_OBJECTIVES.find(({ id }) => id === game.secondaryObjective.id)!
   const state = game.secondaryObjective.failed ? 'failed' : game.winner === 0 ? 'complete' : game.winner === 1 ? 'incomplete' : 'active'
   const status = { failed: 'Échoué', complete: 'Réussi', incomplete: 'Non accompli', active: 'En cours' }[state]
-  return { state, label: objective.label, status, text: `Secondaire : ${objective.label} · ${status}` }
+  const failure = game.secondaryObjective.failure
+  let reason = ''
+  if (state === 'failed' && failure) {
+    const target = failure.unitID === null
+      ? failure.defeated ? 'Bâtiment allié détruit' : 'Bâtiment allié endommagé'
+      : `Unité alliée ${failure.defeated ? 'perdue' : 'blessée'} (${UNIT_STATS[failure.unitID].name})`
+    reason = `${target} · ${damageCauseLabel[failure.cause]}, −${failure.damage} PV`
+  }
+  return { state, label: objective.label, status, reason, text: `Secondaire : ${objective.label} · ${status}${reason ? ` · ${reason}` : ''}` }
 }
 
 export function missionCountdowns(game: Game) {

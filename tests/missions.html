@@ -114,19 +114,31 @@ try {
   report('Partial blocking, one-time 1 PV damage, individual arrivals, next schedule and restart cleanup')
 
   c = await load('mission-bonus')
-  Object.assign(c.win.fixtureGame.map[1][1].unit, { unitID: 2, health: 6 })
-  check(c.get('#secondary-objective').textContent.includes('Perfect unités') && c.get('#secondary-objective').dataset.state === 'active', 'one secondary objective must remain visible')
-  c.cell(1, 1).click()
-  c.win.fixtureValidateMovement(1, 1)
-  c.cell(1, 2).focus()
-  check(c.get('#secondary-objective').dataset.state === 'active', 'forecast cannot fail a bonus')
-  c.cell(1, 2).click()
-  check(c.get('#secondary-objective').dataset.state === 'active', 'bonus cannot reveal future collateral damage during preparation')
-  await until(c.ready, 'bonus collateral damage playback')
-  check(c.get('#secondary-objective').dataset.state === 'failed' && !c.outcome(), 'friendly collateral damage fails bonus while leaving primary mission playable')
+  const failure = 'Unité alliée blessée (Grenade) · impact, −1 PV'
+  const loseBonus = async () => {
+    Object.assign(c.win.fixtureGame.map[1][1].unit, { unitID: 2, health: 6 })
+    check(c.get('#secondary-objective').textContent.includes('Perfect unités') && c.get('#secondary-objective').dataset.state === 'active', 'one secondary objective must remain visible')
+    c.cell(1, 1).click()
+    c.win.fixtureValidateMovement(1, 1)
+    c.cell(1, 2).focus()
+    check(c.get('#secondary-objective').dataset.state === 'active', 'forecast cannot fail a bonus')
+    c.cell(1, 2).click()
+    check(c.get('#secondary-objective').dataset.state === 'active', 'bonus cannot reveal future collateral damage during preparation')
+    await until(c.ready, 'bonus collateral damage playback')
+    check(c.get('#secondary-objective').dataset.state === 'failed' && !c.outcome(), 'friendly collateral damage fails bonus while leaving primary mission playable')
+    check(c.get('#secondary-objective').textContent.includes(failure), 'HUD must explain the first friendly damage')
+  }
+  await loseBonus()
   c.get('#restart-match').click()
-  check(c.get('#secondary-objective').dataset.state === 'active', 'new match resets failed secondary objective')
-  report('Random secondary bonus displays independently, ignores previews/future impacts, fails on actual friendly damage and resets')
+  check(c.get('#secondary-objective').dataset.state === 'active' && !c.get('#secondary-objective').textContent.includes(failure), 'restart clears the failed secondary objective and its reason')
+  await until(c.ready, 'restart after lost bonus')
+  await loseBonus()
+  c.win.fixtureGame.map[9][11].unit = null // Keep the last enemy adjacent so the fixture can finish without a long chase.
+  c.win.fixtureValidateMovement(1, 3)
+  c.cell(1, 2).click()
+  await until(c.outcome, 'victory after secondary failure')
+  check(c.get('#result-secondary').dataset.state === 'failed' && c.get('#result-secondary').textContent.includes(failure), 'battle result must preserve the HUD reason')
+  report('Secondary bonus displays independently, ignores forecasts, explains actual damage, resets and keeps its reason at the result')
 
   for (const restartDuringDeath of [true, false]) {
     c = await load('mission-lethal')
