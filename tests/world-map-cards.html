@@ -7,6 +7,7 @@
 <ol id="results"></ol>
 <iframe title="Fiches de mission du QG" src="/tests/world-map-card-fixture.html"></iframe>
 <script type="module">
+import { deploymentCells } from '/src/game.ts'
 import { OBJECTIVES } from '/src/objectives.ts'
 const frame = document.querySelector('iframe'), status = document.querySelector('#status')
 const check = (value, message) => { if (!value) throw new Error(message) }
@@ -41,6 +42,45 @@ try {
       if (objective.id === 'boss') {
         check(card.getAttribute('aria-labelledby') === 'world-card-title' && doc.querySelector('#world-card-title').textContent === 'BOSS', 'BOSS : fiche nommée par son titre accessible')
         check(doc.querySelector('.world-capital[data-mission=true]').getAttribute('aria-label').includes('BOSS · Combat final disponible'), 'BOSS : capitale identifiée dans son libellé accessible')
+      }
+      const disclosure = doc.querySelector('#world-terrain-preview')
+      const summary = disclosure?.querySelector('summary')
+      check(summary?.textContent.includes('Aperçu du terrain') && !disclosure.open, 'la fiche propose un aperçu replié avant le choix de l’équipe')
+      summary.focus()
+      check(doc.activeElement === summary, 'aperçu accessible au clavier')
+      summary.dispatchEvent(new win.PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+      await until(() => disclosure.open && disclosure.querySelector('.mission-preview-board'))
+      const board = disclosure.querySelector('.mission-preview-board')
+      check(board.getAttribute('role') === 'img' && board.getAttribute('aria-label').includes('isométrique'), 'aperçu nommé pour les lecteurs d’écran')
+      const { game } = expected
+      const deployment = new Set(deploymentCells(game).map(({ row, column }) => `${row},${column}`))
+      check(board.querySelectorAll('[data-preview-position]').length === game.map.flat().length, 'aperçu contient toutes les cases de l’offre')
+      for (const [row, cells] of game.map.entries()) for (const [column, tile] of cells.entries()) {
+        const key = `${row},${column}`
+        const rendered = board.querySelector(`[data-preview-position="${key}"]`)
+        check(rendered?.dataset.ground === String(tile.groundTypeID) && rendered.dataset.building === String(tile.buildingID), `terrain et franchissements à la case ${key}`)
+        check(rendered.hasAttribute('data-deployment') === deployment.has(key), `zone de déploiement à la case ${key}`)
+      }
+      const top = board.querySelector('[data-preview-position="0,0"]').getBoundingClientRect()
+      const right = board.querySelector('[data-preview-position="0,1"]').getBoundingClientRect()
+      const left = board.querySelector('[data-preview-position="1,0"]').getBoundingClientRect()
+      check(right.left > top.left && left.left < top.left && left.top === right.top && left.top > top.top, 'miniature projetée sur deux axes isométriques')
+      if (game.mission.targetBuilding) {
+        const { row, column } = game.mission.targetBuilding
+        check(board.querySelector(`[data-preview-position="${row},${column}"] [data-preview-objective="${objective.id === 'destroy-building' ? 'assault' : 'protect-building'}"]`), 'repère du bâtiment objectif au bon endroit')
+      }
+      if (game.mission.extraction) {
+        const { row, column } = game.mission.extraction
+        check(board.querySelector(`[data-preview-position="${row},${column}"] [data-preview-objective="extraction"]`) && board.querySelector('[data-preview-objective="escort"]'), 'escorte et extraction repérées')
+      }
+      if (objective.id.startsWith('defend-civilians')) check(board.querySelector('[data-preview-objective="civilian"]'), 'civils à protéger repérés')
+      if (objective.id === 'boss' || objective.id === 'mini-boss') check(board.querySelector('[data-preview-objective="boss"]'), 'position du boss repérée')
+      if (width === 320) {
+        const body = card.querySelector('.world-card-body')
+        body.scrollTop = body.scrollHeight
+        const rewards = card.querySelector('.world-rewards').getBoundingClientRect()
+        const bounds = body.getBoundingClientRect()
+        check(rewards.top >= bounds.top && rewards.bottom <= bounds.bottom + 1, 'les gains restent consultables après ouverture de l’aperçu')
       }
       for (const element of [card, doc.querySelector('#world-card-close'), doc.querySelector('#world-launch')]) {
         const box = element.getBoundingClientRect()

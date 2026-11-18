@@ -71,7 +71,19 @@ try {
   check(save().units[0].id !== JSON.parse(beforeCancel).units[0].id && save().coins === 0, 'seule confirmation crée un nouvel effectif')
   report('Menu, ancien format, Continuer, avertissement, annulation/Échap et remplacement explicite')
 
-  await choose()
+  get('.world-capital[data-mission=true]').click()
+  const preview = get('#world-terrain-preview')
+  check(preview, 'aperçu du terrain disponible avant l’équipe')
+  preview.querySelector('summary').click()
+  await until(() => get('.mission-preview-board [data-preview-position]'), 'miniature de la mission')
+  const terrainPreview = all('.mission-preview-board [data-preview-position]').map(tile => [tile.dataset.ground, tile.dataset.building])
+  get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'sélection ouverte après l’aperçu')
+  get('#team-back').click()
+  await until(() => !get('#world-map-host').hidden && !get('#world-mission-card').hidden, 'retour à la fiche de mission')
+  check(!preview.open, 'la fiche revient repliée après annulation du choix de l’équipe')
+  get('#world-launch').click()
+  await until(() => get('#team-dialog').open, 'sélection rouverte pour la même mission')
   check(all('[data-team-unit]').length === 3 && get('#start-mission').disabled, 'seules trois unités possédées, lancement vide bloqué')
   check(all('[data-team-unit] .team-portrait').length === 3 && all('[data-team-unit]').every(button => button.textContent.includes('/')), 'miniatures et PV actuels / maximum visibles')
   for (const selector of ['#team-description', '#team-count']) {
@@ -102,6 +114,8 @@ try {
   frame.style.width = '100%'; frame.style.height = '820px'
   get('#start-mission').click()
   await until(() => ready() && !get('.app-shell').hidden, 'déploiement prêt')
+  const deployedTerrain = api.game.map.flat().map(tile => [String(tile.groundTypeID), String(tile.buildingID)])
+  check(JSON.stringify(terrainPreview) === JSON.stringify(deployedTerrain), 'terrain et ponts de l’aperçu correspondent exactement au déploiement joué')
   check(api.game.pendingDeployment.length === 2 && api.game.pendingDeployment.every(unit => save().units.some(owned => owned.id === unit.rosterId)), 'exactement deux exemplaires possédés au déploiement')
   report('Sélection visuelle possédée, PV, sélection explicite, groupes réduits et affichage mobile')
 

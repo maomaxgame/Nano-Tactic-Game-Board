@@ -18,7 +18,7 @@ window.renderMissionCard = (id, difficulty) => {
   game.secondaryObjective.id = 'masterpiece'
   screen.open([{ region: WORLD_REGIONS[0], game }])
   document.querySelector('.world-capital[data-mission="true"]').click()
-  return { objective: OBJECTIVES.find(item => item.id === id), primary: missionObjective(game), secondary: SECONDARY_OBJECTIVES.find(item => item.id === game.secondaryObjective.id).label }
+  return { game, objective: OBJECTIVES.find(item => item.id === id), primary: missionObjective(game), secondary: SECONDARY_OBJECTIVES.find(item => item.id === game.secondaryObjective.id).label }
 }
 </script>
 </html>

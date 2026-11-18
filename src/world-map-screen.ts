@@ -7,6 +7,7 @@ import { BOSS_UNLOCK_COMBATS, BUILDING_DEFENSE_DIFFICULTIES, OBJECTIVES } from '
 import { SECONDARY_OBJECTIVES } from './game'
 import { missionObjective } from './interaction'
 import { getMissionRewards } from './economy'
+import { missionTerrainPreview } from './mission-preview'
 import { createClinicPanel } from './clinic-panel'
 import { createBarracksPanel } from './barracks-panel'
 import { createShopPanel } from './shop-panel'
@@ -67,8 +68,12 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         </div>
         <div class="world-card-heading"><span class="world-objective-emblem" id="world-objective-emblem" aria-hidden="true"></span><div><p class="world-eyebrow" id="world-objective-mode"></p><h2 id="world-card-title"></h2></div></div>
         <p class="world-difficulty" id="world-difficulty"></p>
-        <div class="world-card-body" tabindex="0" role="region" aria-label="Objectifs et gains possibles">
+        <div class="world-card-body" tabindex="0" role="region" aria-label="Objectifs, terrain et gains possibles">
           <dl><div class="world-brief world-brief--primary"><dt>Objectif principal</dt><dd id="world-primary"></dd></div><div class="world-brief"><dt>Objectif secondaire</dt><dd id="world-secondary"></dd></div></dl>
+          <details id="world-terrain-preview" class="world-terrain-preview">
+            <summary>Aperçu du terrain</summary>
+            <div class="world-terrain-content"></div>
+          </details>
           <section class="world-rewards" aria-labelledby="world-rewards-title">
             <h3 id="world-rewards-title">Gains possibles · en cas de victoire</h3>
             <dl><div><dt>Objectif principal</dt><dd id="world-reward-primary"></dd></div><div><dt>Bonus secondaire</dt><dd id="world-reward-secondary"></dd></div><div><dt>Bâtiment sauvé</dt><dd id="world-reward-building"></dd></div></dl>
@@ -80,6 +85,8 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     </main>`
   const screen = host.querySelector<HTMLElement>('#world-map-screen')!
   const card = host.querySelector<HTMLElement>('#world-mission-card')!
+  const preview = card.querySelector<HTMLDetailsElement>('#world-terrain-preview')!
+  const previewContent = preview.querySelector<HTMLElement>('.world-terrain-content')!
   const points = Array.from(host.querySelectorAll<HTMLButtonElement>('.world-capital'))
   const image = host.querySelector<HTMLImageElement>('#world-map-image')!
   const clinicButton = host.querySelector<HTMLButtonElement>('#world-clinic')!
@@ -243,6 +250,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   function closeCard(restoreFocus = false) {
     if (restoreFocus) anchor?.focus({ preventScroll: true })
     card.hidden = true
+    preview.open = false
     points.forEach(point => point.setAttribute('aria-expanded', 'false'))
   }
 
@@ -285,6 +293,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
   function showCard(point: HTMLButtonElement) {
     const mission = missions.find(item => item.region.id === point.dataset.region)
     if (!mission) return
+    if (selected !== mission) {
+      preview.open = false
+      previewContent.replaceChildren()
+    }
     selected = mission
     anchor = point
     const { game, region } = mission
@@ -321,6 +333,10 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
       host.querySelector<HTMLButtonElement>(event.key === 'Tab' ? '#world-card-close' : '#world-launch')!.focus()
     })
   }
+  preview.addEventListener('toggle', () => {
+    if (preview.open && selected && !previewContent.firstElementChild) previewContent.innerHTML = missionTerrainPreview(selected.game)
+    positionCard()
+  })
   host.querySelector('#world-card-close')!.addEventListener('click', () => closeCard(true))
   host.querySelector('#world-launch')!.addEventListener('click', () => { if (selected) choose(selected) })
   host.querySelector('#world-back')!.addEventListener('click', back)
@@ -404,6 +420,11 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
         host.querySelector<HTMLButtonElement>('#world-back')!.focus({ preventScroll: true })
       }
     },
-    close() { stopServiceReveal(); closePanels(); host.hidden = true },
+    close() {
+      stopServiceReveal()
+      closePanels()
+      host.hidden = true
+      preview.open = false
+    },
   }
 }
