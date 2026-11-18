@@ -429,7 +429,7 @@ function directionSymbol(from: Position, to: Position): string {
   return y === 0 ? (x > 0 ? '→' : '←') : x === 0 ? (y > 0 ? '↓' : '↑') : y > 0 ? (x > 0 ? '↘' : '↙') : (x > 0 ? '↗' : '↖')
 }
 
-function renderFriendlyUnits(map: GameCell[][]) {
+function renderFriendlyUnits(map: GameCell[][], preview: ReturnType<typeof previewUnit>) {
   const focused = unitRoster.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null
   const units = [...game.pendingDeployment.map(unit => ({ unit, position: null as Position | null })),
     ...map.flatMap((cells, row) => cells.flatMap((cell, column) => cell.unit?.teamID === 0 ? [{ unit: cell.unit, position: { row, column } }] : []))]
@@ -437,6 +437,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
   const canSelect = !playback.busy && game.turn === 0 && game.winner === null
   const current = game.pendingDeployment[0] ?? (selected && map[selected.row]?.[selected.column]?.unit)
   const friendly = current?.teamID === 0 ? current : null
+  const selectedCanAct = Boolean(canSelect && selected && friendly && canUnitStillAct(game, selected))
   const movementIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 2h8v9l3 3 4 1v7H3v-8l3-3Z" fill="#080b0d" stroke="#c6d0cf" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 5h4m-4 3h4m-4 3h4M3 19h18" fill="none" stroke="#c6d0cf" stroke-width="1.4"/></svg>'
   const actionIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="#ff7b75" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="#ff7b75"/></svg>'
   const status = (unit: NonNullable<GameCell['unit']>) => unit.unitID === 6 ? '<span class="unit-actions">Escorte automatique</span>' : game.phase === 'deployment' && unit.unitID === 5 ? '<span class="unit-actions">Civil à protéger</span>' : game.phase === 'deployment'
@@ -446,7 +447,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
     const stats = UNIT_STATS[unit.unitID]
     const maximum = unitMaxHealth(unit)
     const selectable = canSelect && unit.unitID !== 6 && (game.phase !== 'deployment' || unit.unitID <= 4) && (!game.pendingDeployment.length || unit === current)
-    const available = selectable && position !== null && canUnitStillAct(game, position)
+    const available = selectable && position !== null && (unit === friendly ? selectedCanAct : canUnitStillAct(game, position))
     const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
     return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-available="${available}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
       <span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
@@ -464,7 +465,7 @@ function renderFriendlyUnits(map: GameCell[][]) {
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false
   document.querySelector<HTMLElement>('#selected-unit-detail')!.innerHTML = current
     ? `<span class="tile-piece army-piece army-piece--selected piece-unit-${current.unitID} piece-team-${current.teamID}" aria-hidden="true"></span><span class="unit-team">${current.teamID === 0 ? 'Allié' : 'Ennemi'}</span><strong>${UNIT_STATS[current.unitID].name}</strong>${current.teamID === 1 ? `<span class="unit-vitals">${current.health} / ${unitMaxHealth(current)} PV</span>` : ''}<span class="unit-mobility">↗ ${unitMovement(current)} cases${current.unitID === 4 ? ' · Portée 4' : ''}</span><span class="unit-damage">Dégâts : ${unitDamageText(current)}</span><p class="unit-description">${['Contact : dégâts et poussée.', 'Tir en ligne. Premier obstacle touché.', 'Explosion en croix. Attention aux alliés.', 'Pousse d’une case. Collision : dégâts.', 'Soin +2 PV. Poison pendant 3 tours.', 'Déplacement : 1 case. Action : pousse une unité au contact.', 'Déplacement automatique : 1 case avant les ennemis. Protégez la cible jusqu’à l’extraction.', 'Contact : 5 dégâts et poussée.', 'Tir en ligne : 4 dégâts.', 'Grenade : 3 dégâts au centre, 2 dans un rayon de 2 cases.'][attackUnitID(current)]}</p>${current.teamID === 0 ? upgradeBadges(current) : ''}${unitEffectsText(current) ? `<span class="unit-effects${current.poisonTurns ? ' unit-effects--poison' : ''}">${unitEffectsText(current)}</span>` : ''}` : ''
-  document.querySelector<HTMLElement>('#aim-hint')!.textContent = current?.teamID === 1 ? 'Inspection uniquement · Déplacements en pointillés, portée en rouge.'
+  const defaultHint = current?.teamID === 1 ? 'Inspection uniquement · Déplacements en pointillés, portée en rouge.'
     : game.phase === 'deployment' ? 'Case libre : placer. Allié : échanger.'
     : friendly?.unitID === 6 ? 'Cible alliée automatique. Prochain mouvement indiqué sur la carte.'
       : friendly?.attacked ? ''
@@ -472,6 +473,15 @@ function renderFriendlyUnits(map: GameCell[][]) {
         : friendly?.unitID === 4 ? 'Allié : soigner. Ennemi : empoisonner. Contact : sans fléchette. Échap : annuler.'
           : friendly?.unitID === 1 || friendly?.unitID === 2 ? 'Choisissez une cible. Allié : appui long, Maj-clic ou A. Échap : annuler.'
             : 'Choisissez une cible. Échap : annuler.'
+  let hint = defaultHint
+  if (canSelect && game.phase === 'battle' && friendly && friendly.unitID !== 6 && !friendly.attacked) {
+    if (!selectedCanAct) hint = friendly.moved ? 'Aucune cible à portée. Choisissez un autre allié.' : 'Aucune destination ni action. Choisissez un autre allié.'
+    else if (!friendly.moved && !preview.moves.length) hint = 'Aucune destination. Validez votre case pour agir.'
+    else if (friendly.moved && !preview.targets.length) hint = 'Validez la cible d’escorte adjacente pour lui parler.'
+  }
+  const aimHint = document.querySelector<HTMLElement>('#aim-hint')!
+  aimHint.textContent = hint
+  aimHint.toggleAttribute('data-priority', hint !== defaultHint)
 }
 
 unitRoster.addEventListener('click', (event) => {
@@ -1087,7 +1097,7 @@ function renderMap(focus?: Position) {
   table.setAttribute('aria-busy', String(playback.busy))
   renderConnections(plans)
   renderEnemyOrder()
-  renderFriendlyUnits(displayedMap)
+  renderFriendlyUnits(displayedMap, preview)
   mapScroll.scrollTop = scrollTop
   mapScroll.scrollLeft = scrollLeft
   if (focusCell) table.querySelector<HTMLButtonElement>(`[data-row="${focusCell.row}"][data-column="${focusCell.column}"]`)?.focus({ preventScroll: true })

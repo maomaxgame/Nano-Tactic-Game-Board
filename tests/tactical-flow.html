@@ -103,10 +103,36 @@ try {
   cell(1, 0).click()
   await until(ready, 'player move')
   check(!roster().querySelector('.roster-availability'), 'moved Cutter without a target must not be marked available')
+  check(get('#aim-hint').textContent.includes('Aucune cible à portée'), 'moved Cutter without a target needs a truthful hint')
+  frame.style.width = '320px'
+  frame.style.height = '640px'
+  await new Promise(win.requestAnimationFrame)
+  const hintBounds = get('#aim-hint').getBoundingClientRect()
+  const detailBounds = get('#selected-unit').getBoundingClientRect()
+  check(hintBounds.width > 0 && hintBounds.left >= 0 && hintBounds.right <= 320
+    && hintBounds.top >= detailBounds.top && hintBounds.bottom <= detailBounds.bottom, 'the no-target hint must stay visible inside the compact card')
+  frame.style.width = '100%'
+  frame.style.height = '800px'
   check(roster().textContent.includes('Déplacement utilisé') && roster().querySelector('[data-action]').getAttribute('aria-label') === 'Action non utilisée', 'movement must update only movement state')
   get('#undo-move').click()
   check(win.fixtureGame.map[1][1].unit === player && roster().textContent.includes('Déplacement non utilisé'), 'undo must restore displayed movement availability')
   check(roster().querySelector('.roster-availability'), 'undo must restore legal movement availability')
+  const blocked = [[0, 1], [1, 0], [2, 1], [1, 2]].map(([row, column]) => {
+    const tile = win.fixtureGame.map[row][column]
+    return { tile, groundTypeID: tile.groundTypeID, unit: tile.unit }
+  })
+  for (const { tile } of blocked) Object.assign(tile, { groundTypeID: 4, unit: null })
+  win.fixtureRender()
+  check(get('#aim-hint').textContent.includes('Aucune destination ni action'), 'a surrounded Cutter needs no-destination guidance')
+  const enemySource = win.fixtureGame.map.flat().find(tile => tile.unit?.teamID === 1)
+  const enemy = enemySource.unit
+  enemySource.unit = null
+  Object.assign(blocked[0].tile, { groundTypeID: 2, unit: enemy })
+  win.fixtureRender()
+  check(get('#aim-hint').textContent.includes('Validez votre case pour agir'), 'a trapped Cutter can stay to use its adjacent target')
+  enemySource.unit = enemy
+  for (const { tile, groundTypeID, unit } of blocked) Object.assign(tile, { groundTypeID, unit })
+  win.fixtureRender()
   get('#unit-roster [data-unit-id="0"]').click()
   check(get('#selected-unit').hidden && all('#unit-roster button').length === 4, 'deselection clears card while keeping roster')
   get('#unit-roster [data-unit-id="2"]').click()

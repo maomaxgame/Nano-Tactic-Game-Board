@@ -261,8 +261,8 @@ try {
   const escort = escortPosition()
   const soldiers = game.map.flatMap((row, r) => row.flatMap((tile, c) => tile.unit?.teamID === 0 && tile.unit.unitID <= 4 ? [{ row: r, column: c }] : []))
   const soldier = soldiers[0]
-  const adjacent = [{ row: escort.row + 1, column: escort.column }, { row: escort.row - 1, column: escort.column }, { row: escort.row, column: escort.column - 1 }, { row: escort.row, column: escort.column + 1 }]
-    .find(position => JSON.stringify(position) !== JSON.stringify(game.mission.escortRoute[1]) && game.map[position.row]?.[position.column]?.unit === null && game.map[position.row][position.column].buildingHealth === null && ![1, 4].includes(game.map[position.row][position.column].groundTypeID))
+  const neighbors = ({ row, column }) => [{ row: row + 1, column }, { row: row - 1, column }, { row, column: column - 1 }, { row, column: column + 1 }]
+  const adjacent = neighbors(escort).find(position => JSON.stringify(position) !== JSON.stringify(game.mission.escortRoute[1]) && game.map[position.row]?.[position.column]?.unit === null && game.map[position.row][position.column].buildingHealth === null && ![1, 4].includes(game.map[position.row][position.column].groundTypeID))
   check(adjacent, 'case praticable adjacente à la cible dans la zone ennemie')
   // Place the speaker near the distant escort; dialogue and all subsequent actions use the real UI.
   game.map[adjacent.row][adjacent.column].unit = game.map[soldier.row][soldier.column].unit
@@ -270,7 +270,13 @@ try {
   cell(escort).click()
   const speaker = adjacent
   check(doc.querySelectorAll('.escort-route').length === game.mission.escortRoute.length && !game.mission.escortActive && game.mission.nextWaveTurn === null, 'trajet complet visible, escorte inactive et aucun renfort avant discussion')
+  // Isolate dialogue from any adjacent enemies the opening turn spawned.
+  const nearbyEnemies = neighbors(speaker).map(({ row, column }) => game.map[row]?.[column])
+    .filter(tile => tile?.unit?.teamID === 1).map(tile => ({ tile, unit: tile.unit }))
+  for (const { tile } of nearbyEnemies) tile.unit = null
   win.fixtureValidateMovement(speaker.row, speaker.column)
+  check(get('#aim-hint').textContent.includes('cible d’escorte adjacente'), 'le cartouche indique le dialogue lorsqu’il reste la seule action')
+  for (const { tile, unit } of nearbyEnemies) tile.unit = unit
   cell(escort).click()
   check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')

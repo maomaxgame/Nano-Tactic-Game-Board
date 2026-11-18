@@ -591,6 +591,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
   .army-piece { flex-basis: 27px; width: 27px; height: 34px; }
   .unit-actions { font-size: 10px; }
   .selected-unit { left: 12px; bottom: 134px; width: max(160px, calc((100% - 36px) / 2)); max-height: max(90px, calc((100dvh - var(--roster-top, 145px) - 150px) * .6)); padding: 9px; }
+  .selected-unit:not([hidden]):has(> .aim-hint[data-priority]) { display: flex; flex-direction: column; }
+  .selected-unit > .aim-hint[data-priority] { order: -1; flex-shrink: 0; margin: 0 0 6px; }
   .army-piece--selected { width: 34px; height: 40px; }
   .app-shell:has(.selected-unit:not([hidden])) .context-feedback { left: auto; right: 12px; bottom: 122px; max-width: min(170px, calc(100% - 196px)); }
   .deployment-panel { bottom: 122px; left: auto; right: 12px; transform: none; width: min(170px, calc(100% - 196px)); font-size: 11px; }
