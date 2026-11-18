@@ -75,6 +75,36 @@ test('a surrounded player still has stationary movement available', () => {
   assert(engine.moveUnit(game, p(3, 0), p(3, 0)), 'surrounded unit can validate staying')
 })
 
+test('availability requires a reachable destination or a legal action from the current tile', () => {
+  const map = field()
+  const from = p(3, 0)
+  for (const { row, column } of [p(2, 0), p(4, 0), p(3, 1)]) map[row][column].groundTypeID = 4
+  const game = engine.createGame(map, () => 0)
+  assert(!engine.canUnitStillAct(game, from), 'a trapped Cutter cannot do anything by staying')
+  game.map[2][0].groundTypeID = 2
+  assert(engine.canUnitStillAct(game, from), 'a legal step alone is enough')
+  game.map[2][0].groundTypeID = 4
+  game.map[3][1].unit = game.map[3][11].unit
+  game.map[3][11].unit = null
+  assert(engine.canUnitStillAct(game, from), 'a trapped Cutter can stay and attack its neighbor')
+  assert(engine.moveUnit(game, from, from) && engine.canUnitStillAct(game, from), 'adjacent attack stays available after movement')
+  assert(engine.attack(game, from, p(3, 1)), 'commit the legal attack')
+  assert(!engine.canUnitStillAct(game, from), 'spent unit is unavailable')
+})
+
+test('a Medic with no movement left can act only if it has a legal target', () => {
+  const map = field()
+  map[3][0].unit!.unitID = 4
+  const game = engine.createGame(map, () => 0)
+  const from = p(3, 0)
+  const medic = game.map[3][0].unit!
+  assert(engine.moveUnit(game, from, from), 'validate movement before healing')
+  assert(!engine.canUnitStillAct(game, from), 'full health with no other target leaves no action')
+  medic.health--
+  assert(engine.canUnitStillAct(game, from), 'an injured Medic can heal itself')
+  assert(engine.endTurn(game) && !engine.canUnitStillAct(game, from), 'voluntary end turn clears availability')
+})
+
 // Catches per-camp stat drift and the previous fixed three-cell movement budget.
 test('both camps construct full health and move exactly their own role budget', () => {
   for (const teamID of [0, 1] as const) for (const [unitID, health, movement] of [[0, 5, 5], [1, 7, 3], [2, 6, 2], [3, 10, 4], [4, 4, 3]] as const) {

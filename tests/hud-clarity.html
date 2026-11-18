@@ -33,7 +33,8 @@ try {
   check(!get('#selected-unit .unit-hp') && !get('#selected-unit .unit-actions'), 'cartouche must not repeat health or readiness')
   check(get('#selected-unit-detail').textContent.includes('2 cases'), 'cartouche must retain movement distance')
   for (const indicator of all('#unit-roster [data-movement], #unit-roster [data-action]')) {
-    check(indicator.getAttribute('aria-label')?.includes('disponible'), 'compact readiness needs its full accessible meaning')
+    const expected = indicator.hasAttribute('data-movement') ? 'Déplacement non utilisé' : 'Action non utilisée'
+    check(indicator.getAttribute('aria-label') === expected, 'compact phase icons must expose the full accessible budget status')
   }
   check(all('#unit-roster [role="meter"]').length === all('#unit-roster button').length, 'every roster entry must retain exact accessible health')
   check(roster(2).getBoundingClientRect().height < 66, 'roster cards must be more compact than the original 66px minimum')
@@ -73,6 +74,8 @@ try {
     for (const card of all('#unit-roster button')) {
       const cardBounds = card.getBoundingClientRect()
       check(cardBounds.width === expectedRosterWidth - (width <= 620 ? 14 : 20) && cardBounds.height === (width <= 620 ? 56 : 58), 'phase icons must preserve original card dimensions')
+      const available = card.querySelector('.roster-availability')?.getBoundingClientRect()
+      check(available && available.left >= cardBounds.left && available.right <= cardBounds.right, 'availability marker must fit inside the compact card')
       for (const indicator of card.querySelectorAll('[data-movement], [data-action]')) {
         const slot = indicator.getBoundingClientRect(), icon = indicator.querySelector('svg')?.getBoundingClientRect()
         check(slot.width === 28 && slot.height === 12 && icon && icon.width === 12 && icon.height === 12, 'responsive phase icons must retain status-slot dimensions')

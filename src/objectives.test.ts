@@ -577,6 +577,18 @@ test('adjacent escort dialogue uses phase-two action exactly once and prevents m
   assert(!talk(game) && !engine.canUndoMovement(game), 'dialogue cannot repeat or be undone')
 })
 
+test('a trapped soldier can still act by staying and speaking to an inactive escort', () => {
+  const game = mission('escort')
+  const from = p(0, 0), escort = p(0, 1)
+  game.map[1][0].groundTypeID = 4
+  game.map[0][1].groundTypeID = 4
+  assert(reachableCells(game, from).length === 0, 'fixture has no reachable movement')
+  assert(!engine.canUnitStillAct(game, escort), 'automatic escort is never manually available')
+  assert(engine.canUnitStillAct(game, from), 'stay unlocks the adjacent dialogue')
+  assert(moveUnit(game, from, from) && engine.canUnitStillAct(game, from), 'dialogue remains available after staying')
+  assert(talk(game, from, escort) && !engine.canUnitStillAct(game, from), 'activating the escort spends the only action')
+})
+
 test('ordinary escort click activates dialogue while the NPC remains uncontrollable', () => {
   const game = mission('escort')
   assert(reachableCells(game, p(0, 1)).length === 0 && attackRange(game, p(0, 1)).length === 0, 'NPC has no manual move or attack')

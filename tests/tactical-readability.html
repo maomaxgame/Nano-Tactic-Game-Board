@@ -39,7 +39,9 @@ try {
       check(!/[12]/.test(visible.textContent), 'phase indicators must not display numbers 1 or 2')
       const used = (indicator.dataset.movement ?? indicator.dataset.action) === 'used'
       check(visible.textContent.includes('✓') === used, 'only used phases must show their completion check')
-      check(indicator.title === indicator.getAttribute('aria-label') && indicator.title.endsWith(used ? (indicator.hasAttribute('data-movement') ? 'utilisé' : 'utilisée') : 'disponible'), 'phase tooltips and accessible names must retain available/used meaning')
+      const movement = indicator.hasAttribute('data-movement')
+      const label = `${movement ? 'Déplacement' : 'Action'} ${used ? '' : 'non '}${movement ? 'utilisé' : 'utilisée'}`
+      check(indicator.title === label && indicator.getAttribute('aria-label') === label, 'phase tooltips and accessible names must describe whether the phase was spent')
       const icon = indicator.querySelector('svg'), bounds = icon?.getBoundingClientRect()
       check(icon?.getAttribute('aria-hidden') === 'true' && bounds.width === 12 && bounds.height === 12, 'each phase needs a visible decorative icon fitted to its existing line')
       const slot = indicator.getBoundingClientRect()

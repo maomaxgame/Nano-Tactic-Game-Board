@@ -822,7 +822,15 @@ export function previewUnit(game: Game, from: Position): { moves: Position[], ra
 
 export function unitStatus(unit: GameUnit): string {
   if (unit.unitID === 6) return 'Escorte automatique'
-  return unit.moved ? (unit.attacked ? 'Deux phases terminées' : 'Action disponible') : (unit.attacked ? 'Action utilisée' : 'Déplacement disponible')
+  return unit.moved ? (unit.attacked ? 'Deux phases terminées' : 'Action non utilisée') : (unit.attacked ? 'Action utilisée' : 'Déplacement non utilisé')
+}
+
+export function canUnitStillAct(game: Game, from: Position): boolean {
+  const unit = game.map[from.row]?.[from.column]?.unit
+  if (game.phase !== 'battle' || game.turn !== 0 || game.winner !== null || unit?.teamID !== 0 || unit.unitID === 6 || unit.attacked) return false
+  // A unit can stay on its tile to unlock an action, even when surrounded.
+  return movementOptions(game, from).length > 0 || attackableCells(game, from).length > 0
+    || unit.unitID <= 4 && neighbors(from).some(to => isEscortTalkTarget(game, from, to))
 }
 
 export function hasAvailableActions(game: Game): boolean {
@@ -1075,10 +1083,14 @@ export function endTurn(game: Game): boolean {
 
 export function canTalkToEscort(game: Game, from: Position, to: Position): boolean {
   const unit = game.map[from.row]?.[from.column]?.unit
+  return game.phase === 'battle' && game.turn === 0 && game.winner === null
+    && unit?.teamID === 0 && unit.unitID <= 4 && unit.moved && !unit.attacked
+    && isEscortTalkTarget(game, from, to)
+}
+
+function isEscortTalkTarget(game: Game, from: Position, to: Position): boolean {
   const target = game.map[to.row]?.[to.column]?.unit
   return game.mission.objective === 'escort' && !game.mission.escortActive
-    && game.phase === 'battle' && game.turn === 0 && game.winner === null
-    && unit?.teamID === 0 && unit.unitID <= 4 && unit.moved && !unit.attacked
     && target?.unitID === 6 && target.teamID === 0 && distance(from, to) === 1
 }
 

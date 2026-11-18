@@ -1,7 +1,7 @@
 import { upgradeBadges } from './upgrade-badges'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, canUnitStillAct, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, teamUnitStatistics, unitDamageText, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -440,22 +440,24 @@ function renderFriendlyUnits(map: GameCell[][]) {
   const actionIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="#ff7b75" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="#ff7b75"/></svg>'
   const status = (unit: NonNullable<GameCell['unit']>) => unit.unitID === 6 ? '<span class="unit-actions">Escorte automatique</span>' : game.phase === 'deployment' && unit.unitID === 5 ? '<span class="unit-actions">Civil à protéger</span>' : game.phase === 'deployment'
     ? `<span class="unit-actions">${game.pendingDeployment.includes(unit) ? unit === current ? 'À placer maintenant' : 'En attente de placement' : 'Déployée'}</span>`
-    : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}" role="img" aria-label="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}" title="${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}">${movementIcon}${unit.moved ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.moved ? 'Déplacement utilisé' : 'Déplacement disponible'}</span></span><span data-action="${unit.attacked ? 'used' : 'ready'}" role="img" aria-label="${unit.attacked ? 'Action utilisée' : 'Action disponible'}" title="${unit.attacked ? 'Action utilisée' : 'Action disponible'}">${actionIcon}${unit.attacked ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.attacked ? 'Action utilisée' : 'Action disponible'}</span></span></span>`
+    : `<span class="unit-actions"><span data-movement="${unit.moved ? 'used' : 'ready'}" role="img" aria-label="${unit.moved ? 'Déplacement utilisé' : 'Déplacement non utilisé'}" title="${unit.moved ? 'Déplacement utilisé' : 'Déplacement non utilisé'}">${movementIcon}${unit.moved ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.moved ? 'Déplacement utilisé' : 'Déplacement non utilisé'}</span></span><span data-action="${unit.attacked ? 'used' : 'ready'}" role="img" aria-label="${unit.attacked ? 'Action utilisée' : 'Action non utilisée'}" title="${unit.attacked ? 'Action utilisée' : 'Action non utilisée'}">${actionIcon}${unit.attacked ? '<span aria-hidden="true">✓</span>' : ''}<span class="sr-only">${unit.attacked ? 'Action utilisée' : 'Action non utilisée'}</span></span></span>`
   unitRoster.innerHTML = units.map(({ unit, position }) => {
     const stats = UNIT_STATS[unit.unitID]
     const maximum = unitMaxHealth(unit)
     const selectable = canSelect && unit.unitID !== 6 && (game.phase !== 'deployment' || unit.unitID <= 4) && (!game.pendingDeployment.length || unit === current)
+    const available = selectable && position !== null && canUnitStillAct(game, position)
     const phase = game.phase === 'deployment' ? 'deployment' : !unit.moved ? 'movement' : unit.attacked ? 'done' : 'action'
-    return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
+    return `<li><button class="roster-unit" type="button" data-phase="${phase}" data-available="${available}" data-unit-id="${unit.unitID}" data-army-row="${position?.row ?? ''}" data-army-column="${position?.column ?? ''}" aria-pressed="${unit === friendly}"${selectable ? '' : ' disabled'}>
       <span class="tile-piece army-piece piece-unit-${unit.unitID} piece-team-0" aria-hidden="true"></span>
       <span class="roster-info"><span class="roster-summary">
         <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health}/${maximum}</span></span>
-        ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>' : ''}
+        ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>'
+          : available ? '<span class="roster-availability" role="img" aria-label="Peut agir" title="Peut agir">▶</span>' : ''}
       </span>${status(unit)}${upgradeBadges(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused.unitId}"][data-army-row="${focused.armyRow}"][data-army-column="${focused.armyColumn}"]`)?.focus({ preventScroll: true })
-  document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : 'Vos unités'
+  document.querySelector<HTMLElement>('#army-status')!.textContent = game.phase === 'deployment' ? 'Placement des unités' : game.turn === 1 ? 'Tour ennemi' : unitRoster.querySelector('.roster-availability') ? 'Vos unités · ▶ Peut agir' : 'Vos unités'
   selectedPanel.hidden = !current || game.winner !== null
   selectedPanel.dataset.team = String(current?.teamID ?? '')
   if (!playback.busy && (!friendly || !friendly.moved || friendly.attacked)) aiming = false

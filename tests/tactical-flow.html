@@ -31,6 +31,7 @@ try {
   const all = (selector) => [...doc.querySelectorAll(selector)]
   const cell = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
   const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
+  const available = () => all('#unit-roster .roster-availability')
   const deployReady = () => win.fixtureGame.phase === 'deployment' && get('#map-table').getAttribute('aria-busy') === 'false'
   const placeArmy = () => { for (const row of [2, 4, 6, 8]) cell(row, 0).click() }
   check(get('#unit-roster'), 'friendly unit roster must exist')
@@ -41,6 +42,7 @@ try {
   check(win.fixtureErrors.length === 0, 'scrolling with a deployment ghost must preserve indicator layout without runtime errors')
   placeArmy()
   check(all('#unit-roster button').length === 4 && get('#selected-unit').hidden, 'all friendly units stay listed without a selected card')
+  check(available().length === 0, 'deployment must not display combat availability')
   check(get('#end-turn').disabled && get('#undo-move').disabled, 'combat controls must be locked during deployment')
   check(all('.tile--deployment').length > 0 && all('.tile--deployment').every(tile => Number(tile.firstElementChild.dataset.column) < 3), 'deployment cells must stay within existing left quarter')
   const player = win.fixtureGame.map[2][0].unit, health = player.health
@@ -77,6 +79,8 @@ try {
   check(win.fixtureGame.enemyIntents.some(intent => intent.attacker.unitID === 1 && intent.offset && !intent.resolved), 'enemy Rifle must announce its next attack')
   check(!get('#enemy-order').hidden && all('.tile--intent').length > 0, 'announced enemy actions must be visible for the first player turn')
   check(get('#start-battle').hidden && !get('#deployment-info').textContent, 'deployment controls must clear after confirmation')
+  check(available().length === 4 && available().every(label => !label.closest('button').disabled && label.getAttribute('aria-label') === 'Peut agir'), 'four playable allies must be marked and selectable')
+  check(!get('#end-turn').disabled, 'available allies must not block voluntary end turn')
   report('Commencer only positions enemies and announces their actions before player turn 1 without damage or a consumed round')
   get('#unit-roster [data-unit-id="3"]').click()
   const beforeRoster = JSON.stringify(win.fixtureGame)
@@ -95,12 +99,14 @@ try {
   cell(1, 1).click()
   check(!get('#selected-unit').hidden && get('#selected-unit').textContent.includes('Cutter'), 'selected friendly needs matching detail card')
   const roster = () => get('#unit-roster [data-unit-id="0"]')
-  check(roster().getAttribute('aria-pressed') === 'true' && roster().textContent.includes('Déplacement disponible'), 'selected roster entry must expose selection and move status')
+  check(roster().getAttribute('aria-pressed') === 'true' && roster().textContent.includes('Déplacement non utilisé'), 'selected roster entry must expose selection and move status')
   cell(1, 0).click()
   await until(ready, 'player move')
-  check(roster().textContent.includes('Déplacement utilisé') && roster().textContent.includes('Action disponible'), 'movement must update only movement state')
+  check(!roster().querySelector('.roster-availability'), 'moved Cutter without a target must not be marked available')
+  check(roster().textContent.includes('Déplacement utilisé') && roster().querySelector('[data-action]').getAttribute('aria-label') === 'Action non utilisée', 'movement must update only movement state')
   get('#undo-move').click()
-  check(win.fixtureGame.map[1][1].unit === player && roster().textContent.includes('Déplacement disponible'), 'undo must restore displayed movement availability')
+  check(win.fixtureGame.map[1][1].unit === player && roster().textContent.includes('Déplacement non utilisé'), 'undo must restore displayed movement availability')
+  check(roster().querySelector('.roster-availability'), 'undo must restore legal movement availability')
   get('#unit-roster [data-unit-id="0"]').click()
   check(get('#selected-unit').hidden && all('#unit-roster button').length === 4, 'deselection clears card while keeping roster')
   get('#unit-roster [data-unit-id="2"]').click()
@@ -118,6 +124,7 @@ try {
   await until(ready, 'empty forest grenade impact')
   check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, 'touch aim must ignite empty forest and spend action')
   check(get('#unit-roster [data-unit-id="2"]').textContent.includes('Action utilisée') && get('#attack-preview').hidden && !all('.tile--target').length, 'roster and aim availability must reflect committed attack')
+  check(!get('#unit-roster [data-unit-id="2"] .roster-availability'), 'spent ally must not remain available')
   report('Roster and selected card track selection, movement, undo, explicit touch aim and consumed actions')
 
   frame.style.width = '360px'
@@ -146,6 +153,12 @@ try {
   await until(ready, 'keyboard empty-cell grenade attack')
   check(win.fixtureGame.map[6][4].fireUntilRound !== undefined && win.fixtureGame.map[6][0].unit.attacked, `keyboard A must fire at a focused empty cell (focus ${doc.activeElement?.getAttribute('aria-label')}; feedback ${get('#action-feedback').textContent})`)
   report('Keyboard targeting fires at empty terrain with the same blast and action rules')
+  check(available().length > 0, 'other allies still have options before ending the turn')
+  get('#end-turn').click()
+  check(win.fixtureGame.turn === 1 && available().length === 0, 'voluntary end turn must clear availability during enemy playback')
+  await until(ready, 'next player turn after voluntary end')
+  check(available().length > 0, 'next player turn must restore legal availability')
+  report('Legal availability updates after movement, undo, attacks and turn changes')
   status.textContent = `${count} tactical flow checks passed`
   status.dataset.state = 'passed'
 } catch (error) {
