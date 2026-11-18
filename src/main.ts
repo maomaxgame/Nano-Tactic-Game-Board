@@ -316,6 +316,7 @@ document.querySelector<HTMLButtonElement>('#test-open-barracks')!.addEventListen
   testBarracks.open(event.currentTarget as HTMLElement)
 })
 let activeMissionId: string | null = null
+let activeMissionRun: string | undefined
 let setupMap = createScenario()
 let game = createGame(setupMap, Math.random, true)
 let selected: Position | null = null
@@ -1021,7 +1022,7 @@ function renderConnections(plans: EnemyAttackPreview[]) {
 }
 
 function renderMap(focus?: Position) {
-  if (campaignMode && game.winner !== null) playerProgress.completeMission(activeMissionId, game)
+  if (campaignMode && game.winner !== null) playerProgress.completeMission(activeMissionId, game, activeMissionRun)
   else if (game.winner !== null) serviceTestProgress?.completePracticeCombat(game)
   table.querySelector('.map-movement')?.remove()
   fitMap()
@@ -1410,7 +1411,7 @@ function startMatch(map: Cell[][], message: string, prepared?: import('./game').
   centerMap()
   mapScroll.focus({ preventScroll: true })
   sounds.play('confirm')
-  void presentArrivals().catch(console.error)
+  if (game.phase === 'deployment') void presentArrivals().catch(console.error)
 }
 
 function clearError() {
@@ -1560,14 +1561,16 @@ menuContinue.addEventListener('click', () => {
   const attempt = playerProgress.resumeMission()
   if (!attempt) { void openWorldMap(); sounds.play('confirm'); return }
   activeMissionId = attempt.id
+  activeMissionRun = attempt.run
   selectedWorldMission = null
   missionFromWorld = true
-  missionTeam = attempt.game.pendingDeployment.map(unit => unit.unitID)
+  missionTeam = attempt.team
   selectedObjective = attempt.game.mission.objective!
   selectedDifficulty = attempt.game.mission.difficulty!
   mainMenu.hidden = true
   appShell.hidden = false
-  startMatch(attempt.game.map, 'Mission reprise depuis son état initial. Placez vos unités.', attempt.game)
+  const message = attempt.game.phase === 'battle' ? `Mission reprise au début du tour ${attempt.game.playerTurn}.` : 'Mission reprise au déploiement. Placez vos unités.'
+  startMatch(attempt.game.map, message, attempt.game)
 })
 menuTest.addEventListener('click', () => {
   playerProgress.refresh()
@@ -1598,7 +1601,7 @@ async function openWorldMap(refresh = false) {
   }
   if (campaignMode && playerProgress.hasActiveMission) {
     worldOpenRequested = false
-    document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.'
+    document.querySelector<HTMLElement>('#new-unavailable')!.textContent = 'Une mission est déjà en cours. Utilisez Continuer pour la reprendre.'
     return
   }
   worldOpenRequested = true
@@ -1619,7 +1622,7 @@ async function openWorldMap(refresh = false) {
       worldScreen = createWorldMapScreen(worldMapHost, mission => {
         playerProgress.refresh()
         if (playerProgress.hasActiveMission) {
-          showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+          showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la reprendre.')
           return
         }
         if (campaignMode && playerProgress.completedCombats !== worldMissionCombatCount) {
@@ -1642,7 +1645,7 @@ async function openWorldMap(refresh = false) {
   }
   playerProgress.refresh()
   if (playerProgress.hasActiveMission) {
-    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la reprendre.')
     return
   }
   const progress = campaignMode ? playerProgress : getServiceTestProgress()
@@ -1775,7 +1778,7 @@ startMissionButton.addEventListener('click', () => {
   playerProgress.refresh()
   if (playerProgress.hasActiveMission) {
     teamDialog.close()
-    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la recommencer depuis son état initial.')
+    showMainMenu('Une mission est déjà en cours. Utilisez Continuer pour la reprendre.')
     return
   }
   if (campaignMode && playerProgress.completedCombats !== worldMissionCombatCount) {
@@ -1804,6 +1807,7 @@ startMissionButton.addEventListener('click', () => {
       return
     }
     activeMissionId = attempt.id
+    activeMissionRun = attempt.run
     initial = attempt.game
   } else activeMissionId = null
   teamDialog.close()
@@ -2197,6 +2201,7 @@ async function beginEnemyTurn(opening = false) {
     if (!await presentAction(effect, before)) return
   }
   if (game !== currentGame) return
+  if (campaignMode) playerProgress.saveTurnCheckpoint(activeMissionId, activeMissionRun, currentGame)
   feedback = game.winner === null ? opening ? 'À vous de jouer. Consultez les actions ennemies annoncées avant de terminer votre tour.' : 'Intentions ennemies annoncées. Sélectionnez une unité et préparez votre réponse.' : 'Mission terminée.'
   renderMap()
 }
@@ -2223,8 +2228,12 @@ newMatchButton.addEventListener('click', newBattle)
 document.querySelector<HTMLButtonElement>('#restart-match')!.addEventListener('click', () => {
   if (campaignMode) {
     if (game.winner !== null) return
-    const attempt = playerProgress.resumeMission()
-    if (attempt) startMatch(attempt.game.map, 'Mission recommencée. Placez vos unités avec leurs PV initiaux.', attempt.game)
+    const attempt = playerProgress.restartMission(activeMissionId)
+    if (attempt) {
+      activeMissionRun = attempt.run
+      missionTeam = attempt.team
+      startMatch(attempt.game.map, 'Mission recommencée. Placez vos unités avec leurs PV initiaux.', attempt.game)
+    }
     return
   }
   if (game.winner !== null && !playback.busy) return

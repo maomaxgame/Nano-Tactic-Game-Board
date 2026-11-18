@@ -1,4 +1,4 @@
-import { DAMAGE_CAUSES, planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit } from './game.js'
+import { battleHasResult, DAMAGE_CAUSES, planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit, type Position } from './game.js'
 import { MAX_DIMENSION } from './map.js'
 import { BOSS_UNLOCK_COMBATS, OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
@@ -9,9 +9,12 @@ export const PLAYER_SAVE_VERSION = 4
 export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, upgrades?: UpgradeSlots, inClinic?: true, clinicAdmissionId?: string }
 export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
 export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
-type MissionAttempt = { id: string, game: Game }
+type SavedIntent = Omit<Game['enemyIntents'][number], 'attacker'> & { position: Position }
+type TurnCheckpoint = Omit<Game, 'enemyIntents'> & { enemyIntents: SavedIntent[] }
+type SavedMission = { id: string, game: Game, run?: string, checkpoint?: TurnCheckpoint }
+type MissionAttempt = { id: string, game: Game, team: GameUnit['unitID'][], run?: string }
 type PlayerStorage = Pick<Storage, 'getItem' | 'setItem'>
-export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost' | 'won', coins: number, units: RosterUnit[], activeMission: MissionAttempt | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[], upgradeInventory: UpgradeInventory }
+export type PlayerSave = { version: typeof PLAYER_SAVE_VERSION, status: 'none' | 'active' | 'lost' | 'won', coins: number, units: RosterUnit[], activeMission: SavedMission | null, completedCombats: number, servicesRevealed: boolean, barracksStock: BarracksUnit[], upgradeInventory: UpgradeInventory }
 const emptySave = (): PlayerSave => ({ version: PLAYER_SAVE_VERSION, status: 'none', coins: 0, units: [], activeMission: null, completedCombats: 0, servicesRevealed: false, barracksStock: [], upgradeInventory: { protection: 0, power: 0, movement: 0 } })
 const integer = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -29,13 +32,15 @@ function validUnit(unit: GameUnit): boolean {
     && typeof unit.moved === 'boolean' && typeof unit.attacked === 'boolean')
 }
 
-function validInitialGame(game: Game, units: RosterUnit[]): boolean {
-  if (!game || game.campaign !== true || game.phase !== 'deployment' || game.winner !== null || game.turn !== 0
-    || game.playerTurn !== 1 || game.completedRounds !== 0 || game.resultReason !== null
-    || typeof game.protectBuildings !== 'boolean' || !Array.isArray(game.map)
+function positionOnMap(map: Game['map'], value: Position): boolean {
+  return Boolean(value && integer(value.row, 0, map.length - 1) && integer(value.column, 0, map[0].length - 1))
+}
+
+function validCampaignSnapshot(game: Pick<Game, 'map' | 'mission' | 'protectBuildings' | 'secondaryObjective'>): boolean {
+  if (typeof game.protectBuildings !== 'boolean' || !Array.isArray(game.map)
     || !integer(game.map.length, 10, MAX_DIMENSION) || !Array.isArray(game.map[0])
     || !integer(game.map[0].length, 12, MAX_DIMENSION)) return false
-  const position = (value: { row: number, column: number }) => value && integer(value.row, 0, game.map.length - 1) && integer(value.column, 0, game.map[0].length - 1)
+  const position = (value: Position) => positionOnMap(game.map, value)
   if (!game.map.every(row => Array.isArray(row) && row.length === game.map[0].length && row.every(cell => cell
     && (cell.destroyed === undefined || typeof cell.destroyed === 'boolean') && integer(cell.groundTypeID, 0, 4) && integer(cell.buildingID, 0, 3)
     && (cell.buildingHealth === null || integer(cell.buildingHealth, 0)) && (cell.unit === null || validUnit(cell.unit))))) return false
@@ -54,6 +59,14 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   if (failure !== undefined && (!failure || !game.secondaryObjective.failed || !DAMAGE_CAUSES.includes(failure.cause)
     || failure.unitID !== null && !integer(failure.unitID, 0, UNIT_STATS.length - 1)
     || !integer(failure.damage, 1) || typeof failure.defeated !== 'boolean')) return false
+  return true
+}
+
+function validInitialGame(game: Game, units: RosterUnit[]): boolean {
+  if (!game || game.campaign !== true || game.phase !== 'deployment' || game.winner !== null || game.turn !== 0
+    || game.playerTurn !== 1 || game.completedRounds !== 0 || game.resultReason !== null || !validCampaignSnapshot(game)) return false
+  const mission = game.mission
+  const position = (value: Position) => positionOnMap(game.map, value)
   const mapUnits = game.map.flat().flatMap(cell => cell.unit ? [cell.unit] : [])
   if (!mapUnits.some(unit => unit.teamID === 1) || mapUnits.some(unit => unit.teamID === 0 && unit.unitID <= 4)) return false
   if (mission.objective!.startsWith('defend-building') || mission.objective === 'destroy-building') {
@@ -77,6 +90,60 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   return Array.isArray(game.pendingDeployment) && integer(game.pendingDeployment.length, 1, 4)
     && new Set(game.pendingDeployment.map(unit => unit?.rosterId)).size === game.pendingDeployment.length
     && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && unit.maxHealth === undefined && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && JSON.stringify(owned.upgrades ?? [null, null]) === JSON.stringify(unit.upgrades ?? [null, null]) && !owned.inClinic))
+}
+
+function validTurnCheckpoint(checkpoint: TurnCheckpoint, initial: Game): boolean {
+  if (!checkpoint || checkpoint.campaign !== true || checkpoint.phase !== 'battle' || checkpoint.turn !== 0
+    || checkpoint.winner !== null || checkpoint.resultReason !== null
+    || !integer(checkpoint.playerTurn, 1) || checkpoint.completedRounds !== checkpoint.playerTurn - 1
+    || !Array.isArray(checkpoint.pendingDeployment) || checkpoint.pendingDeployment.length
+    || !Array.isArray(checkpoint.movementHistory) || checkpoint.movementHistory.length
+    || !Array.isArray(checkpoint.waveReport) || !checkpoint.waveReport.every(entry => typeof entry === 'string')
+    || !validCampaignSnapshot(checkpoint) || checkpoint.map.length !== initial.map.length
+    || checkpoint.map[0].length !== initial.map[0].length || checkpoint.protectBuildings !== initial.protectBuildings
+    || checkpoint.secondaryObjective.id !== initial.secondaryObjective.id) return false
+  const { map, mission } = checkpoint
+  const position = (at: Position) => positionOnMap(map, at)
+  const original = initial.mission
+  if (mission.kind !== original.kind || mission.objective !== original.objective || mission.difficulty !== original.difficulty
+    || mission.turnLimit !== original.turnLimit
+    || JSON.stringify(mission.targetBuilding) !== JSON.stringify(original.targetBuilding)
+    || JSON.stringify(mission.extraction) !== JSON.stringify(original.extraction)
+    || JSON.stringify(mission.escortRoute) !== JSON.stringify(original.escortRoute)) return false
+  if (mission.objective === 'escort' && (typeof mission.escortActive !== 'boolean'
+    || !integer(mission.escortRouteIndex, 0, original.escortRoute!.length - 1))) return false
+  if (mission.objective === 'boss' && (!mission.arena || !integer(mission.arena.nextDestructionTurn, checkpoint.playerTurn)
+    || !Array.isArray(mission.arena.threatened) || !mission.arena.threatened.every(position))) return false
+
+  const actors = new Set<string>()
+  const optionalRound = (value: number | undefined) => value === undefined || integer(value, 1)
+  for (const cell of map.flat()) {
+    const unit = cell.unit
+    if (!optionalRound(cell.fireUntilRound)) return false
+    if (!unit) continue
+    if ((unit.darts !== undefined && !integer(unit.darts, 0, 3))
+      || (unit.poisonDamage !== undefined && !integer(unit.poisonDamage, 1))
+      || (unit.poisonTurns !== undefined && (!integer(unit.poisonTurns, 1, 3) || !unit.poisonDamage))
+      || ![unit.lastPoisonRound, unit.burnUntilRound, unit.lastBurnRound].every(optionalRound)) return false
+    if (unit.teamID !== 0 || unit.unitID > 4) continue
+    const deployed = initial.pendingDeployment.find(owned => owned.rosterId === unit.rosterId)
+    if (!deployed || !unit.rosterId || actors.has(unit.rosterId) || unit.unitID !== deployed.unitID
+      || unit.maxHealth !== undefined || unit.moved || unit.attacked
+      || JSON.stringify(unit.upgrades) !== JSON.stringify(deployed.upgrades)) return false
+    actors.add(unit.rosterId)
+  }
+  if (!actors.size || !Array.isArray(checkpoint.enemyIntents)
+    || battleHasResult({ ...checkpoint, enemyIntents: [] })) return false
+  const intentActors = new Set<GameUnit>()
+  return checkpoint.enemyIntents.every((intent, index) => {
+    if (!intent || !position(intent.position) || intent.order !== index + 1 || intent.resolved !== false) return false
+    const actor = map[intent.position.row][intent.position.column].unit
+    if (!actor || actor.teamID !== 1 || intentActors.has(actor)) return false
+    intentActors.add(actor)
+    const offset = intent.offset
+    return offset === null || Boolean(offset && integer(offset.row, -map.length + 1, map.length - 1)
+      && integer(offset.column, -map[0].length + 1, map[0].length - 1))
+  })
 }
 
 export class PlayerProgress {
@@ -166,6 +233,12 @@ export class PlayerProgress {
         this.corrupt = true
         return
       }
+      const attempt = save.activeMission
+      if (attempt?.run !== undefined && !identifier(attempt.run)) {
+        delete attempt.run
+        delete attempt.checkpoint
+      }
+      if (attempt?.checkpoint !== undefined && !validTurnCheckpoint(attempt.checkpoint, attempt.game)) delete attempt.checkpoint
       this.state = { version: PLAYER_SAVE_VERSION, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission, completedCombats: save.completedCombats, servicesRevealed: save.servicesRevealed, barracksStock: save.barracksStock, upgradeInventory: { ...inventory } }
       this.corrupt = false
       if (legacy) this.write()
@@ -347,13 +420,58 @@ export class PlayerProgress {
   }
 
   resumeMission(): MissionAttempt | null {
-    if (!this.hasGame || !this.state.activeMission) return null
-    const attempt = structuredClone(this.state.activeMission)
-    attempt.game.enemyIntents = []
-    attempt.game.movementHistory = []
-    attempt.game.waveReport = []
-    planEnemyAttacks(attempt.game)
-    return attempt
+    const attempt = this.state.activeMission
+    if (!this.hasGame || !attempt) return null
+    const team = attempt.game.pendingDeployment.map(unit => unit.unitID)
+    let game: Game
+    if (attempt.checkpoint) {
+      const checkpoint = structuredClone(attempt.checkpoint)
+      game = {
+        ...checkpoint,
+        enemyIntents: checkpoint.enemyIntents.map(({ position, offset, order, resolved }) => ({
+          attacker: checkpoint.map[position.row][position.column].unit!, offset, order, resolved,
+        })),
+      }
+    } else {
+      game = structuredClone(attempt.game)
+      game.enemyIntents = []
+      game.movementHistory = []
+      game.waveReport = []
+      planEnemyAttacks(game)
+    }
+    return { id: attempt.id, run: attempt.run, team, game }
+  }
+
+  saveTurnCheckpoint(id: string | null, run: string | undefined, game: Game): void {
+    if (id === null || !game.campaign || game.phase !== 'battle' || game.turn !== 0 || game.winner !== null) return
+    this.refresh()
+    const attempt = this.state.activeMission
+    if (!this.hasGame || !attempt || attempt.id !== id || attempt.run !== run
+      || (attempt.checkpoint?.playerTurn ?? 0) >= game.playerTurn) return
+    const positions = new Map<GameUnit, Position>()
+    for (const [row, cells] of game.map.entries()) for (const [column, { unit }] of cells.entries()) {
+      if (unit?.teamID === 1) positions.set(unit, { row, column })
+    }
+    const enemyIntents: SavedIntent[] = []
+    for (const { attacker, offset, order, resolved } of game.enemyIntents) {
+      const position = positions.get(attacker)
+      if (!position) return
+      enemyIntents.push({ position, offset, order, resolved })
+    }
+    const checkpoint = { ...game, enemyIntents }
+    if (!validTurnCheckpoint(checkpoint, attempt.game)) return
+    attempt.checkpoint = structuredClone(checkpoint)
+    this.write()
+  }
+
+  restartMission(id: string | null): MissionAttempt | null {
+    this.refresh()
+    const attempt = this.state.activeMission
+    if (!this.hasGame || !attempt || attempt.id !== id) return null
+    delete attempt.checkpoint
+    attempt.run = crypto.randomUUID()
+    this.write()
+    return this.resumeMission()
   }
 
   private advanceCombatServices() {
@@ -378,11 +496,11 @@ export class PlayerProgress {
     this.write()
   }
 
-  completeMission(id: string | null, game: Game): void {
+  completeMission(id: string | null, game: Game, run?: string): void {
     if (id === null || game.winner === null || game.campaign !== true) return
     this.refresh()
     const attempt = this.state.activeMission
-    if (!this.hasGame || !attempt || attempt.id !== id) return
+    if (!this.hasGame || !attempt || attempt.id !== id || attempt.run !== run) return
     const engaged = new Set(attempt.game.pendingDeployment.map(unit => unit.rosterId))
     const survivors = [...game.pendingDeployment, ...game.map.flat().flatMap(cell => cell.unit?.teamID === 0 ? [cell.unit] : [])]
     this.state.units = this.state.units.flatMap(owned => {

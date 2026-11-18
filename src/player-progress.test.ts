@@ -1,4 +1,4 @@
-import { createGame, deployUnit, deploymentCells, endTurn, runEnemyTurn, UNIT_STATS, type Game } from './game.js'
+import { createGame, deployUnit, deploymentCells, endTurn, runEnemyTurn, startBattle, UNIT_STATS, type Game } from './game.js'
 import { createExampleMap } from './map.js'
 import { PLAYER_SAVE_KEY, PlayerProgress } from './player-progress.js'
 
@@ -174,6 +174,68 @@ const replacementAttempt = activeReset.startMission(source, activeReset.units.ma
 const activeReplacementSave = activeResetStorage.getItem(PLAYER_SAVE_KEY)
 staleOwner.completeMission(abandoned.id, abandonedVictory)
 assert(activeResetStorage.getItem(PLAYER_SAVE_KEY) === activeReplacementSave && activeReset.resumeMission()?.id === replacementAttempt.id, 'old campaign cannot reward or consume the replacement campaign mission')
+
+const checkpointStorage = new MemoryStorage()
+const checkpointProgress = new PlayerProgress(checkpointStorage)
+checkpointProgress.reset(() => 0)
+const assaultSource = createGame(createExampleMap(), () => 0, true, 'destroy-building')
+const checkpointAttempt = checkpointProgress.startMission(assaultSource, checkpointProgress.units.slice(0, 2).map(unit => unit.id))
+const checkpointGame = checkpointAttempt.game
+while (checkpointGame.pendingDeployment.length) {
+  const position = deploymentCells(checkpointGame).find(({ row, column }) => checkpointGame.map[row][column].unit === null)!
+  assert(deployUnit(checkpointGame, null, position), 'checkpoint fixture deploys its squad')
+}
+assert(startBattle(checkpointGame), 'checkpoint fixture enters opening')
+runEnemyTurn(checkpointGame, () => 0)
+for (const intent of checkpointGame.enemyIntents) intent.offset = null
+const wounded = checkpointGame.map.flat().find(cell => cell.unit?.rosterId)!.unit!
+Object.assign(wounded, { poisonDamage: 1, poisonTurns: 3 })
+assert(endTurn(checkpointGame), 'checkpoint fixture ends first player turn')
+runEnemyTurn(checkpointGame, () => 0)
+assert(checkpointGame.playerTurn === 2 && checkpointGame.turn === 0 && wounded.poisonTurns === 2, 'ready checkpoint contains a resolved status effect')
+
+checkpointProgress.saveTurnCheckpoint(checkpointAttempt.id, checkpointAttempt.run, checkpointGame)
+const checkpointSave = checkpointStorage.getItem(PLAYER_SAVE_KEY)!
+const snapshotGame = JSON.stringify(checkpointGame)
+wounded.health--
+wounded.attacked = true
+const resumedProgress = new PlayerProgress(checkpointStorage)
+const resumed = resumedProgress.resumeMission()!
+assert(resumed.game.playerTurn === 2 && JSON.stringify(resumed.game) === snapshotGame, 'reload restores exact game data and discards later in-memory actions')
+assert(resumed.game.enemyIntents.every(intent => resumed.game.map.flat().some(cell => cell.unit === intent.attacker)), 'restored enemy intents point at actual units')
+assert(JSON.stringify(resumedProgress.resumeMission()?.game) === snapshotGame, 'resume returns a detached copy')
+
+const corruptPoint = new MemoryStorage()
+const badPoint = JSON.parse(checkpointSave) as { activeMission: { checkpoint: { turn: number } } }
+badPoint.activeMission.checkpoint.turn = 1
+corruptPoint.setItem(PLAYER_SAVE_KEY, JSON.stringify(badPoint))
+const fallback = new PlayerProgress(corruptPoint)
+assert(fallback.hasGame && fallback.resumeMission()?.game.phase === 'deployment', 'malformed optional checkpoint falls back to the original mission')
+
+const completedObjectivePoint = JSON.parse(checkpointSave) as { activeMission: { checkpoint: Pick<Game, 'map' | 'mission'> } }
+const { map: checkpointMap, mission: checkpointMission } = completedObjectivePoint.activeMission.checkpoint
+const { row: targetRow, column: targetColumn } = checkpointMission.targetBuilding!
+checkpointMap[targetRow][targetColumn].buildingHealth = 0
+corruptPoint.setItem(PLAYER_SAVE_KEY, JSON.stringify(completedObjectivePoint))
+assert(new PlayerProgress(corruptPoint).resumeMission()?.game.phase === 'deployment', 'a checkpoint with an already destroyed assault target cannot resume as an ongoing battle')
+
+const success = structuredClone(resumed.game)
+success.winner = 0
+resumedProgress.completeMission(resumed.id, success)
+const credited = checkpointStorage.getItem(PLAYER_SAVE_KEY)!
+assert(credited !== checkpointSave && resumedProgress.coins > 0 && !resumedProgress.hasActiveMission, 'victory on a resumed point earns rewards and clears the mission')
+new PlayerProgress(checkpointStorage).completeMission(resumed.id, success)
+assert(checkpointStorage.getItem(PLAYER_SAVE_KEY) === credited, 'replaying a resumed victory cannot credit the result twice')
+
+checkpointStorage.setItem(PLAYER_SAVE_KEY, checkpointSave)
+const restartedProgress = new PlayerProgress(checkpointStorage)
+const restarted = restartedProgress.restartMission(resumed.id)
+assert(restarted?.id === resumed.id && restarted.run && restarted.game.phase === 'deployment', 'restart keeps the mission and gives the new run initial deployment')
+const restartSave = checkpointStorage.getItem(PLAYER_SAVE_KEY)!
+checkpointProgress.saveTurnCheckpoint(resumed.id, resumed.run, resumed.game)
+checkpointProgress.completeMission(resumed.id, success)
+assert(checkpointStorage.getItem(PLAYER_SAVE_KEY) === restartSave && new PlayerProgress(checkpointStorage).resumeMission()?.game.phase === 'deployment',
+  'a stale run cannot restore its checkpoint or claim a victory after restarting')
 
 const validSave = JSON.parse(storage.getItem(PLAYER_SAVE_KEY)!) as Record<string, unknown>
 for (const [objective, field] of [['destroy-building', 'targetBuilding'], ['defend-building-timed', 'targetBuilding'], ['escort', 'extraction'], ['escort', 'escortRoute']] as const) {
@@ -494,6 +556,27 @@ function atCombatCount(count: number) {
   return { storage, progress: new PlayerProgress(storage) }
 }
 const bossSource = createGame(createExampleMap(), () => 0, true, 'boss', 1)
+for (const [count, prepared] of [[0, createGame(createExampleMap(), () => 0, true, 'escort')], [20, bossSource]] as const) {
+  const { storage, progress } = atCombatCount(count)
+  const attempt = progress.startMission(prepared, progress.units.map(unit => unit.id))
+  const game = attempt.game
+  while (game.pendingDeployment.length) {
+    const position = deploymentCells(game).find(({ row, column }) => row >= 2 && row <= 7 && column > 0 && game.map[row][column].unit === null)!
+    assert(deployUnit(game, null, position), 'special mission checkpoint deploys safely inside the arena')
+  }
+  assert(startBattle(game), 'special mission enters opening')
+  runEnemyTurn(game, () => 0)
+  if (game.mission.objective === 'escort') game.mission.escortActive = true
+  for (const intent of game.enemyIntents) intent.offset = null
+  assert(endTurn(game), 'special mission resolves a complete enemy turn')
+  runEnemyTurn(game, () => 0)
+  assert(game.turn === 0 && game.playerTurn === 2 && game.winner === null, 'special mission remains playable')
+  assert(game.mission.objective === 'boss' ? game.map.flat().some(cell => cell.destroyed) : game.mission.escortActive,
+    'fixture changes arena terrain or escort state')
+  progress.saveTurnCheckpoint(attempt.id, attempt.run, game)
+  const reloaded = new PlayerProgress(storage).resumeMission()
+  assert(reloaded && JSON.stringify(reloaded.game) === JSON.stringify(game), 'BOSS arena and active escort checkpoints round-trip unchanged')
+}
 for (const winner of [0, 1] as const) {
   const { storage, progress } = atCombatCount(19)
   throws(() => progress.startMission(bossSource, [progress.units[0].id]), 'cannot launch final combat before twenty resolved fights')

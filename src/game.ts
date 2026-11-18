@@ -182,6 +182,12 @@ function updateResult(game: Game) {
   }
 }
 
+export function battleHasResult(game: Game): boolean {
+  const copy = { ...game, mission: { ...game.mission } }
+  updateResult(copy)
+  return copy.winner !== null
+}
+
 export function createGame(map: Cell[][], random: () => number = Math.random, deployment = false, objective?: ObjectiveID, difficulty: Difficulty = 1): Game {
   const gameMap = map.map((row) => row.map((cell): GameCell => ({
     ...cell,

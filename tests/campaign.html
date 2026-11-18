@@ -147,12 +147,46 @@ try {
   check(save().activeMission.id === initialToken && JSON.stringify(api.game.map) === initialMap && api.game.pendingDeployment.every((unit, index) => unit.health === initialHealth[index]), 'Continuer reprend même mission et PV initiaux')
   report('Aucun abandon/régénération ; recommencement et F5/Continuer depuis état initial')
 
-  while (api.game.pendingDeployment.length) {
-    const position = deploymentCells(api.game).find(({ row, column }) => api.game.map[row][column].unit === null)
-    const count = api.game.pendingDeployment.length
-    get(`[data-row="${position.row}"][data-column="${position.column}"]`).click()
-    check(api.game.pendingDeployment.length === count - 1, 'clic de déploiement consomme exactement une unité')
+  function deploySquad() {
+    while (api.game.pendingDeployment.length) {
+      const position = deploymentCells(api.game).find(({ row, column }) => api.game.map[row][column].unit === null)
+      const count = api.game.pendingDeployment.length
+      get(`[data-row="${position.row}"][data-column="${position.column}"]`).click()
+      check(api.game.pendingDeployment.length === count - 1, 'clic de déploiement consomme exactement une unité')
+    }
   }
+  const turnReady = turn => ready() && api.game.phase === 'battle' && api.game.turn === 0 && api.game.playerTurn === turn
+  const captureTurn = () => JSON.stringify({
+    map: api.game.map, mission: api.game.mission, bonus: api.game.secondaryObjective,
+    intents: api.game.enemyIntents, round: api.game.completedRounds, turn: api.game.playerTurn,
+  })
+  deploySquad()
+  get('#start-battle').click()
+  await until(() => turnReady(1), 'premier tour joueur')
+  check(save().activeMission.checkpoint?.playerTurn === 1, 'le premier tour joueur est enregistré à l’ouverture')
+  for (const intent of api.game.enemyIntents) intent.offset = null
+  const poisoned = api.game.map.flat().find(cell => cell.unit?.rosterId).unit
+  Object.assign(poisoned, { poisonDamage: 1, poisonTurns: 3 })
+  const beforePoison = poisoned.health
+  get('#end-turn').click()
+  check(save().activeMission.checkpoint?.playerTurn === 1, 'la résolution en cours conserve le dernier tour joueur complet')
+  await until(() => turnReady(2), 'deuxième tour joueur')
+  check(poisoned.health === beforePoison - 1 && poisoned.poisonTurns === 2, 'la résolution applique la perte de PV et le statut')
+  const recorded = captureTurn()
+  poisoned.health--
+  poisoned.moved = true
+  check(captureTurn() !== recorded, 'la modification intermédiaire change la bataille vivante')
+  await load('turn-checkpoint')
+  get('#menu-continue').click()
+  await until(() => !get('.app-shell').hidden && turnReady(2), 'Continuer restaure le deuxième tour joueur')
+  check(captureTurn() === recorded && get('#start-battle').hidden && !get('#end-turn').disabled, 'la reprise restaure carte, PV, statuts, objectifs et intentions, avec la main au joueur')
+  get('#restart-match').click()
+  await until(() => ready() && api.game.phase === 'deployment', 'recommencement du combat repris')
+  check(save().activeMission.id === initialToken && !save().activeMission.checkpoint, 'recommencer efface le point de reprise sans rerouler la mission')
+  check(JSON.stringify(api.game.map) === initialMap && api.game.pendingDeployment.every((unit, index) => unit.health === initialHealth[index]), 'recommencer récupère le déploiement et les PV initiaux')
+  report('Reprise exacte du dernier tour joueur après rechargement et retour volontaire au déploiement')
+
+  deploySquad()
   const engaged = api.game.map.flat().filter(cell => cell.unit?.rosterId)
   const survivorId = engaged[0].unit.rosterId, deadId = engaged[1].unit.rosterId
   engaged[0].unit.health = 2; engaged[1].unit = null
