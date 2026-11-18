@@ -23,7 +23,7 @@ async function until(predicate, message) {
   const deadline = performance.now() + 20000
   while (!predicate()) { check(performance.now() < deadline, `Timeout : ${message}`); await new Promise(requestAnimationFrame) }
 }
-async function load(objective, difficulty = 1) {
+async function load(objective = 'defend-building-timed', difficulty = 1) {
   localStorage.setItem(key, JSON.stringify({ version: 3, status: 'active', coins: 100, activeMission: null, completedCombats: 1, servicesRevealed: true, barracksStock: [{ unitID: 3, sold: false }, { unitID: 2, sold: false }, { unitID: 1, sold: false }], units: [
     { id: 'medic', unitID: 4, health: 4 }, { id: 'cutter', unitID: 0, health: 5 },
     { id: 'rifle', unitID: 1, health: 6 }, { id: 'wounded', unitID: 1, health: 1 },
@@ -36,7 +36,7 @@ async function load(objective, difficulty = 1) {
   api = win.economyFixture
   get('#menu-continue').click()
   await until(() => get('#world-map-screen') && !get('#world-map-host').hidden, 'carte du monde')
-  if (objective) await api.showOffers([{ region: WORLD_REGIONS[0], game: createGame(createScenario(10,12,null,() => 0), () => 0, true, objective, difficulty) }])
+  await api.showOffers([{ region: WORLD_REGIONS[0], game: createGame(createScenario(10,12,null,() => 0), () => 0, true, objective, difficulty) }])
   get('.world-capital[data-mission=true]').click(); get('#world-launch').click()
   await until(() => get('#team-dialog').open, 'choix d’équipe')
 }
@@ -54,7 +54,8 @@ function fits(selector, width, height) {
   check(panel.scrollWidth <= panel.clientWidth + 1, `${selector} sans débordement horizontal`)
 }
 async function run() {
-  await load(params.get('view') === 'hud' ? 'defend-civilians-unlimited' : undefined, 2)
+  if (params.get('view') === 'hud') await load('defend-civilians-unlimited', 2)
+  else await load()
   if (params.has('view')) {
     document.body.classList.add('preview')
     await size(Number(params.get('width') ?? 1200), Number(params.get('height') ?? 820))
@@ -76,13 +77,13 @@ async function run() {
     return
   }
 
-  for (const [id, health, maximum, fill] of [['medic',4,4,100], ['cutter',5,5,100], ['rifle',6,7,85.714286], ['wounded',1,7,14.285714]]) {
+  for (const [id, health, maximum, fill, movement] of [['medic',4,4,100,3], ['cutter',5,5,100,5], ['rifle',6,7,85.714286,3], ['wounded',1,7,14.285714,3]]) {
     const card = get(`[data-team-unit=${id}]`), meter = card.querySelector('[role=meter]')
     check(meter, `${id} : barre de PV présente`)
     check(Number(meter.getAttribute('aria-valuenow')) === health && Number(meter.getAttribute('aria-valuemax')) === maximum && meter.getAttribute('aria-valuemin') === '0', `${id} : PV exacts accessibles`)
     check(meter.textContent.includes(`${health} / ${maximum} PV`) && meter.getAttribute('aria-label').includes('points de vie'), `${id} : valeurs et sens visibles/accessibles`)
     check(Math.abs(parseFloat(win.getComputedStyle(meter).getPropertyValue('--health-fill')) - fill) < .001, `${id} : remplissage proportionnel`)
-    check(card.textContent.includes('Déplacement'), `${id} : déplacement conservé`)
+    check(card.textContent.includes(`${movement} MOV`), `${id} : déplacement exact affiché`)
   }
   check(get('#start-mission').disabled, 'équipe vide : départ bloqué')
   const medic = get('[data-team-unit=medic]')
@@ -105,10 +106,10 @@ async function run() {
 
   await launch()
   api.finish(0)
-  check(get('#result-earned')?.textContent.trim() === '+58 pièces', 'gain total structuré : 58 pièces')
-  check(get('#result-balance')?.textContent.trim() === '158 pièces', 'solde distinct : 100 + 58 pièces')
+  check(get('#result-earned')?.textContent.trim() === '+73 pièces', 'gain total structuré : 73 pièces')
+  check(get('#result-balance')?.textContent.trim() === '173 pièces', 'solde distinct : 100 + 73 pièces')
   const rows = all('#result-rewards dl > div')
-  check(rows.length === 4 && rows.map(row => row.querySelector('dd').textContent.trim()).join('|') === '+25 pièces|+20 pièces|+8 pièces|+5 pièces', 'quatre composantes exactes, dont bâtiments et groupe réduit')
+  check(rows.length === 4 && rows.map(row => row.querySelector('dd').textContent.trim()).join('|') === '+25 pièces|+20 pièces|+8 pièces|+20 pièces', 'quatre composantes exactes, dont bâtiments et groupe réduit')
   check(rows[2].querySelector('dt').textContent.includes('2'), 'nombre de bâtiments sauvés conservé')
   check(get('#result-secondary').dataset.state === 'complete' && get('.result-secondary-status').textContent === 'Réussi' && get('.result-secondary-mark').textContent.trim() === '✓', 'réussite : état, texte et icône')
   check(get('.result-secondary-name').textContent === 'Aucune unité perdue' && get('#result-detail').textContent.length > 0, 'condition secondaire et raison principale conservées')
@@ -137,7 +138,7 @@ async function run() {
   await size(1200,820); await load(); await launch()
   api.game.secondaryObjective.id = 'masterpiece'; api.game.secondaryObjective.failed = true
   api.finish(0)
-  check(get('#result-earned').textContent.trim() === '+38 pièces' && get('#result-balance').textContent.trim() === '138 pièces', 'bonus secondaire échoué exclu du total')
+  check(get('#result-earned').textContent.trim() === '+53 pièces' && get('#result-balance').textContent.trim() === '153 pièces', 'bonus secondaire échoué exclu du total')
   check(get('#result-secondary').dataset.state === 'failed' && get('.result-secondary-status').textContent === 'Échoué' && get('.result-secondary-mark').textContent.trim() === '×', 'échec : état, texte et icône')
   check(get('.result-secondary-name').textContent === 'Masterpiece : unités et bâtiments intacts', 'condition longue conservée')
   check(all('#result-rewards dd')[1].textContent.trim() === '+0 pièces', 'bonus nul visible')

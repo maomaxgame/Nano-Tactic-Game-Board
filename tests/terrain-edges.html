@@ -95,7 +95,11 @@ try {
           check(win.getComputedStyle(terrain).clipPath === 'none', 'interior terrain must keep its full original artwork')
           check(terrain.getBoundingClientRect().width >= cell(row, column).getBoundingClientRect().width - 1.5, 'interior terrain must keep full cell coverage')
         }
-        check(doc.querySelectorAll('.tile-unit').length === 3 && doc.querySelectorAll('.tile-health').length === 4, 'edge occupants and separate health indicators must remain present')
+        check(doc.querySelectorAll('#map-table .tile-unit').length === 3, 'all edge occupants must remain present')
+        for (const [row, column] of [[0, 4], [3, 0], [5, 11]]) {
+          check(cell(row, column).querySelectorAll('.unit-group .tile-health').length === 1, `separate unit health remains on edge cell ${row},${column}`)
+        }
+        check(cell(0, 4).querySelectorAll('.tile-health--building').length === 1, 'building health remains separate from the occupant')
         check(win.getComputedStyle(doc.querySelector('.mission-panel')).transform === 'none', 'HUD must remain flat')
         check(win.getComputedStyle(doc.querySelector('#map-table')).transform !== 'none', 'map must remain isometric')
         report(`${mode}, ${width}px, ${zoom * 100}%: ${clipped} opaque base samples contained; relief, interior coverage and occupants preserved`)

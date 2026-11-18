@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'vite'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const fixturePrefix = `${root}tests/`
-const server = await createServer({
+export const createBrowserServer = ({ port = 5174, watch = { ignored: ['**/.superpowers/**'] } } = {}) => createServer({
   root,
-  server: { host: '127.0.0.1', port: 5174, strictPort: true, watch: { ignored: ['**/.superpowers/**'] } },
+  optimizeDeps: { noDiscovery: true },
+  server: { host: '127.0.0.1', port, strictPort: true, watch },
   plugins: [{
     name: 'browser-test-fixtures',
     resolveId(id) {
@@ -308,6 +309,9 @@ const server = await createServer({
     },
   }],
 })
-await server.listen()
-server.printUrls()
-console.log('Browser checks: /tests/campaign.html, /tests/economy.html, /tests/missions.html, /tests/map-combat.html, /tests/combat-preview.html, /tests/enemy-hover.html, /tests/battle-feedback.html, /tests/unit-sizing.html, /tests/enemy-ai.html, /tests/forest-fire.html, /tests/terrain-edges.html, /tests/tactical-support.html')
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const server = await createBrowserServer()
+  await server.listen()
+  server.printUrls()
+  console.log('Browser checks: /tests/browser-checks.html')
+}

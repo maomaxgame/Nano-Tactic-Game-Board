@@ -19,6 +19,7 @@ const scenarios = new URLSearchParams(location.search).has('world')
   : ['services', 'services-integration', 'panel-clarity', 'clinic', 'campaign', 'economy', 'world-map-viewport', 'boss-campaign', 'world-map-cards', 'world-map-navigation', 'world-map', 'menu-flow', 'menu-layout', 'difficulty', 'objectives', 'boss', 'objective-visibility', 'poison-display', 'hud-clarity', 'tactical-readability', 'medic', 'deployment', 'tactical-flow', 'unit-selection', 'unit-arrivals', 'movement-planning', 'isometric', 'unit-facing', 'bridge-exits', 'unit-sizing', 'map-combat', 'combat-preview', 'enemy-hover', 'ranged-combat', 'forest-fire', 'enemy-ai', 'tactical-support', 'terrain-edges', 'missions']
 let failures = 0
 for (const name of scenarios) {
+  const started = performance.now()
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }))
   frame.src = `/tests/${name}.html${reduced ? '?reduced' : ''}`
@@ -31,14 +32,15 @@ for (const name of scenarios) {
     const doc = frame.contentDocument, node = doc?.querySelector('#status')
     const text = node?.textContent ?? ''
     const state = node?.dataset.state ?? doc?.body?.dataset.state
-    if (state === 'passed') result = `PASS — ${text}`
-    else if (state === 'failed' || /^(PASS|FAIL)/.test(text)) result = text
+    if (state === 'failed') result = /^FAIL\b/.test(text) ? text : `FAIL — ${text}`
+    else if (state === 'passed') result = /^PASS\b/.test(text) ? text : `PASS — ${text}`
+    else if (/^(PASS|FAIL)\b/.test(text)) result = text
     if (performance.now() > deadline) result = 'FAIL: scenario timeout'
     if (!result) await new Promise((resolve) => setTimeout(resolve, 100))
   }
   if (result.startsWith('FAIL')) failures++
   const item = document.createElement('li')
-  item.textContent = `${name}: ${result}`
+  item.textContent = `${name}: ${result} (${((performance.now() - started) / 1000).toFixed(1)} s)`
   document.querySelector('#results').append(item)
 }
 status.dataset.state = failures ? 'failed' : 'passed'
