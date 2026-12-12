@@ -1,6 +1,6 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
-import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth, unitMovement, COLLISION_DAMAGE, MAX_SHIELD_CHARGES, plantShield, shieldCharges } from './game.js'
+import { attackUnitID, weaponID, isPendingEscort, talkToEscort, escortMovementPreview, unitMaxHealth, unitMovement, COLLISION_DAMAGE, MAX_SHIELD_CHARGES, plantShield, shieldCharges } from './game.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 import { unitAttackDamage } from './game.js'
 import { UPGRADES, upgradeCount } from './upgrades.js'
@@ -329,7 +329,7 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
   const cell = game.map[position.row]?.[position.column]
   const unit = selected && game.map[selected.row]?.[selected.column]?.unit
   const friendly = unit?.teamID === 0 && unit.unitID !== 6 ? unit : null
-  if (!attackIntent && cell?.unit?.unitID === 6 && game.mission.objective === 'escort' && !game.mission.escortActive && friendly && selected) {
+  if (!attackIntent && isPendingEscort(game, cell?.unit) && friendly && selected) {
     if (talkToEscort(game, selected, position)) return result(selected, 'Dialogue terminé. Escorte activée : son prochain déplacement est annoncé et précède les ennemis.')
     const reason = friendly.unitID > 4 ? 'Un soldat doit parler à la cible.' : friendly.attacked ? 'Cette unité a déjà agi ce tour.'
       : !friendly.moved ? 'Validez le déplacement avant de parler à la cible.' : 'Approchez-vous sur une case adjacente pour parler à la cible.'

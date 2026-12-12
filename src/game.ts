@@ -629,7 +629,7 @@ export function moveOutcome(game: Game, from: Position, to: Position): Extract<E
   game.map[from.row][from.column].unit = null
   if (unit.health > 0) game.map[to.row][to.column].unit = unit
   unit.moved = true
-  if (unit.unitID === 3 && path.length) unit.shieldMoved = true
+  if (unit.unitID === 3) unit.shieldMoved = true
   if (unit.teamID === 0 && unit.health > 0) game.movementHistory.push({ unit, origin: { ...from } })
   updateResult(game)
   return { kind: 'move', from, to, path, ...(effects.length ? { effects } : {}) }
@@ -1144,9 +1144,12 @@ export function canTalkToEscort(game: Game, from: Position, to: Position): boole
 }
 
 function isEscortTalkTarget(game: Game, from: Position, to: Position): boolean {
-  const target = game.map[to.row]?.[to.column]?.unit
+  return isPendingEscort(game, game.map[to.row]?.[to.column]?.unit) && distance(from, to) === 1
+}
+
+export function isPendingEscort(game: Game, unit: GameUnit | null | undefined): boolean {
   return game.mission.objective === 'escort' && !game.mission.escortActive
-    && target?.unitID === 6 && target.teamID === 0 && distance(from, to) === 1
+    && unit?.unitID === 6 && unit.teamID === 0
 }
 
 export function talkToEscort(game: Game, from: Position, to: Position): boolean {

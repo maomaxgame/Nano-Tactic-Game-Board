@@ -330,6 +330,22 @@ test('invalid placements cannot confirm and a terminal attack waits until after 
   assert(actions.length === 1 && actions[0].kind === 'attack' && game.winner === 1 && game.completedRounds === 0 && game.playerTurn === 1, 'terminal normal attack still stops immediately without survival progress')
 })
 
+test('a Pusher can plant its shield after confirming it will stay in place', () => {
+  const map = field()
+  const position = p(3, 0)
+  map[3][0].unit = { unitID: 3, teamID: 0 }
+  const game = engine.createGame(map, () => 0)
+  const actor = game.map[3][0].unit!
+  const selection = chooseCell(game, null, position)
+  assert(selection.selected && !actor.moved && !actor.shieldActive, 'selection leaves both phases available')
+  const stay = chooseCell(game, selection.selected, position)
+  assert(stay.effect?.kind === 'move' && !stay.effect.path.length && !actor.attacked, 'confirming the current tile spends movement only')
+  assert(engine.canUnitStillAct(game, position) && engine.hasAvailableActions(game), 'shield is available even without a push target')
+  const shield = chooseCell(game, stay.selected, position)
+  assert(shield.effect?.kind === 'shield' && actor.attacked && actor.shieldActive, 'the next click plants the shield and spends the action')
+  assert(game.map[3][0].unit === actor && engine.shieldCharges(actor) === 2, 'planting in place preserves the tile and spends one use')
+})
+
 test('a moving Pusher can plant three shields, one action per plant', () => {
   const map = field()
   map[3][0].unit = { unitID: 3, teamID: 0 }
@@ -339,8 +355,6 @@ test('a moving Pusher can plant three shields, one action per plant', () => {
   let from = p(3, 0)
   const actor = game.map[3][0].unit!
   chooseCell(game, from, from)
-  chooseCell(game, from, from)
-  assert(!actor.attacked, 'staying in place cannot plant the shield')
   assert(engine.undoLastMovement(game), 'undo the stationary movement')
   for (let turn = 0; turn < 3; turn++) {
     const to = p(3, 1 - from.column)

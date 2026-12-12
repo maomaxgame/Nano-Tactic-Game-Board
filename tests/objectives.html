@@ -276,9 +276,25 @@ try {
   for (const { tile } of nearbyEnemies) tile.unit = null
   win.fixtureValidateMovement(speaker.row, speaker.column)
   check(get('#aim-hint').textContent.includes('cible d’escorte adjacente'), 'le cartouche indique le dialogue lorsqu’il reste la seule action')
+  const rifle = soldiers.find(position => game.map[position.row][position.column]?.unit?.unitID === 1)
+  check(rifle, 'Rifle disponible pour vérifier la priorité du dialogue sur le tir')
+  const rifleUnit = game.map[rifle.row][rifle.column].unit
+  game.map[rifle.row][rifle.column].unit = game.map[speaker.row][speaker.column].unit
+  game.map[speaker.row][speaker.column].unit = rifleUnit
+  win.fixtureValidateMovement(speaker.row, speaker.column)
+  const target = cell(escort)
+  target.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }))
+  const mark = target.querySelector('.preview-badge--player')
+  check(mark?.textContent.includes('Activer l’escorte'), 'le survol propose d’activer l’escorte plutôt que le tir')
+  check(!target.closest('.tile--target, .tile--range') && !get('#player-layer .player-connection'), 'pas de marquage ni de trajectoire de tir sur la cible en attente')
+  check(get('#attack-preview').textContent.includes('1 action') && !rifleUnit.attacked && !game.mission.escortActive, 'le survol annonce le coût sans déclencher le dialogue')
+  get('#map-table').dispatchEvent(new win.PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))
+  target.focus()
+  check(target.querySelector('.preview-badge--player')?.textContent.includes('Activer l’escorte'), 'le focus clavier présente la même action')
   for (const { tile, unit } of nearbyEnemies) tile.unit = unit
   cell(escort).click()
   check(game.mission.escortActive && game.map[speaker.row][speaker.column].unit.attacked, 'dialogue réel consomme l’action')
+  check(!cell(escort).querySelector('.preview-badge--player')?.textContent.includes('Activer l’escorte'), 'l’action de dialogue disparaît après activation')
   check(get('.escort-intent') && get('#mission-objective').textContent.includes('Extraction'), 'mouvement annoncé et progression affichés')
   check(!/\d+\s*,\s*\d+/.test(get('#mission-objective').textContent), 'extraction et prochain pas annoncés sans coordonnées')
   const fixedRoute = JSON.stringify(game.mission.escortRoute)

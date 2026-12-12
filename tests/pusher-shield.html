@@ -38,10 +38,10 @@ run.addEventListener('click', async () => {
     check(detail().includes('Bouclier : 3/3'), 'Le compteur est visible sur la fiche ennemie')
 
     let from = [3, 2]
-    for (const [index, column] of [1, 2, 1, 2].entries()) {
+    for (const [index, column] of [1, 1, 2, 2].entries()) {
       tile(...from).click()
       tile(4, column).click()
-      await until(() => ready() && unit(4, column)?.moved, 'Le Pusher a changé de case')
+      await until(() => ready() && unit(4, column)?.moved, 'Le Pusher a confirmé son déplacement ou choisi de rester')
       check(detail().includes(`Bouclier : ${3 - index}/3`), 'La fiche affiche le nombre de charges avant la tentative')
       if (index === 0) check(tile(4, 1).getAttribute('aria-label').includes('3 dégâts'), 'Le fusil annonce ses dégâts avant activation')
       tile(4, column).click()

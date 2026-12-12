@@ -1,7 +1,7 @@
 import { upgradeBadges } from './upgrade-badges'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, canUnitStillAct, canPlantShield, shieldCharges, MAX_SHIELD_CHARGES, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, canUnitStillAct, canPlantShield, canTalkToEscort, isPendingEscort, shieldCharges, MAX_SHIELD_CHARGES, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, teamUnitStatistics, unitDamageText, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -913,8 +913,11 @@ function renderAttackPreview() {
   const enemyPlans = renderWarningConnections(suppressed ? null : previewedTarget)
   const enemyBlast = enemyPlans.flatMap(({ outcome }) => outcome?.blast ?? [])
   const targetCell = previewedTarget && game.map[previewedTarget.row]?.[previewedTarget.column]
+  const pendingEscort = isPendingEscort(game, targetCell?.unit)
+  const dialogue = !suppressed && pendingEscort && selected && previewedTarget && canTalkToEscort(game, selected, previewedTarget) ? previewedTarget : null
+  const dialogueLabel = 'Activer l’escorte'
   const canAim = selected && game.map[selected.row]?.[selected.column]?.unit?.moved
-  const preview = suppressed || !canAim || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
+  const preview = suppressed || pendingEscort || !canAim || !aiming && !targetCell?.unit ? null : forecastPreview(game, selected, previewedTarget)
   renderTargetConnections(playerLayer, preview && selected && previewedTarget
     ? intentConnections([{ order: 0, from: selected, to: previewedTarget, status: 'attack', outcome: preview.outcome, target: null }], undefined, game.map.length, rotation, game.map[0].length) : [], 'player')
   playerLayer.classList.toggle('player-layer--intercepted', Boolean(preview?.interception))
@@ -923,7 +926,7 @@ function renderAttackPreview() {
   const buildingMaximum = previewedTarget && game.mission.targetBuilding && positionKey(previewedTarget) === positionKey(game.mission.targetBuilding) ? game.mission.targetBuildingMaxHealth ?? 10 : BUILDING_HEALTH
   const buildingText = buildingHealth === null ? '' : `Bâtiment en ${previewedTarget!.row + 1},${previewedTarget!.column + 1} · PV ${buildingHealth}/${buildingMaximum}`
   for (const [panel, summary, text] of [
-    [attackPreview, preview ? `Vous ${compactAttackText(preview.outcome)}` : '', preview?.text ?? ''],
+    [attackPreview, dialogue ? dialogueLabel : preview ? `Vous ${compactAttackText(preview.outcome)}` : '', dialogue ? `${dialogueLabel} · 1 action.` : preview?.text ?? ''],
     [enemyAttackPreview, enemy?.summary ?? '', enemy?.text ?? ''],
     [buildingPreview, buildingHealth === null ? '' : `⌂ ${buildingHealth}/${buildingMaximum} PV`, buildingText],
   ] as const) {
@@ -951,6 +954,7 @@ function renderAttackPreview() {
     ...enemyPlans.flatMap((plan) => plan.status === 'attack' && plan.outcome && plan.to
       ? attackPreviewMarks(plan.outcome, plan.to, plan.unitPositions, plan.targetPosition).map((mark) => ({ ...mark, source: `#${plan.order}` })) : []),
     ...(preview?.marks ?? []).map((mark) => ({ ...mark, source: 'VOUS' })),
+    ...(dialogue ? [{ position: dialogue, kind: 'target', text: `${dialogueLabel}\n1 action`, source: 'VOUS' }] : []),
   ]
   const cellMarks = new Map<string, typeof marks>()
   for (const mark of marks) {
@@ -1056,8 +1060,9 @@ function renderMap(focus?: Position) {
   const deployment = new Set(deploymentCells(game).map(positionKey))
   const moves = new Set((game.phase === 'deployment' && selectedUnit?.teamID === 0 ? deploymentCells(game) : aiming ? [] : preview.moves).map(positionKey))
   const showAttack = inspectingEnemy || selectedUnit?.moved
-  const range = new Set((showAttack ? preview.range : []).map(positionKey))
-  const targets = new Set((showAttack ? preview.targets : []).filter(({ row, column }) => {
+  const showsAttackOn = ({ row, column }: Position) => inspectingEnemy || !isPendingEscort(game, displayedMap[row][column].unit)
+  const range = new Set((showAttack ? preview.range.filter(showsAttackOn) : []).map(positionKey))
+  const targets = new Set((showAttack ? preview.targets.filter(showsAttackOn) : []).filter(({ row, column }) => {
     const target = displayedMap[row][column].unit
     return target !== null && (inspectingEnemy || selectedUnit?.unitID !== 2 || target.teamID === 1)
       || game.mission.objective === 'destroy-building' && game.mission.targetBuilding?.row === row && game.mission.targetBuilding.column === column
@@ -2086,7 +2091,7 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
   const before = actionSnapshot()
   const targetUnit = game.map[position.row]?.[position.column]?.unit
   const supporting = selected !== null && game.map[selected.row]?.[selected.column]?.unit?.unitID === 4
-  const dialogueTarget = targetUnit?.unitID === 6 && game.mission.objective === 'escort' && !game.mission.escortActive
+  const dialogueTarget = isPendingEscort(game, targetUnit)
   const result = chooseCell(game, selected, position, attackIntent || !dialogueTarget && aiming && (targetUnit?.teamID !== 0 || supporting), deselectEnemy)
   const selectionChanged = selected?.row !== result.selected?.row || selected?.column !== result.selected?.column
   selected = result.selected
