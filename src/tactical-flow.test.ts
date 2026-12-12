@@ -330,4 +330,94 @@ test('invalid placements cannot confirm and a terminal attack waits until after 
   assert(actions.length === 1 && actions[0].kind === 'attack' && game.winner === 1 && game.completedRounds === 0 && game.playerTurn === 1, 'terminal normal attack still stops immediately without survival progress')
 })
 
+test('a moving Pusher can plant three shields, one action per plant', () => {
+  const map = field()
+  map[3][0].unit = { unitID: 3, teamID: 0 }
+  map[0][0].unit = { unitID: 3, teamID: 0 }
+  for (const [row, column] of [[2, 11], [3, 10], [4, 11]]) map[row][column].groundTypeID = 4
+  const game = engine.createGame(map, () => 0)
+  let from = p(3, 0)
+  const actor = game.map[3][0].unit!
+  chooseCell(game, from, from)
+  chooseCell(game, from, from)
+  assert(!actor.attacked, 'staying in place cannot plant the shield')
+  assert(engine.undoLastMovement(game), 'undo the stationary movement')
+  for (let turn = 0; turn < 3; turn++) {
+    const to = p(3, 1 - from.column)
+    assert(engine.moveUnit(game, from, to) && engine.canUnitStillAct(game, to), 'shield is available even without a push target')
+    assert(chooseCell(game, to, to).effect?.kind === 'shield' && actor.attacked, 'planting spends the action')
+    assert(!engine.canUndoMovement(game), 'planting commits the movement')
+    assert(engine.endTurn(game), 'finish the player turn')
+    engine.runEnemyTurn(game, () => 0)
+    assert(!actor.shieldActive, 'the shield ends at the beginning of the next player turn')
+    from = to
+  }
+  const to = p(3, 1 - from.column)
+  assert(engine.moveUnit(game, from, to) && !engine.canUnitStillAct(game, to), 'a fourth plant is unavailable')
+  const exhausted = chooseCell(game, to, to)
+  assert(exhausted.effect?.kind === 'failure' && exhausted.selected?.column === to.column && !actor.attacked, 'an exhausted attempt gives feedback without spending the action')
+  const neighbor = p(4, to.column)
+  game.map[neighbor.row][neighbor.column].unit = { unitID: 0, teamID: 1, health: 5, moved: false, attacked: false }
+  assert(chooseCell(game, to, neighbor).effect?.kind === 'attack', 'the unused action can still push a neighbor')
+  assert(engine.moveUnit(game, p(0, 0), p(0, 1)) && engine.canUnitStillAct(game, p(0, 1)), 'the second Pusher retains its own uses')
+  const next = engine.createGame(map, () => 0)
+  assert(engine.moveUnit(next, p(3, 0), p(3, 1)) && engine.canUnitStillAct(next, p(3, 1)), 'the next battle restores shield availability')
+})
+
+test('a planted shield preserves the directional collision rules', () => {
+  for (const [attacker, shieldIsTarget, shieldTeam, expectedLoss] of [
+    [0, true, 0, 0], [0, false, 0, 5], [3, false, 0, 2], [3, false, 1, 2],
+  ] as const) {
+    const map = field()
+    map[3][11].unit = null
+    map[3][0].unit = null
+    const pushFrom = p(3, 3), pushed = p(3, 4), blocked = p(3, 5)
+    const anchor = shieldIsTarget ? pushed : blocked
+    const attackTeam = expectedLoss === 2 ? shieldTeam : shieldTeam === 0 ? 1 : 0
+    const pushedTeam = attackTeam === 0 ? 1 : 0
+    map[3][3].unit = { unitID: attacker, teamID: attackTeam }
+    if (shieldIsTarget) map[3][5].unit = { unitID: 0, teamID: shieldTeam }
+    else map[3][4].unit = { unitID: 0, teamID: pushedTeam }
+    map[2][anchor.column].unit = { unitID: 3, teamID: shieldTeam }
+    const game = engine.createGame(map, () => 0)
+    game.turn = shieldTeam
+    assert(engine.moveUnit(game, p(2, anchor.column), anchor), 'the Pusher can move into position')
+    assert(engine.plantShield(game, anchor), 'the Pusher can plant after the move')
+    const tank = game.map[anchor.row][anchor.column].unit!
+    const targetUnit = game.map[pushed.row][pushed.column].unit!
+    if (!shieldIsTarget) targetUnit.health = 8
+    const tankHealth = tank.health, targetHealth = targetUnit.health
+    game.turn = attackTeam
+    if (attackTeam === 0) assert(engine.moveUnit(game, pushFrom, pushFrom), 'player confirms the movement phase before pushing')
+    const forecast = engine.attackForecast(game, pushFrom, pushed)
+    assert(forecast?.push?.blocked && tank.health === tankHealth, 'forecast preserves the board and blocks the push')
+    assert(forecast.damage === expectedLoss, 'forecast predicts the exact loss of the pushed unit')
+    const resolved = engine.attackOutcome(game, pushFrom, pushed)
+    assert(JSON.stringify(resolved) === JSON.stringify(forecast), 'preview matches committed attack')
+    assert(game.map[anchor.row][anchor.column].unit === tank && tank.health === tankHealth, 'the Pusher stays anchored and takes zero damage')
+    assert(game.map[pushed.row][pushed.column].unit === targetUnit && targetUnit.health === targetHealth - forecast.damage, 'only the non-protected pushed unit can take damage')
+    if (shieldIsTarget) assert(game.map[blocked.row][blocked.column].unit?.health === 5, 'a canceled push leaves the nearby allied unit unharmed')
+  }
+})
+
+test('Medic healing and lethal poison still resolve on an anchored Pusher', () => {
+  const map = field()
+  map[3][0].unit = { unitID: 3, teamID: 0 }
+  map[4][1].unit = { unitID: 4, teamID: 0 }
+  map[3][2].unit = { unitID: 4, teamID: 1 }
+  const game = engine.createGame(map, () => 0)
+  const anchor = p(3, 1)
+  const tank = game.map[3][0].unit!
+  tank.health = 3
+  assert(engine.moveUnit(game, p(3, 0), anchor) && engine.plantShield(game, anchor), 'the Pusher can enter tank mode')
+  assert(engine.moveUnit(game, p(4, 1), p(4, 1)), 'Medic stays and acts')
+  assert(engine.attackOutcome(game, p(4, 1), anchor)?.effects[0]?.healing === 2, 'healing can target the active shield')
+  assert(engine.endTurn(game), 'shield stays active for the enemy turn')
+  assert(engine.attackOutcome(game, p(3, 2), anchor)?.effects[0]?.cause === 'poison-apply', 'opposing Medic can apply poison')
+  tank.poisonDamage = tank.health
+  delete tank.lastPoisonRound
+  const tick = engine.enemyTurnActions(game, () => 0).next().value
+  assert(tick?.kind === 'poison' && tick.defeated && !game.map[3][1].unit, 'the regular poison tick can defeat the protected unit')
+})
+
 if (failures) throw new Error(`${failures} tactical flow checks failed`)

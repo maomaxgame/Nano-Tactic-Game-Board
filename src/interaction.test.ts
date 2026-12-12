@@ -218,7 +218,7 @@ test('enemy badge names building targets and a pure-push target introduced by an
   game.map[1][2].buildingID = 2
   assert(hoverModel(game)?.summary === 'Forteresse −4 PV KO', 'fortress target must be distinguished from a house')
   const pushed = enemyHoverMatch()
-  const later = { unitID: 3 as const, teamID: 1 as const, health: 12, moved: false, attacked: false }
+  const later = { unitID: 3 as const, teamID: 1 as const, health: 12, moved: false, attacked: false, shieldCharges: 0 }
   pushed.map[0][3].unit = later
   pushed.enemyIntents.push({ attacker: later, offset: { row: 1, column: 0 }, order: 2, resolved: false })
   assert(hoverModel(pushed, { row: 0, column: 3 })?.summary === 'Cutter 0 PV ↦', 'target name must come from the ordered forecast even when the planned cell is currently empty')

@@ -68,7 +68,7 @@ test('fire survives N+1, becomes grass at N+2, and burn ends after two HP ticks'
   const actions = round(game)
   assert(game.playerTurn === 2 && cell(game, 2, 4).groundTypeID === 3 && cell(game, 2, 4).fireUntilRound === 3, 'forest must remain burning for full N+1')
   assert(unit(game, 2, 4).health === 8 && !unit(game, 2, 4).burnUntilRound, 'next round must deal only the second 1 HP and end the burn')
-  assert(actions.some(a => a.kind !== 'move' && a.outcome.effects.some(e => String(e.cause) === 'fire' && e.damage === 1)), 'round damage must be exposed for presentation')
+  assert(actions.some(a => 'outcome' in a && a.outcome.effects.some(e => String(e.cause) === 'fire' && e.damage === 1)), 'round damage must be exposed for presentation')
   round(game)
   assert(cell(game, 2, 4).groundTypeID === 2 && !cell(game, 2, 4).fireUntilRound, 'N+2 must use actual grass terrain and clear fire')
   assert(unit(game, 2, 4).health === 8, 'standing on fire must not create a third tick from the same exposure')
@@ -132,7 +132,7 @@ test('reinforcements contacting a burning cell receive the same immediate burn',
   cell(game, 4, 6).groundTypeID = 3; cell(game, 4, 6).fireUntilRound = 4
   const actions = round(game)
   assert(unit(game, 4, 6).health === 9 && unit(game, 4, 6).burnUntilRound === 3, 'new unit must lose 1 HP immediately on its burning spawn')
-  assert(actions.some(a => a.kind !== 'move' && a.outcome.effects.some(e => String(e.cause) === 'fire')), 'spawn burn needs visible damage feedback')
+  assert(actions.some(a => 'outcome' in a && a.outcome.effects.some(e => String(e.cause) === 'fire')), 'spawn burn needs visible damage feedback')
 })
 
 test('repeated grenades do not extend terrain fire, and reset clears all temporary state', () => {

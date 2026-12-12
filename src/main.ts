@@ -1,7 +1,7 @@
 import { upgradeBadges } from './upgrade-badges'
 import './style.css'
 import { createScenario, EXAMPLE_MAP_SIZE, describeCell, isValidDimensions, MAX_DIMENSION, type Cell, type UnitID } from './map'
-import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, canUnitStillAct, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
+import { BUILDING_HEALTH, attackUnitID, createGame, deploymentCells, deployUnit, canStartBattle, canUnitStillAct, canPlantShield, shieldCharges, MAX_SHIELD_CHARGES, startBattle, SPAWN_BLOCK_DAMAGE, endTurn, enemyAttackPreviews, enemyTurnActions, enemyTurnOrder, previewUnit, unitStatus, unitMaxHealth, unitMovement, UNIT_STATS, canUndoMovement, undoLastMovement, type EnemyAction, type EnemyAttackPreview, type GameCell, type Position } from './game'
 import { attackPreview as forecastPreview, attackPreviewMarks, attackPreviewTarget, battleResult, chooseCell, compactAttackText, describeStrike, enemyHoverPreview, enemyIntentText, liveFeedback, movementPreview, missionHeading, missionObjective, missionCountdowns, secondaryObjectiveInfo, teamUnitStatistics, unitDamageText, unitEffectsText, type CombatEffect } from './interaction'
 import { nextCell } from './navigation'
 import { fitTileSize, startPan, wheelZoom, zoomScrollOffset } from './panning'
@@ -21,6 +21,7 @@ import finalBossArtworkUrl from './assets/final-boss-animations.webp'
 import piecesArtworkUrl from './assets/pieces-atlas.webp'
 import terrainArtworkUrl from './assets/terrain-atlas.webp'
 import pusherArtworkUrl from './assets/pusher-sprites.png'
+import shieldArtworkUrl from './assets/pusher-shield-sprites.png'
 import fireArtworkUrl from './assets/fire-frames.svg'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, UNLIMITED_BUILDING_DEFENSE_DIFFICULTIES, UNLIMITED_CIVILIAN_DEFENSE_DIFFICULTIES, OBJECTIVES, type Difficulty, type ObjectiveID } from './objectives'
 import { escortMovementPreview } from './game'
@@ -330,6 +331,7 @@ let touchDestination: Position | null = null
 let activeCell = deploymentCells(game)[0] ?? firstFriendlyCell(game.map)
 let feedback = 'Placez vos unités dans la zone de départ, puis confirmez le déploiement.'
 let visual: CombatEffect | Extract<EnemyAction, { kind: 'move' }> | null = null
+let plantingPose: UnitAnimationState = 'shield-ready'
 let arrivingTeam: 0 | 1 | null = null
 let strikeStage: StrikeStage | null = null
 let impact: ReturnType<typeof strikeFeedback>['impact'] = null
@@ -360,7 +362,7 @@ document.addEventListener('visibilitychange', syncMusic)
 window.addEventListener('pageshow', syncMusic)
 window.addEventListener('pagehide', () => music.setPlaying(false))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl, finalBossArtworkUrl, piecesArtworkUrl, terrainArtworkUrl, pusherArtworkUrl, fireArtworkUrl].map((url) => {
+const artworkReady = Promise.all([unitArtworkUrl, medicArtworkUrl, medicSelfHealUrl, civilArtworkUrl, bossCutterArtworkUrl, bossRifleArtworkUrl, bossGrenadeArtworkUrl, finalBossArtworkUrl, piecesArtworkUrl, terrainArtworkUrl, pusherArtworkUrl, shieldArtworkUrl, fireArtworkUrl].map((url) => {
   const artwork = new Image()
   artwork.src = url
   return artwork.decode().catch(() => {})
@@ -455,7 +457,7 @@ function renderFriendlyUnits(map: GameCell[][], preview: ReturnType<typeof previ
         <span class="roster-vitals"><strong>${stats.name}</strong><span class="roster-health" role="meter" aria-label="${stats.name} : points de vie" aria-valuemin="0" aria-valuemax="${maximum}" aria-valuenow="${unit.health}" aria-valuetext="${unit.health}/${maximum} PV" style="--health-fill: ${unit.health / maximum * 100}%">${unit.health}/${maximum}</span></span>
         ${phase === 'done' ? '<span class="roster-complete" role="img" aria-label="Deux phases terminées">✓</span>'
           : available ? '<span class="roster-availability" role="img" aria-label="Peut agir" title="Peut agir">▶</span>' : ''}
-      </span>${status(unit)}${upgradeBadges(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
+      </span>${status(unit)}${upgradeBadges(unit)}${unitEffectsText(unit) ? `<span class="unit-effects${unit.poisonTurns ? ' unit-effects--poison' : ''}" title="${unitEffectsText(unit)}"><span aria-hidden="true">${unit.unitID === 4 ? `↗ ${unit.darts ?? 0}/3` : unit.unitID === 3 ? `Bouclier · ${shieldCharges(unit)}/${MAX_SHIELD_CHARGES}` : ''}${unit.poisonTurns ? ` ☠ −${unit.poisonDamage} ×${unit.poisonTurns}` : ''}</span><span class="sr-only">${unitEffectsText(unit)}</span></span>` : ''}</span>
     </button></li>`
   }).join('')
   if (focused && canSelect) unitRoster.querySelector<HTMLButtonElement>(`[data-unit-id="${focused.unitId}"][data-army-row="${focused.armyRow}"][data-army-column="${focused.armyColumn}"]`)?.focus({ preventScroll: true })
@@ -475,7 +477,9 @@ function renderFriendlyUnits(map: GameCell[][], preview: ReturnType<typeof previ
             : 'Choisissez une cible. Échap : annuler.'
   let hint = defaultHint
   if (canSelect && game.phase === 'battle' && friendly && friendly.unitID !== 6 && !friendly.attacked) {
-    if (!selectedCanAct) hint = friendly.moved ? 'Aucune cible à portée. Choisissez un autre allié.' : 'Aucune destination ni action. Choisissez un autre allié.'
+    if (selected && canPlantShield(game, selected)) hint = 'Votre case : planter le bouclier. Unité voisine : pousser.'
+    else if (friendly.unitID === 3 && friendly.shieldMoved && shieldCharges(friendly) === 0) hint = 'Bouclier épuisé pour ce combat. Vous pouvez encore pousser une cible à portée.'
+    else if (!selectedCanAct) hint = friendly.moved ? 'Aucune cible à portée. Choisissez un autre allié.' : 'Aucune destination ni action. Choisissez un autre allié.'
     else if (!friendly.moved && !preview.moves.length) hint = 'Aucune destination. Validez votre case pour agir.'
     else if (friendly.moved && !preview.targets.length) hint = 'Validez la cible d’escorte adjacente pour lui parler.'
   }
@@ -540,6 +544,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
     || strikeStage?.kind === 'push' && strike?.outcome.push && positionKey(strike.outcome.push.to) === key
   const source = !spawnBlock && strikeStage && ['aim', 'travel', 'hit', 'contact'].includes(strikeStage.kind) && strike && positionKey(strike.from) === key
   const blocked = strikeStage?.kind === 'collision' && strike?.outcome.push && [strike.outcome.push.from, strike.outcome.push.to].some((position) => positionKey(position) === key)
+  const planting = visual?.kind === 'shield' && positionKey(visual.position) === key
   let effectLabel = ''
   if (visual?.kind === 'move' && moving) effectLabel = `DÉPLACEMENT ${directionSymbol(visual.from, visual.to)}`
   if (visual?.kind === 'failure' && positionKey(visual.position) === key) effectLabel = 'INVALIDE'
@@ -553,6 +558,8 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   if (strikeStage?.kind === 'burn' && effects.length) effectLabel = `FEU −${effects[0].damage}`
   if (strikeStage?.kind === 'push' && moving && strike?.outcome.push) effectLabel = `POUSSÉE ${directionSymbol(strike.outcome.push.from, strike.outcome.push.to)}`
   if (strikeStage?.kind === 'collision' && effects.length) effectLabel = `${positionKey(strike!.position) === key ? 'BLOCAGE' : 'COLLISION'} −${effects[0].damage}`
+  if (effects.some(({ blockedByShield }) => blockedByShield)) effectLabel = `BOUCLIER 0 PV${effects.some(({ damage }) => damage > 0) ? ` · −${effects.reduce((total, effect) => total + effect.damage, 0)}` : ''}`
+  if (planting && plantingPose === 'shield-planted') effectLabel = 'MODE TANK'
   if (strikeStage?.kind === 'death' && effects.length) effectLabel = effects[0].cause === 'water' ? 'NOYADE' : effects[0].cause === 'collapse' ? 'PERTE DANS LE VIDE' : effects[0].target === 'building' ? 'RUINE' : 'KO'
   const classes = [
     'tile', `tile--ground-${cell.groundTypeID}`,
@@ -596,7 +603,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const facingTarget = movement ? (reducedMotion.matches ? movement.to : movement.path[0] ?? movement.to)
     : source ? strike!.position : outgoing.find((plan) => plan.to)?.to
   const facing = cell.unit ? unitFacing(cell.unit.teamID, facingFrom, facingTarget, rotation) : 1
-  const state = unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
+  const state = planting ? plantingPose : cell.unit?.shieldActive ? 'shield-planted' : unitAnimationState({ alive: (cell.unit?.health ?? 0) > 0, moving: Boolean(moving), attacking: Boolean(source),
     selfHealing: Boolean(source && strike && positionKey(strike.from) === positionKey(strike.position) && strike.outcome.effects.some(({ cause }) => cause === 'heal')),
     effects: strikeStage && ['hit', 'collision', 'burn', 'poison', 'collapse'].includes(strikeStage.kind) ? effects : [] })
   const unitBurn = cell.unit?.burnUntilRound !== undefined || effects.some(effect => effect.cause === 'fire')
@@ -617,7 +624,7 @@ function renderCell(cell: GameCell, row: number, column: number, moves: Set<stri
   const spawnDescription = spawn ? ` Renfort au prochain tour. Occuper cette case annule ce renfort et inflige ${SPAWN_BLOCK_DAMAGE} dégâts à votre unité.` : ''
   const forestDescription = cell.groundTypeID === 3 ? cell.fireUntilRound !== undefined
     ? ', burning forest, walkable, contact causes 1 PV now and 1 PV next round' : ', forêt praticable' : ''
-  const arenaDescription = cell.destroyed ? ', case détruite, vide infranchissable, déplacement et placement impossibles, poussée bloquée : 1 PV de dégât' : arenaThreat ? `, case menacée, effondrement au tour ${game.mission.arena!.nextDestructionTurn}, toute unité présente sera perdue` : ''
+  const arenaDescription = cell.destroyed ? ', case détruite, vide infranchissable, déplacement et placement impossibles, poussée bloquée : 1 PV de dégât' : arenaThreat ? `, case menacée, effondrement au tour ${game.mission.arena!.nextDestructionTurn}, ${cell.unit?.shieldActive ? 'case protégée par le bouclier' : 'toute unité présente sera perdue'}` : ''
   const description = `Ligne ${row + 1}, colonne ${column + 1} : ${describeCell({ ...cell, buildingID: displayBuildingID })}${forestDescription}${unitDescription}${arenaDescription}${enemyBlast ? ', zone d’effet ennemie annoncée' : ''}${actions.length ? `, ${actions.join(', ')}` : ''}${intentDescription ? `. ${intentDescription}` : ''}${spawnDescription}`
   const unitHead = cell.unit ? unitSpriteGeometry(cell.unit.unitID, cell.unit.teamID, state).head : 0
   const originalBuildingHead = displayBuildingID === 1 ? 1 / 3 : .1770334928
@@ -1386,6 +1393,20 @@ async function presentAction(effect: NonNullable<typeof visual>, before: ReturnT
         addMovement({ kind: 'move', from: contact.position, to: effect.to, path: effect.path.slice(index + 1) }, game.map[effect.to.row][effect.to.column].unit)
       }
     } else addMovement(effect, game.map[effect.to.row][effect.to.column].unit)
+  } else if (effect.kind === 'shield') {
+    if (!reducedMotion.matches) {
+      for (const pose of ['shield-ready', 'shield-brace'] as const) {
+        steps.push({ duration: 120, show: () => { plantingPose = pose; renderMap(focus) } })
+      }
+    }
+    steps.push({ duration: reducedMotion.matches ? 220 : 300, show: () => {
+      plantingPose = 'shield-planted'
+      const { row, column } = effect.position
+      viewMap![row][column].unit = game.map[row][column].unit
+      viewPlans = null
+      renderMap(focus)
+      sounds.play('shield-impact')
+    } })
   } else steps.push({ duration: 650, show: () => renderMap(focus) })
   const completed = await playback.play(steps)
   if (!completed || game !== currentGame) return false
@@ -2074,7 +2095,7 @@ function choose(position: Position, attackIntent = false, deselectEnemy = false)
     const unit = selected && game.map[selected.row]?.[selected.column]?.unit
     aiming = unit?.teamID === 0 && unit.moved && !unit.attacked
   }
-  if (result.effect?.kind === 'attack' || !selected) aiming = false
+  if (result.effect?.kind === 'attack' || result.effect?.kind === 'shield' || !selected) aiming = false
   if (result.effect?.kind === 'move' && !result.effect.path.length) {
     sounds.play('confirm')
     renderMap(position)
@@ -2198,6 +2219,11 @@ async function beginEnemyTurn(opening = false) {
     const next = actions.next()
     if (next.done) break
     const action = next.value
+    if (action.kind === 'shield') {
+      feedback = 'L’ennemi plante son bouclier. Mode tank actif.'
+      if (!await presentAction(action, before)) return
+      continue
+    }
     const effect = action.kind === 'move' ? action : {
       kind: 'attack' as const, from: action.from, position: action.to,
       damage: action.damage, defeated: action.defeated, attacker: action.kind === 'spawn-block' ? 0 as const : action.kind === 'burn' || action.kind === 'poison' ? action.outcome.effects[0].team ?? 0 : 1 as const, outcome: action.outcome,

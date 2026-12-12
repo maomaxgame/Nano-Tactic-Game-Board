@@ -72,3 +72,12 @@ for (const [index, pose] of ['idle', 'attack', 'hurt'].entries()) {
 }
 assert(geometry(10, 1, 'still').poseB === 0, 'final BOSS still frame supports movement and reduced motion')
 console.log('✓ final BOSS is larger with a stable pivot across all drawn states')
+
+for (const team of [0, 1] as const) {
+  for (const [index, pose] of ['shield-ready', 'shield-brace', 'shield-planted'].entries()) {
+    const sprite = geometry(3, team, pose)
+    assert(sprite.row === team * 100 && sprite.poseA === index * 50 && sprite.poseB === sprite.poseA, 'Pusher shield playback selects the drawn team pose')
+    const baseline = (index === 0 ? 759 : 769) / 887
+    assert(Math.abs((baseline - 169 / 181) * sprite.scale + sprite.anchor / 100) < .000001, 'shield poses share a stable ground pivot')
+  }
+}

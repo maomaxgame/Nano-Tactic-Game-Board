@@ -27,25 +27,25 @@ try {
   const first = progress.barracksStock[0]
   const price = [100, 125, 75, 50, 150][first.unitID]
   assert(progress.recruit(first.unitID) === null && Number(progress.coins) === 300 - price, 'test purchase uses the existing recruitment rules and wallet')
-  assert(progress.admitToClinic(wounded.id) === null && progress.coins === 290 - price, 'clinic shares the remaining recruitment balance and charges ten coins')
+  assert(progress.admitToClinic(wounded.id) === null && progress.coins === 295 - price, 'clinic shares the remaining recruitment balance and charges five coins and heals immediately')
   for (let visit = 0; visit < 3; visit++) progress.refresh()
-  assert(progress.coins === 290 - price && progress.units.length === 4 && progress.units.some(unit => unit.inClinic), 'returning to test services never reseeds wallet, patients or recruited units')
+  assert(progress.coins === 295 - price && progress.units.length === 4 && progress.units.every(unit => !unit.inClinic), 'returning to test services never reseeds wallet, treated HP or recruited units')
   const completePracticeCombat = Reflect.get(progress, 'completePracticeCombat') as ((game: Game) => void) | undefined
   assert(typeof completePracticeCombat === 'function', 'Test combat completion advances the same clinic and recruitment rules')
   const practice = createGame(createExampleMap(), () => 0, true, 'defend-building-timed', 1)
   completePracticeCombat.call(progress, practice)
-  assert(progress.units.some(unit => unit.inClinic), 'unfinished Test combat cannot finish care')
+  assert(progress.units.find(unit => unit.id === wounded.id)?.health === UNIT_STATS[wounded.unitID].health, 'unfinished Test combat preserves already completed care')
   practice.winner = 1
   completePracticeCombat.call(progress, practice)
-  assert(progress.units.every(unit => !unit.inClinic) && progress.units.find(unit => unit.id === wounded.id)?.health === UNIT_STATS[wounded.unitID].health, 'finished Test defeat heals the paid patient')
-  assert(progress.barracksStock.every(item => !item.sold) && progress.completedCombats === 2 && progress.coins === 290 - price, 'Test defeat renews stock once without earnings')
+  assert(progress.units.every(unit => !unit.inClinic) && progress.units.find(unit => unit.id === wounded.id)?.health === UNIT_STATS[wounded.unitID].health, 'finished Test defeat preserves completed care')
+  assert(progress.barracksStock.every(item => !item.sold) && progress.completedCombats === 2 && progress.coins === 295 - price, 'Test defeat renews stock once without earnings')
   const settled = JSON.stringify([progress.coins, progress.units, progress.barracksStock, progress.completedCombats])
   completePracticeCombat.call(progress, practice)
   assert(JSON.stringify([progress.coins, progress.units, progress.barracksStock, progress.completedCombats]) === settled, 'repeated Test results never advance care, stock or wallet twice')
   const practiceVictory = createGame(createExampleMap(), () => 0, true, 'defend-building-timed', 1)
   practiceVictory.winner = 0
   completePracticeCombat.call(progress, practiceVictory)
-  assert(Number(progress.coins) === 343 - price, 'Test victory credits the same fifty-three displayed mission coins')
+  assert(Number(progress.coins) === 348 - price, 'Test victory credits the same fifty-three displayed mission coins')
   const independent = createServiceTestProgress()
   assert(independent.coins === 300 && independent.units.length === 3 && independent.units.every(unit => !unit.inClinic), 'new page session has its own isolated initial test state')
   assert(campaignReads === 0 && campaignWrites === 0 && entries.get(PLAYER_SAVE_KEY) === original, 'test services never read or write campaign storage')

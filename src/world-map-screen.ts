@@ -283,7 +283,7 @@ export function createWorldMapScreen(host: HTMLElement, choose: (mission: WorldM
     if (host.hidden) return
     const button = clickedButton(event)
     if (!button || button.getAttribute('aria-disabled') === 'true' || button.matches('#world-launch, #world-back')) return
-    playSound(button.matches('#world-card-close, .clinic-close, [id$="-back"], #upgrade-confirm-cancel, [data-clinic-withdraw]') ? 'back' : 'confirm')
+    playSound(button.matches('#world-card-close, .clinic-close, [id$="-back"], #upgrade-confirm-cancel, [id$="-confirm-cancel"]') ? 'back' : 'confirm')
   }, true)
   for (const type of ['cancel', 'contextmenu']) screen.addEventListener(type, event => {
     const dialog = event.target instanceof Element ? event.target.closest('dialog') : null

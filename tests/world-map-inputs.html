@@ -5,6 +5,7 @@
 <title>Clics et SFX de la carte du monde</title>
 <style>body{margin:16px;background:#172a28;color:#e4e9df;font:14px system-ui}iframe{width:100%;height:800px;border:1px solid #82998e}li{margin-block:8px}[data-state=failed]{color:#ffaaa0}</style>
 <h1 id="status" role="status">Vérification en cours…</h1>
+<button id="run" type="button" hidden style="position:fixed;top:8px;right:8px;z-index:2">Autoriser l’audio du test</button>
 <ol id="results"></ol>
 <iframe title="Jeu : clics et sons de la carte" src="/tests/fixture.html?fixture=music-context&amp;music=tracked"></iframe>
 <script type="module">
@@ -94,21 +95,25 @@ try {
   sound(() => get('#world-clinic .clinic-symbol').click(), ['confirm'], 'ouvrir clinique')
   const admission = get('[data-clinic-unit]:not(:disabled)')
   const patient = admission.dataset.clinicUnit
-  sound(() => admission.click(), ['confirm'], 'soigner')
-  check(coins() === wallet - 10 && get('[data-clinic-withdraw]').dataset.clinicWithdraw === patient, 'soin payé une fois et patient admis')
+  sound(() => admission.click(), ['confirm'], 'proposer soin')
+  check(coins() === wallet && get('#clinic-confirm-dialog').open, 'confirmation ne prélève aucune pièce')
+  sound(() => get('#clinic-confirm-cancel').click(), ['back'], 'annuler soin')
+  check(coins() === wallet && !get('#clinic-confirm-dialog').open, 'annulation garde blessures et pièces')
+  sound(() => admission.click(), ['confirm'], 'proposer soin de nouveau')
+  const confirmation = get('#clinic-confirm-accept')
+  sound(() => confirmation.click(), ['confirm'], 'confirmer soin')
+  check(coins() === wallet - 5 && !all('[data-clinic-unit]').some(button => button.dataset.clinicUnit === patient), 'soin guérit immédiatement et prélève cinq pièces')
   sound(() => admission.click(), [], 'ancien bouton détaché sans deuxième SFX')
-  check(coins() === wallet - 10 && all('[data-clinic-withdraw]').length === 1, 'ancienne admission ne doit pas payer une seconde fois')
-  sound(() => get('[data-clinic-withdraw]').click(), ['back'], 'retirer du soin')
-  check(coins() === wallet && !get('[data-clinic-withdraw]'), 'retrait rembourse exactement une admission')
+  check(coins() === wallet - 5, 'ancienne proposition ne peut pas prélever deux fois')
   sound(() => get('#clinic-back').click(), ['back'], 'retour clinique')
-  report('Clinique : admission confirm, retrait back, paiement/remboursement uniques malgré le remplacement des boutons')
+  report('Clinique : proposition et confirmation confirm, annulation back, paiement unique')
 
   sound(() => get('#world-barracks img').click(), ['confirm'], 'ouvrir caserne')
   const recruit = get('[data-recruit-unit]:not(:disabled)')
   const price = Number(recruit.textContent.match(/(\d+) pièces/)[1])
   const count = Number(get('#barracks-count').textContent)
   sound(() => recruit.click(), ['confirm'], 'recruter')
-  check(Number(get('#barracks-count').textContent) === count + 1 && coins() === wallet - price, 'recrutement et paiement uniques')
+  check(Number(get('#barracks-count').textContent) === count + 1 && coins() === wallet - 5 - price, 'recrutement et paiement uniques')
   sound(() => get('#barracks-close').click(), ['back'], 'X caserne')
   report('Caserne : ouverture et recrutement confirm, fermeture back ; effectif et solde actualisés')
 
@@ -172,8 +177,16 @@ try {
   report('Quatre sous-menus : X, retour, Échap et clic droit jouent back une fois, avec restauration du focus')
 
   doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
-  win.fixtureMusic.controller.unlock()
-  await until(() => win.fixtureAudioElements.length === 14 && win.fixtureAudioElements.every(clip => clip.readyState >= 2) && win.fixtureMusic.sources.some(source => source.starts && !source.stops), 'audio natif chargé')
+  await new Promise(resolve => {
+    const run = document.querySelector('#run')
+    run.hidden = false
+    run.addEventListener('click', () => {
+      run.hidden = true
+      win.fixtureMusic.controller.unlock()
+      resolve()
+    }, { once: true })
+  })
+  await until(() => win.fixtureAudioElements.length === 15 && win.fixtureAudioElements.every(clip => clip.readyState >= 2) && win.fixtureMusic.sources.some(source => source.starts && !source.stops), 'audio natif chargé')
   await new Promise(resolve => setTimeout(resolve, 100))
   const source = win.fixtureMusic.sources.find(item => item.starts && !item.stops).node
   const gain = win.fixtureMusic.gains[0].gain
@@ -205,7 +218,7 @@ try {
   sound(() => get('#team-back').click(), ['back'], 'retour équipe existant')
   await until(() => !get('#world-map-host').hidden, 'retour carte après contrôle équipe')
   sound(() => get('#world-back').click(), ['back'], 'retour menu principal existant')
-  sound(() => get('#menu-world-map').click(), [], 'entrée depuis menu principal inchangée')
+  sound(() => get('#menu-world-map').click(), ['confirm'], 'entrée depuis menu principal inchangée')
   await until(() => !get('#world-map-host').hidden, 'carte rouverte')
   report('Transitions carte/équipe/menu : sons existants conservés une seule fois, nettoyage interne silencieux')
 

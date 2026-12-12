@@ -395,6 +395,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-scroll:fo
 .tile-piece.piece-unit-4 { --piece-image: url('./assets/medic-animations.png'); --piece-size: 600% 200%; --piece-position: 0% 0%; --sprite-gutter: 0%; }
 .piece-unit-4.piece-team-1 { --piece-position: 0% 100%; }
 .tile-piece.tile-unit.piece-unit-4 { --piece-position: var(--pose-a) var(--unit-row); }
+.tile-piece.tile-unit.piece-unit-3[data-animation^='shield-'] {
+  --piece-image: url('./assets/pusher-shield-sprites.png');
+  --piece-size: 300% 200%;
+}
 .tile-piece:is(.piece-unit-5, .piece-unit-6) { --piece-image: url('./assets/civil-animations.webp'); }
 .tile-piece.piece-unit-7 { --piece-image: url('./assets/mini-boss-cutter-animations.webp'); }
 .tile-piece.piece-unit-8 { --piece-image: url('./assets/mini-boss-riffle-animations.webp'); }

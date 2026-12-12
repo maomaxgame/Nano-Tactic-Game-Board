@@ -158,6 +158,14 @@ render('strike-impact', .33, .2, ({ material, texture, pressure }) => {
   texture(.008, .13, .9, 1150, .7, .028)
   texture(.026, .22, 1.4, 480, .8, .07, .1)
 })
+render('shield-impact', .38, .16, ({ material, texture, pressure }) => {
+  // Steel edge meeting ground: a low impact under a short, inharmonic metallic ring.
+  pressure(.008, .22, .9, 155, 58, .055)
+  material(.009, .3, .7, 470, .065)
+  material(.01, .22, .35, 1010, .035, -.1)
+  texture(.008, .11, 1.1, 2100, .8, .022)
+  texture(.012, .2, 1.1, 340, .75, .055, .1)
+})
 render('slash', .3, .13, ({ material, texture, pressure }) => {
   texture(.008, .21, 1.8, 1100, .45, .22, -.15, true)
   texture(.028, .17, 2.4, 3500, .5, .18, .15, true)

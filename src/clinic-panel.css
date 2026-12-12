@@ -55,3 +55,8 @@
   .clinic-dialog { overflow-y: auto; }
   .clinic-dialog .clinic-body { flex: none; overflow: visible; }
 }
+.clinic-summary--instant { grid-template-columns: 1fr; }
+.clinic-confirm-dialog { width: min(500px, calc(100vw - 24px)); overflow-y: auto; }
+.clinic-confirm-dialog .clinic-header h2 { font-size: 22px; }
+.clinic-confirm-dialog > p { margin: 0; font-size: 14px; line-height: 1.7; }
+.clinic-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }

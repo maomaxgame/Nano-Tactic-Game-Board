@@ -1,4 +1,4 @@
-import { attack, createGame as createBalancedGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, UNIT_STATS } from './game.js'
+import { attack, attackForecast, createGame as createBalancedGame, endTurn, enemyAttackPreviews, enemyTurnActions, moveUnit, UNIT_STATS } from './game.js'
 import type { Game, GameUnit } from './game.js'
 import type { Cell, TeamID, UnitID } from './map.js'
 
@@ -554,6 +554,141 @@ test('moving outside direct Grenade range is not protection when adjacent splash
   game.map[3][3].unit!.health = 1
   replan(game)
   assert(target(game, 2, 3)?.status === 'wait', 'a legal shot at the neighboring enemy still kills the pushed ally through splash')
+})
+
+function shieldCorridor(building = false) {
+  const map = field()
+  for (const cells of map) for (const cell of cells) cell.groundTypeID = 4
+  for (let column = 0; column < 8; column++) map[3][column].groundTypeID = 2
+  map[2][4].groundTypeID = 2
+  unit(map, 2, 4, 3, 1)
+  unit(map, 3, 0, 1, 0)
+  if (building) map[3][6].buildingID = 1
+  else unit(map, 3, 6, 0, 1)
+  const game = createGame(map, () => 0)
+  if (building) {
+    game.mission.objective = 'destroy-building'
+    game.mission.targetBuilding = { row: 3, column: 6 }
+    game.mission.targetBuildingMaxHealth = 4
+  }
+  return game
+}
+
+function defensiveTurn(game: Game) {
+  assert(endTurn(game), 'fixture must enter the enemy turn')
+  const ally = game.map[3][6].unit
+  if (ally) ally.moved = true
+  return Array.from(enemyTurnActions(game, () => 0))
+}
+
+test('enemy Pusher moves and plants to intercept a real Rifle threat to its own ally', () => {
+  const game = shieldCorridor()
+  const pusher = game.map[2][4].unit!
+  const actions = defensiveTurn(game)
+  const move = actions.find(action => action.kind === 'move' && action.from.row === 2 && action.from.column === 4)
+  assert(move?.kind === 'move' && move.to.row === 3 && move.to.column > 0 && move.to.column < 6, 'Pusher must enter the threatened line before planting')
+  assert(actions.some(action => action.kind === 'shield'), 'interception must plant the shield instead of merely offering an unprotected blocker')
+  assert(pusher.attacked, 'planting must spend the available action')
+  assert(moveUnit(game, { row: 3, column: 0 }, { row: 3, column: 0 }), 'Rifle may stay and shoot')
+  assert(attack(game, { row: 3, column: 0 }, { row: 3, column: 6 }), 'Rifle keeps its legal shot along the corridor')
+  assert(game.map[3][6].unit?.health === 12 && pusher.health === 12, 'shield must protect the ally and absorb the intercepted damage')
+})
+
+test('enemy Pusher protects its objective building using the same real interception', () => {
+  const game = shieldCorridor(true)
+  assert(defensiveTurn(game).some(action => action.kind === 'shield'), 'enemy objective building deserves interception')
+  assert(moveUnit(game, { row: 3, column: 0 }, { row: 3, column: 0 }), 'Rifle may stay')
+  assert(attack(game, { row: 3, column: 0 }, { row: 3, column: 6 }), 'shot remains legal')
+  assert(game.map[3][6].buildingHealth === 4 && game.winner === null, 'enemy objective must survive the intercepted shot')
+})
+
+test('enemy Pusher saves its action for more valuable protection than an announced ordinary push', () => {
+  const game = shieldCorridor()
+  game.map[2][3].groundTypeID = 2
+  game.map[2][3].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  // Keep a stale ordinary intent to verify that live previews reserve the defensive action too.
+  const pusher = game.map[2][4].unit!
+  game.enemyIntents[0].offset = { row: 0, column: -1 }
+  assert(attackForecast({ ...game, turn: 1 }, { row: 2, column: 4 }, { row: 2, column: 3 })?.damage === 1, 'fixture must offer a real ordinary collision attack')
+  const before = JSON.stringify(game)
+  assert(target(game, 2, 4)?.status === 'wait', 'preview must reserve the action rather than promise a push the AI will defer')
+  assert(JSON.stringify(game) === before, 'defensive preview must not spend stock or change live turn state')
+  const actions = defensiveTurn(game)
+  assert(actions.some(action => action.kind === 'shield'), 'more valuable protection must reserve the action before announced strikes execute')
+  assert(game.map[2][3].unit?.health === 12 && pusher.attacked, 'Pusher must spend its action once on protection, leaving the ordinary target unharmed')
+})
+
+test('ordinary announced push returns when its defensive subject disappears', () => {
+  const game = shieldCorridor()
+  game.map[2][3].groundTypeID = 2
+  game.map[2][3].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  game.enemyIntents[0].offset = { row: 0, column: -1 }
+  assert(target(game, 2, 4)?.status === 'wait', 'threatened ally initially reserves the defensive action')
+  game.map[3][6].unit = null
+  assert(target(game, 2, 4)?.outcome?.damage === 1, 'removing the defensive benefit must restore the ordinary collision forecast')
+  assert(defensiveTurn(game).some(action => action.kind === 'attack' && action.from.row === 2 && action.from.column === 4 && action.damage === 1), 'restored ordinary forecast must execute instead of planting')
+})
+
+test('enemy Pusher uses ordinary movement when player movement can bypass the proposed shield', () => {
+  const game = shieldCorridor()
+  for (const cells of game.map) for (const cell of cells) cell.groundTypeID = 2
+  game.map[3][4].unit = game.map[3][0].unit
+  game.map[3][0].unit = null
+  assert(!defensiveTurn(game).some(action => action.kind === 'shield'), 'an open flank leaves the ally threatened and does not justify spending a shield')
+})
+
+test('enemy Pusher does not spend a shield on an unthreatened ally or player-owned building', () => {
+  for (const playerBuilding of [false, true]) {
+    const game = shieldCorridor(playerBuilding)
+    if (playerBuilding) delete game.mission.objective
+    else {
+      game.map[3][2].groundTypeID = 4
+      game.map[3][1].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+    }
+    assert(!defensiveTurn(game).some(action => action.kind === 'shield'), 'only real reduced exposure for the enemy side justifies planting')
+  }
+})
+
+test('enemy Pusher keeps a legal drowning strike ahead of defensive planting', () => {
+  const game = shieldCorridor()
+  game.map[1][4].groundTypeID = 2
+  game.map[1][4].unit = { unitID: 0, teamID: 0, health: 12, moved: false, attacked: false }
+  game.map[0][4].groundTypeID = 1
+  replan(game)
+  const actions = defensiveTurn(game)
+  assert(actions.some(action => action.kind === 'attack' && action.outcome.effects.some(effect => effect.team === 0 && effect.cause === 'water')), 'announced drowning must execute before defensive movement')
+  assert(!actions.some(action => action.kind === 'shield'), 'drowning spends the action and prevents planting')
+})
+
+test('enemy Pusher takes immediate victory before protecting a threatened ally', () => {
+  const game = shieldCorridor()
+  game.map[2][0].groundTypeID = 2
+  game.map[2][0].unit = game.map[2][4].unit
+  game.map[2][4].unit = null
+  game.map[3][0].unit!.health = 1
+  replan(game)
+  const actions = defensiveTurn(game)
+  assert(game.winner === 1 && game.resultReason === 'elimination', 'winning collision must finish the mission immediately')
+  assert(actions.length === 1 && actions[0]?.kind === 'attack', 'actual victory must stop movement and defensive planting')
+})
+
+test('enemy Pusher waits a full enemy turn between shields and falls back when exhausted', () => {
+  for (const unavailable of ['cooldown', 'exhausted'] as const) {
+    const game = shieldCorridor()
+    const pusher = game.map[2][4].unit!
+    game.playerTurn = 2
+    game.completedRounds = 1
+    if (unavailable === 'cooldown') pusher.lastShieldRound = 1
+    else pusher.shieldCharges = 0
+    const actions = defensiveTurn(game)
+    assert(!actions.some(action => action.kind === 'shield'), `${unavailable}: shield must remain down`)
+    assert(actions.some(action => action.kind === 'move'), `${unavailable}: ordinary movement remains available`)
+  }
+  const ready = shieldCorridor()
+  ready.playerTurn = 3
+  ready.completedRounds = 2
+  ready.map[2][4].unit!.lastShieldRound = 1
+  assert(defensiveTurn(ready).some(action => action.kind === 'shield'), 'shield may reactivate after one complete enemy turn without planting')
 })
 
 if (failures) throw new Error(`${failures} enemy AI test(s) failed`)

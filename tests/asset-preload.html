@@ -26,11 +26,11 @@ try {
   await until(() => frame.contentWindow.fixtureReady, 'menu fixture ready')
   const win = frame.contentWindow, doc = frame.contentDocument
   check(doc.querySelector('#objective-dialog').open, 'preloading must happen in the main menu')
-  check(win.fixtureAudioElements.length === 14, 'all fourteen SFX must start loading before any user input')
+  check(win.fixtureAudioElements.length === 15, 'all fifteen SFX must start loading before any user input')
   await until(() => win.fixtureAudioElements.every((clip) => clip.readyState >= 3), 'all SFX downloaded')
   check(win.fixtureAudioElements.every((clip) => clip.paused) && win.fixtureMediaPlays.length === 0, 'preloading must remain silent')
-  report('Les quatorze bruitages sont préchargés sans lecture ni interaction')
-  const images = ['pieces-atlas', 'terrain-atlas', 'unit-animations', 'civil-animations', 'mini-boss-cutter-animations', 'mini-boss-riffle-animations', 'mini-boss-grenade-animations', 'medic-animations', 'medic-self-heal', 'pusher-sprites', 'fire-frames']
+  report('Les quinze bruitages sont préchargés sans lecture ni interaction')
+  const images = ['pieces-atlas', 'terrain-atlas', 'unit-animations', 'civil-animations', 'mini-boss-cutter-animations', 'mini-boss-riffle-animations', 'mini-boss-grenade-animations', 'medic-animations', 'medic-self-heal', 'pusher-sprites', 'pusher-shield-sprites', 'fire-frames']
   await until(() => {
     const requests = win.performance.getEntriesByType('resource')
     return [...images, 'battle-bgm'].every((name) => requests.some((request) => request.name.includes(name)))
@@ -38,6 +38,7 @@ try {
   check(win.fixtureMusic.contexts.length === 0 && win.fixtureMusic.sources.length === 0, 'music download must not create a context or start autoplay')
   report('Images et musique téléchargées en parallèle même si une image reste en attente de décodage')
   check(win.fixtureErrors.length === 0, `no errors: ${win.fixtureErrors.join(', ')}`)
+  await until(() => typeof win.fixtureReleaseArtwork === 'function', 'unit atlas reaches the test’s deferred decoding gate')
   win.fixtureReleaseArtwork()
   doc.querySelector('#choose-objective').click()
   await until(() => doc.querySelector('#map-table').getAttribute('aria-busy') !== 'true', 'mission entrance completed')

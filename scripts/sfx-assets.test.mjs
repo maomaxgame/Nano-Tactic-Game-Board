@@ -11,11 +11,12 @@ const durations = {
   back: [.08, .17], 'grenade-launch': [.25, .5], 'grenade-impact': [.85, 1.3],
   victory: [2.95, 3.05], defeat: [1.3, 1.9],
   slash: [.2, .4], 'slash-impact': [.24, .4],
+  'shield-impact': [.25, .5],
 }
 const files = Object.fromEntries(Object.keys(durations).map((cue) => [cue,
   fileURLToPath(new URL(`../src/assets/sfx/${cue}.mp3`, import.meta.url))]))
 
-test('all fourteen cue paths contain distinct, bounded MP3 assets', () => {
+test('all fifteen cue paths contain distinct, bounded MP3 assets', () => {
   const hashes = new Set()
   for (const [cue, path] of Object.entries(files)) {
     const bytes = readFileSync(path)
@@ -28,7 +29,7 @@ test('all fourteen cue paths contain distinct, bounded MP3 assets', () => {
     assert.equal((bytes[id3Size + 2] >> 2) & 3, 0, `${cue}: expected 44.1 kHz`)
     hashes.add(createHash('sha256').update(bytes).digest('hex'))
   }
-  assert.equal(hashes.size, 14, 'different actions must not share the same sound file')
+  assert.equal(hashes.size, 15, 'different actions must not share the same sound file')
 })
 
 const signal = process.env.SFX_SIGNAL_TEST === '1'
@@ -81,9 +82,9 @@ test('decoded effects have action bodies, quiet edges, and a restrained UI mix',
     const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', musicFile, '-ac', '2', '-ar', '44100', '-f', 'f32le', '-'], { maxBuffer: 32 * 1024 * 1024 })
     assert.equal(decoded.status, 0, decoded.error?.message ?? decoded.stderr.toString())
     const music = new Float32Array(decoded.stdout.buffer, decoded.stdout.byteOffset, decoded.stdout.byteLength / 4)
-    // Outcomes clear combat; include the original ten action cues and both Cutter cues.
+    // Outcomes clear combat; include the shield contact and other action cues.
     const combatCues = Object.keys(durations).filter((cue) => cue !== 'victory' && cue !== 'defeat')
-    assert.equal(combatCues.length, 12)
+    assert.equal(combatCues.length, 13)
     let worstPeak = 0
     let simultaneousCueCombinations = 0
     for (let a = 0; a < combatCues.length - 3; a++) for (let b = a + 1; b < combatCues.length - 2; b++) {

@@ -45,7 +45,7 @@
       c = { win, doc, get, music: win.fixtureMusic }
       doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
       c.music.controller.unlock()
-      await until(() => active(c.music).length === 1 && win.fixtureAudioElements.length === 14 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'real audio initialized')
+      await until(() => active(c.music).length === 1 && win.fixtureAudioElements.length === 15 && win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'real audio initialized')
       const clips = win.fixtureAudioElements, slider = get('#audio-volume'), gain = c.music.gains[0].gain
       const ready = () => get('#map-table').dataset.stage === 'planning' && !get('#end-turn').disabled
       const setVolume = (percent) => { slider.value = String(percent); slider.dispatchEvent(new win.Event('input', { bubbles: true })) }

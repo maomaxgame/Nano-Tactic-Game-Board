@@ -1,6 +1,6 @@
 import { attackOutcome, attackForecast, enemyAttackPreviews, SECONDARY_OBJECTIVES, SPAWN_BLOCK_DAMAGE, UNIT_STATS, movementPath, moveOutcome, type AttackForecast, type EnemyAction, type EnemyAttackPreview, type Game, type GameUnit, type Position } from './game.js'
 import type { TeamID } from './map.js'
-import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth, unitMovement, COLLISION_DAMAGE } from './game.js'
+import { attackUnitID, weaponID, talkToEscort, escortMovementPreview, unitMaxHealth, unitMovement, COLLISION_DAMAGE, MAX_SHIELD_CHARGES, plantShield, shieldCharges } from './game.js'
 import { BUILDING_DEFENSE_DIFFICULTIES, CIVILIAN_DEFENSE_DIFFICULTIES, DESTROY_BUILDING_DIFFICULTIES, ESCORT_DIFFICULTIES, MINI_BOSS_DIFFICULTIES, OBJECTIVES } from './objectives.js'
 import { unitAttackDamage } from './game.js'
 import { UPGRADES, upgradeCount } from './upgrades.js'
@@ -31,6 +31,7 @@ export function teamUnitStatistics(unit: RosterUnit): { health: string, damage: 
 export type CombatEffect =
   | { kind: 'attack', from: Position, position: Position, damage: number, defeated: boolean, attacker: TeamID, outcome: AttackForecast }
   | { kind: 'failure', position: Position, reason: string }
+  | Extract<EnemyAction, { kind: 'shield' }>
 
 type MovementEffect = Extract<EnemyAction, { kind: 'move' }>
 export type Interaction = { selected: Position | null, message: string, effect: CombatEffect | MovementEffect | null }
@@ -65,6 +66,7 @@ function strikeText(outcome: AttackForecast): string {
     const target = effect.target === 'building' ? 'bâtiment' : `unité ${effect.team === 0 ? 'alliée' : 'ennemie'}`
     if (effect.cause === 'heal') return `soin : ${target} en ${coordinates(effect.position)} · +${effect.healing} PV · PV ${effect.remainingHealth - effect.healing!} → ${effect.remainingHealth}`
     if (effect.cause === 'poison-apply') return `poison : ${target} en ${coordinates(effect.position)} · ${effect.poisonDamage} PV au début de chaque tour ennemi · ${effect.poisonTurns} tours · aucun dégât immédiat`
+    if (effect.blockedByShield) return `bouclier : ${target} en ${coordinates(effect.position)} · 0 PV de dégâts`
     return `${damageCauseLabel[effect.cause]} : ${target} en ${coordinates(effect.position)} · ${effect.damage} dégâts · PV ${effect.remainingHealth + effect.damage} → ${effect.remainingHealth}${effect.defeated ? ' · Défaite' : ''}`
   }).join('; ')
   return `${push}${effects || (outcome.push ? 'Aucun dégât direct' : 'Raté · aucun dégât')}`
@@ -102,6 +104,7 @@ export function unitEffectsText(unit: GameUnit): string {
   return [...(unit.upgrades ?? []).flatMap(upgrade => upgrade ? [`${UPGRADES[upgrade].name} : ${UPGRADES[upgrade].effect}`] : []),
     unit.unitID === 10 ? `Attaque annoncée : ${UNIT_STATS[attackUnitID(unit)].name.replace('Mini-boss ', '')}` : '',
     unit.unitID === 4 ? `Fléchettes : ${unit.darts ?? 0}/3` : '',
+    unit.unitID === 3 ? `Bouclier : ${shieldCharges(unit)}/${MAX_SHIELD_CHARGES}${unit.shieldActive ? ' · Mode tank actif' : shieldCharges(unit) === 0 ? ' · Épuisé' : ''}` : '',
     unit.burnUntilRound !== undefined ? 'Brûlure : −1 PV au prochain tour ennemi, même hors du feu' : '',
     unit.poisonTurns ? `Poison : −${unit.poisonDamage} PV au début du tour ennemi · ${unit.poisonTurns} tour${unit.poisonTurns > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')
 }
@@ -263,11 +266,13 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
   const push = forecast.push
   const heal = forecast.effects.find(({ cause }) => cause === 'heal')
   const poison = forecast.effects.find(({ cause }) => cause === 'poison-apply')
+  const protectedImpact = forecast.effects.some((effect) => effect.blockedByShield && effect.position.row === impact.row && effect.position.column === impact.column)
   const marks: { position: Position, kind: 'target' | 'destination' | 'blocked' | 'death' | 'collateral', text: string }[] = [{
     position: targetPosition ?? unitPositions?.[forecast.effects.findIndex(({ target }) => target === 'unit')] ?? impact,
     kind: push?.blocked ? 'blocked' : forecast.defeated && !push ? 'death' : 'target',
     text: heal ? `SOIN\n+${heal.healing} PV` : poison ? `POISON\n−${poison.poisonDamage}/t ×${poison.poisonTurns}`
-      : push?.blocked ? `BLOCAGE\n−${forecast.damage} PV${forecast.defeated ? ' · KO' : ''}`
+      : protectedImpact ? 'BOUCLIER\n0 PV'
+        : push?.blocked ? `BLOCAGE\n−${forecast.damage} PV${forecast.defeated ? ' · KO' : ''}`
       : forecast.defeated && !push ? `KO\n−${forecast.damage} PV`
         : forecast.damage ? `−${forecast.damage} PV${push ? '\n+ POUSSÉE' : ''}` : push ? 'POUSSÉE\n0 DIRECT' : 'BLOQUÉ\n0 PV',
   }]
@@ -277,7 +282,7 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
   }
   for (const [index, effect] of forecast.effects.entries()) {
     if (effect.cause !== 'collision' || effect.position.row === impact.row && effect.position.column === impact.column) continue
-    marks.push({ position: unitPositions?.[index] ?? effect.position, kind: effect.defeated ? 'death' : 'collateral', text: `${effect.defeated ? (effect.target === 'building' ? 'RUINE' : 'KO') : 'COLLISION'}\n−${effect.damage} PV` })
+    marks.push({ position: unitPositions?.[index] ?? effect.position, kind: effect.defeated ? 'death' : 'collateral', text: effect.blockedByShield ? 'BOUCLIER\n0 PV' : `${effect.defeated ? (effect.target === 'building' ? 'RUINE' : 'KO') : 'COLLISION'}\n−${effect.damage} PV` })
   }
   if (forecast.blast) {
     marks.length = 0
@@ -289,7 +294,9 @@ export function attackPreviewMarks(forecast: AttackForecast, target: Position, u
         marks.push(mark)
       }
       if (effect.defeated) mark.kind = 'death'
-      mark.text += `${mark.text ? '\n' : ''}${effect.target === 'building' ? '⌂' : effect.team === 0 ? 'ALLIÉ' : 'ENNEMI'} −${effect.damage}${effect.defeated ? '\nKO' : ''}`
+      if (effect.blockedByShield) {
+        if (!mark.text.includes('BOUCLIER')) mark.text += `${mark.text ? '\n' : ''}BOUCLIER\n0 PV`
+      } else mark.text += `${mark.text ? '\n' : ''}${effect.target === 'building' ? '⌂' : effect.team === 0 ? 'ALLIÉ' : 'ENNEMI'} −${effect.damage}${effect.defeated ? '\nKO' : ''}`
     }
   }
   return marks
@@ -353,6 +360,11 @@ export function chooseCell(game: Game, selected: Position | null, position: Posi
     if (same && !cell.unit.moved) {
       const staying = moveOutcome(game, position, position)
       if (staying) return result(position, 'Déplacement validé sur place. Choisissez votre action.', staying)
+    }
+    if (same && cell.unit.unitID === 3 && cell.unit.shieldMoved) {
+      if (shieldCharges(cell.unit) === 0) return result(position, 'Bouclier épuisé pour ce combat.', { kind: 'failure', position, reason: 'Bouclier épuisé pour ce combat.' })
+      const shield = plantShield(game, position)
+      if (shield) return result(position, 'Bouclier planté. Mode tank actif.', shield)
     }
     return result(same ? null : position, same ? 'Unité désélectionnée.' : 'Vert : déplacement. Validez une destination ou votre case, puis choisissez votre action en bleu.')
   }

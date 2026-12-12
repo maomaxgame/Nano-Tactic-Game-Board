@@ -39,7 +39,7 @@ async function load(mode, extra = '') {
   const c = controls()
   c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
   if (new URLSearchParams(extra).get('audio') !== 'blocked') {
-    await until(() => c.win.fixtureAudioElements.length === 14 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), `${mode} audio initialized`)
+    await until(() => c.win.fixtureAudioElements.length === 15 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), `${mode} audio initialized`)
   }
   return c
 }
@@ -64,7 +64,7 @@ run.addEventListener('click', async () => {
     await until(() => frame.contentWindow?.fixtureReady && frame.contentDocument?.querySelector('.tile-unit'), 'initial fixture')
     let c = controls()
     c.doc.dispatchEvent(new c.win.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
-    await until(() => c.win.fixtureAudioElements.length === 14 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'fourteen native MP3 files decoded, including Cutter and outcomes')
+    await until(() => c.win.fixtureAudioElements.length === 15 && c.win.fixtureAudioElements.every((clip) => clip.readyState >= 2), 'fifteen native MP3 files decoded, including Cutter and outcomes')
     c.win.fixtureValidateMovement(5, 2)
     const quiet = c.win.fixtureSounds.length
     c.get('#unit-roster [data-unit-id="1"]').click(); c.get('#unit-roster [data-unit-id="1"]').click()

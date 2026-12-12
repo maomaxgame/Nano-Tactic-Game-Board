@@ -180,17 +180,10 @@ enemy.storage.value = JSON.stringify(enemySave)
 assert(new PlayerProgress(enemy.storage).corrupt, 'saved upgrades cannot be granted to enemies')
 
 const patient = fixture(100, [{ ...owned()[0], health: 3 }, ...owned().slice(1)], { protection: 2, power: 0, movement: 0 })
-assert(patient.progress.equipUpgrade('unit-0', 'protection', 0) === null && patient.progress.clinicOffer('unit-0').cost === 10, 'protected care price uses actual missing HP')
-assert(patient.progress.admitToClinic('unit-0') === null && patient.progress.coins === 90, 'patient pays exact treatment cost')
-const admissionId = unit(patient.progress).clinicAdmissionId
-assert(patient.progress.equipUpgrade('unit-0', 'protection', 1) === null && unit(patient.progress).inClinic && unit(patient.progress).health === 5, 'second Protection preserves admission and missing health')
-assert(patient.progress.withdrawFromClinic('unit-0', admissionId) === null && Number(patient.progress.coins) === 100, 'stacked equipment preserves clinic refund')
-assert(patient.progress.admitToClinic('unit-0') === null, 'patient can be readmitted')
-const careAttempt = patient.progress.startMission(prepared, ['unit-2'])
-const careResult = structuredClone(careAttempt.game)
-careResult.winner = 1
-patient.progress.completeMission(careAttempt.id, careResult)
-assert(unit(patient.progress).health === 7 && !unit(patient.progress).inClinic, 'clinic care heals to twice-protected maximum')
+assert(patient.progress.equipUpgrade('unit-0', 'protection', 0) === null && patient.progress.clinicOffer('unit-0').cost === 5, 'protected care halves actual missing HP price')
+assert(patient.progress.equipUpgrade('unit-0', 'protection', 1) === null && unit(patient.progress).health === 5, 'second Protection preserves missing health before care')
+assert(patient.progress.admitToClinic('unit-0') === null && patient.progress.coins === 95, 'twice-protected patient pays one rounded treatment')
+assert(unit(patient.progress).health === 7 && !unit(patient.progress).inClinic && patient.progress.availableUnits.some(owned => owned.id === 'unit-0'), 'clinic instantly heals to twice-protected maximum and allows deployment')
 
 const staleFixture = fixture(30)
 const stale = new PlayerProgress(staleFixture.storage)

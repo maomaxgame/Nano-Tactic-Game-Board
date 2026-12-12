@@ -91,6 +91,10 @@ export const createBrowserServer = ({ port = 5174, watch = { ignored: ['**/.supe
           if (mode === 'mission-bonus') { game.secondaryObjective.id = 'perfect-units'; game.map[1][2].unit.health = 5 }
           if (mode === 'mission-clear') game.map[2][1].unit.health = 4
           if (mode === 'mission-lethal') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 0) cell.unit.health = 1
+          if (mode === 'pusher-shield') {
+            const rifle = game.enemyIntents.find(({ attacker }) => attacker === game.map[4][7].unit)
+            rifle.offset = { row: 0, column: -6 }
+          }
           if (mode.startsWith('medic')) {
             if (mode !== 'medic-full') { game.map[4][1].unit.health = 2; game.map[4][2].unit.health = 3; game.map[4][4].unit.health = 4 }
             if (mode === 'medic-empty') game.map[4][1].unit.darts = 0
@@ -123,7 +127,7 @@ export const createBrowserServer = ({ port = 5174, watch = { ignored: ['**/.supe
           let first = true
           const announce = game.mission.nextWaveTurn === game.playerTurn + 2
           // Mission fixtures isolate objectives and reinforcement playback from tactical repositioning.
-          if (mode.startsWith('mission-')) for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit.moved = true
+          if (mode.startsWith('mission-') || mode === 'pusher-shield') for (const row of game.map) for (const cell of row) if (cell.unit?.teamID === 1) cell.unit.moved = true
           return realActions(game, () => { if (first && announce && mode.startsWith('mission-')) { first = false; return .999999 }; return 0 })
         }
       `
@@ -135,9 +139,16 @@ export const createBrowserServer = ({ port = 5174, watch = { ignored: ['**/.supe
           const mode = ${JSON.stringify(mode)}
           if (mode === 'random') return randomScenario(rows, columns, previous, random)
           if (mode === 'authored') return resizeMap(createExampleMap(), rows, columns)
-          if (generated++ > 0 && !mode.startsWith('mission-') && !mode.startsWith('objectives') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow') return randomScenario(rows, columns, previous, random)
+          if (generated++ > 0 && !mode.startsWith('mission-') && !mode.startsWith('objectives') && mode !== 'enemy-hover' && mode !== 'ranged' && mode !== 'enemy-ai' && mode !== 'movement' && mode !== 'forest-fire' && mode !== 'tactical-flow' && mode !== 'pusher-shield') return randomScenario(rows, columns, previous, random)
           const map = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({ groundTypeID: 2, buildingID: 0, unit: null })))
           const unit = (row, column, unitID, teamID) => { map[row][column].unit = { unitID, teamID } }
+          if (mode === 'pusher-shield') {
+            unit(3, 2, 3, 0)
+            unit(4, 7, 1, 1)
+            unit(8, 10, 3, 1)
+            map[4][0].buildingID = 1
+            return map
+          }
           if (mode.startsWith('objectives')) {
             for (const [index, id] of [0, 1, 2, 3, 4].entries()) unit(index * 2 + 1, 0, id, 0)
             map[1][2].buildingID = 1

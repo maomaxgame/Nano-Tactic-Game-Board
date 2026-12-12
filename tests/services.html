@@ -68,6 +68,8 @@ async function load(query = '') {
   return frame.contentWindow.serviceFixture
 }
 try {
+  // Give the initial hover enough room to open below the discovery banner.
+  frame.style.height = '900px'
   const api = await load()
   const barracks = get('#world-barracks'), clinic = get('#world-clinic'), shop = get('#world-shop')
   check(barracks && barracks.hidden && clinic.hidden && shop.hidden, 'les trois services restent absents avant le premier combat')
@@ -82,7 +84,7 @@ try {
   const focus = frame.contentDocument.activeElement
   check(noticeVisible() && get('#world-service-status').textContent.includes('Caserne découverte') && get('#world-service-status').textContent.includes('recrutez'), 'annonce visible et utilité de la caserne pendant découverte')
   check(barracks.classList.contains('world-service-revealing'), 'caserne mise en évidence pendant sa phase')
-  get('.world-capital[data-mission=true]').dispatchEvent(new frame.contentWindow.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  get('.world-capital[data-region=cendre][data-mission=true]').dispatchEvent(new frame.contentWindow.PointerEvent('pointerenter', { pointerType: 'mouse' }))
   check(noticeVisible() && clinic.hidden && frame.contentDocument.getAnimations().length > 0, 'simple survol non gênant ne supprime pas découverte avant lecture')
   await finishPhase()
   check(!clinic.hidden && noticeVisible() && get('#world-service-status').textContent.includes('Clinique découverte'), 'annonce visible au moment où apparaît clinique')

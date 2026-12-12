@@ -10,6 +10,7 @@ export function unitFacing(teamID: TeamID, from: Position, to?: Position | null,
 export const UNIT_ANIMATION_FRAMES = {
   idle: [0, 1], attack: [2, 3], hurt: [4, 5], still: [0],
   'self-heal': [0, 1],
+  'shield-ready': [0], 'shield-brace': [1], 'shield-planted': [2],
 } as const
 
 export type UnitAnimationState = keyof typeof UNIT_ANIMATION_FRAMES
@@ -20,6 +21,15 @@ export const UNIT_SPRITE_TOPS = [51, 61, 73, 59, 55, 65, 66, 43, 37, 38] as cons
 const MAX_NORMAL_UNIT_HEIGHT = Math.max(...UNIT_SPRITE_BASELINES.map((baseline, row) => baseline - UNIT_SPRITE_TOPS[row])) / 181
 
 export function unitSpriteGeometry(unitID: UnitID, teamID: TeamID, state: UnitAnimationState) {
+  if (state === 'shield-ready' || state === 'shield-brace' || state === 'shield-planted') {
+    const pose = UNIT_ANIMATION_FRAMES[state][0]
+    // Measured in the three 887 px poses. Match the original standing height and board ground pivot.
+    const baseline = (pose === 0 ? 759 : 769) / 887
+    const top = [147, teamID === 0 ? 250 : 252, 245][pose] / 887
+    const scale = (113 / 181) / (612 / 887)
+    return { row: teamID * 100, anchor: (169 / 181 - baseline) * scale * 100,
+      head: 169 / 181 + (top - baseline) * scale, poseA: pose * 50, poseB: pose * 50, scale }
+  }
   if (unitID >= 5) {
     const identity = unitID <= 6 ? 0 : unitID - 6
     const pose = state === 'hurt' ? 2 : state === 'attack' ? 1 : 0

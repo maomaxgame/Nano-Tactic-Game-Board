@@ -19,21 +19,21 @@ const sounds = new api.SoundEffects((src) => {
   clips.push(clip)
   return clip as unknown as HTMLAudioElement
 })
-const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'slash', 'slash-impact', 'victory', 'defeat']
+const cues: audio.SoundCue[] = ['move', 'shot', 'strike', 'drown', 'shot-impact', 'strike-impact', 'confirm', 'back', 'grenade-launch', 'grenade-impact', 'slash', 'slash-impact', 'shield-impact', 'victory', 'defeat']
 sounds.play('move')
 assert(clips.length === 0, 'SFX must wait for user activation')
 assert(typeof sounds.preload === 'function', 'SFX must support silent preloading from the main menu')
 sounds.preload()
 sounds.preload()
 sounds.play('move')
-assert(Number(clips.length) === 14 && clips.every((clip) => clip.preload === 'auto' && clip.plays === 0 && clip.paused), 'menu preloading must start all fourteen clips once without playing or unlocking them')
+assert(Number(clips.length) === 15 && clips.some(({ src }) => new URL(src).pathname.endsWith('/shield-impact.mp3')) && clips.every((clip) => clip.preload === 'auto' && clip.plays === 0 && clip.paused), 'menu preloading must start every clip, including shield impact, without playing')
 sounds.unlock()
-assert(Number(clips.length) === 14 && new Set(clips.map(({ src }) => src)).size === 14 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action and outcome must preload a distinct real MP3')
+assert(Number(clips.length) === 15 && new Set(clips.map(({ src }) => src)).size === 15 && clips.every(({ src }) => new URL(src).pathname.endsWith('.mp3')), 'each action and outcome must preload a distinct real MP3')
 assert(clips.every(({ muted, preload }) => muted && preload === 'auto'), 'unlock must prime native media silently inside input gesture')
 await Promise.resolve()
 assert(clips.every(({ muted, paused, volume }) => !muted && paused && volume > 0 && volume <= .5), 'primed clips must be paused, audible and bounded for gameplay')
 sounds.unlock()
-assert(Number(clips.length) === 14, 'later inputs must reuse cached clips')
+assert(Number(clips.length) === 15, 'later inputs must reuse cached clips')
 for (const cue of cues) sounds.play(cue)
 assert(clips.filter(({ paused }) => !paused).length === 4, 'SFX overlap must remain bounded to four voices')
 const back = clips.find(({ src }) => new URL(src).pathname.endsWith('/back.mp3'))!
@@ -70,7 +70,7 @@ recoverable.preload()
 recoverable.unlock()
 audioUnavailable = false
 recoverable.unlock()
-assert(recoveredClips === 14, 'unavailable audio during menu loading or activation must allow a later gesture to retry')
+assert(recoveredClips === 15, 'unavailable audio during menu loading or activation must allow a later gesture to retry')
 const pending = new api.SoundEffects((src) => {
   const clip = clips[0]
   return { ...clip, src, play: () => Promise.reject(new Error('Decode unavailable')) } as unknown as HTMLAudioElement
@@ -78,7 +78,7 @@ const pending = new api.SoundEffects((src) => {
 pending.unlock()
 pending.clear()
 await Promise.resolve()
-console.log('✓ fourteen native MP3 clips including Cutter and outcomes prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
+console.log('✓ fifteen native MP3 clips including Cutter and outcomes prime silently, replay, bound overlap, cancel on reset and tolerate playback failures')
 
 assert(typeof sounds.setVolume === 'function' && typeof sounds.setEnabled === 'function', 'SFX must expose volume and mute controls')
 const optionClips: typeof clips = []

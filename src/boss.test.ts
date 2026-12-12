@@ -1,4 +1,4 @@
-import { attackForecast, attackOutcome, createGame, deployUnit, deploymentCells, endTurn, enemyAttackPreviews, moveUnit, planEnemyAttacks, reachableCells, runEnemyTurn, startBattle, type Game, type Position } from './game.js'
+import { attackForecast, attackOutcome, createGame, deployUnit, deploymentCells, endTurn, enemyAttackPreviews, moveUnit, plantShield, planEnemyAttacks, reachableCells, runEnemyTurn, startBattle, type Game, type Position } from './game.js'
 import type { Cell, UnitID } from './map.js'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -193,6 +193,18 @@ test('losing only the last player to collapse defeats the player while BOSS rema
   tick(game)
   assert(game.winner === 1 && Number(game.map[4][8].unit?.unitID) === 10, 'player elimination loses when BOSS survives')
   assert(!endTurn(game), 'terminal defeat freezes further turns')
+})
+
+test('a planted shield keeps the Pusher and its tile intact during a collapse', () => {
+  const game = duel(8)
+  const tile = p(4, 2)
+  Reflect.set(game.mission, 'arena', { threatened: [tile, p(4, 3)], nextDestructionTurn: 2 })
+  const pusher = game.map[4][1].unit!
+  const health = pusher.health
+  assert(moveUnit(game, p(4, 1), tile) && plantShield(game, tile), 'anchor the Pusher to the threatened tile')
+  tick(game)
+  assert(!game.map[4][2].destroyed && game.map[4][2].unit === pusher && pusher.health === health, 'shield prevents collapse on its anchored tile')
+  assert(game.map[4][3].destroyed && !pusher.shieldActive, 'other tiles collapse and the next turn lowers the shield')
 })
 
 test('BOSS escapes announced collapse when a safe legal destination exists', () => {

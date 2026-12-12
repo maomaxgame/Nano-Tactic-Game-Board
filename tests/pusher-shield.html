@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bouclier du Pusher</title>
+<style>body{margin:16px;background:#15251e;color:#edf3e8;font:14px system-ui}iframe{width:100%;height:900px;border:0}</style>
+<h1 id="status" role="status">Mode tank</h1>
+<button id="run">Vérifier</button>
+<iframe title="Pusher en combat" src="/tests/fixture.html?fixture=pusher-shield"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe')
+const run = document.querySelector('#run')
+const status = document.querySelector('#status')
+const doc = () => frame.contentDocument
+const win = () => frame.contentWindow
+const get = (selector) => doc().querySelector(selector)
+const tile = (row, column) => get(`[data-row="${row}"][data-column="${column}"]`)
+const unit = (row, column) => win().fixtureGame.map[row][column].unit
+const ready = () => !get('#end-turn')?.disabled
+const soundCount = () => win().fixtureSounds.filter(({ cue }) => cue === 'shield-impact').length
+const detail = () => get('#selected-unit-detail').textContent
+function check(value, message) { if (!value) throw new Error(message) }
+async function until(predicate, message) {
+  const deadline = performance.now() + 12000
+  while (!predicate()) {
+    check(performance.now() < deadline, message)
+    await new Promise(requestAnimationFrame)
+  }
+}
+
+run.addEventListener('click', async () => {
+  run.disabled = true
+  status.dataset.state = 'running'
+  try {
+    await until(() => win().fixtureReady && ready(), 'Chargement du plateau')
+    doc().dispatchEvent(new (win().KeyboardEvent)('keydown', { key: 'Shift', bubbles: true }))
+    tile(8, 10).click()
+    check(detail().includes('Bouclier : 3/3'), 'Le compteur est visible sur la fiche ennemie')
+
+    let from = [3, 2]
+    for (const [index, column] of [1, 2, 1, 2].entries()) {
+      tile(...from).click()
+      tile(4, column).click()
+      await until(() => ready() && unit(4, column)?.moved, 'Le Pusher a changé de case')
+      check(detail().includes(`Bouclier : ${3 - index}/3`), 'La fiche affiche le nombre de charges avant la tentative')
+      if (index === 0) check(tile(4, 1).getAttribute('aria-label').includes('3 dégâts'), 'Le fusil annonce ses dégâts avant activation')
+      tile(4, column).click()
+
+      if (index === 3) {
+        await until(ready, 'Fin du retour visuel')
+        check(doc().body.textContent.includes('Bouclier épuisé pour ce combat'), 'La fiche et le retour expliquent le refus')
+        check(!unit(4, column).attacked && !unit(4, column).shieldActive && soundCount() === 3, 'La quatrième tentative conserve l’action et ne déclenche aucun impact')
+        break
+      }
+
+      const sprite = () => tile(4, column).querySelector('.tile-unit')
+      if (index === 0 && !win().matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        await until(() => sprite()?.dataset.animation === 'shield-brace', 'La pose intermédiaire est visible')
+        check(soundCount() === 0, 'Le son attend le contact avec le sol')
+      }
+      await until(() => sprite()?.dataset.animation === 'shield-planted', 'La pose tank est visible')
+      check(soundCount() === index + 1, 'Un seul impact sonore coïncide avec le contact')
+      check(win().getComputedStyle(sprite(), '::before').backgroundImage.includes('pusher-shield-sprites'), 'La pose tank emploie la planche isométrique')
+      check(detail().includes(`Bouclier : ${2 - index}/3`), 'Le compteur est débité au contact')
+      if (index === 0) check(tile(4, 1).getAttribute('aria-label').includes('0 PV de dégâts'), 'La cible protégée affiche 0 PV de dégâts')
+      await until(ready, 'Le jeu reprend le contrôle après la pose')
+      check(sprite().dataset.animation === 'shield-planted', 'Le bouclier reste planté après l’animation')
+      if (index === 0) {
+        const { PointerEvent } = win()
+        tile(4, 1).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+        const badge = tile(4, 1).querySelector('.preview-badge--enemy')
+        check(badge?.textContent.includes('0 PV') && badge.getBoundingClientRect().width > 0, 'Le joueur voit le badge 0 PV de la prévision ennemie')
+      }
+      const health = unit(4, column).health
+      get('#end-turn').click()
+      await until(() => ready() && !unit(4, column)?.shieldActive, 'Le bouclier expire au prochain tour du joueur')
+      check(unit(4, column).health === health && sprite().dataset.animation !== 'shield-planted', 'Le Pusher survit au tir et retrouve sa pose normale')
+      from = [4, column]
+    }
+
+    get('#restart-match').click()
+    await until(ready, 'Reprise après réinitialisation')
+    tile(3, 2).click()
+    check(detail().includes('Bouclier : 3/3'), 'Un nouveau combat rend les trois charges')
+    check(win().fixtureErrors.length === 0, win().fixtureErrors.join('\n'))
+    status.textContent = 'PASS — compteur, refus, protection à 0 PV, animation, son et réinitialisation'
+    status.dataset.state = 'passed'
+  } catch (error) {
+    status.textContent = `FAIL — ${error.message}`
+    status.dataset.state = 'failed'
+  }
+})
+</script>

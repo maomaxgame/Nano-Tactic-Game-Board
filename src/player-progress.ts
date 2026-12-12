@@ -1,4 +1,4 @@
-import { battleHasResult, DAMAGE_CAUSES, planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit, type Position } from './game.js'
+import { battleHasResult, DAMAGE_CAUSES, MAX_SHIELD_CHARGES, planEnemyAttacks, SECONDARY_OBJECTIVES, UNIT_STATS, unitMaxHealth, type Game, type GameUnit, type Position } from './game.js'
 import { MAX_DIMENSION } from './map.js'
 import { BOSS_UNLOCK_COMBATS, OBJECTIVES } from './objectives.js'
 import { missionEarnings } from './economy.js'
@@ -7,6 +7,7 @@ import { canEquipUpgrade, isUpgradeID, validUpgradeSlots, upgradeCount, UPGRADE_
 export const PLAYER_SAVE_KEY = 'nano-tactic:player'
 export const PLAYER_SAVE_VERSION = 4
 export type RosterUnit = { id: string, unitID: 0 | 1 | 2 | 3 | 4, health: number, upgrades?: UpgradeSlots, inClinic?: true, clinicAdmissionId?: string }
+export type ClinicOffer = { cost: number, error: string | null, health: number | undefined, maximum: number | undefined }
 export type BarracksUnit = { unitID: RosterUnit['unitID'], sold: boolean }
 export const RECRUITMENT_PRICES = [100, 125, 75, 50, 150] as const
 type SavedIntent = Omit<Game['enemyIntents'][number], 'attacker'> & { position: Position }
@@ -24,11 +25,15 @@ export function createBarracksStock(random: () => number = Math.random): Barrack
   return Array.from({ length: 3 }, () => ({ unitID: pool.splice(Math.floor(random() * pool.length), 1)[0], sold: false }))
 }
 
-function validUnit(unit: GameUnit): boolean {
+function validUnit(unit: GameUnit, playerTurn: number): boolean {
   return Boolean(unit && integer(unit.unitID, 0, 10) && (unit.teamID === 0 || unit.teamID === 1)
     && validUpgradeSlots(unit) && !('upgrade' in unit) && (!unit.upgrades || unit.teamID === 0 && identifier(unit.rosterId))
     && (unit.maxHealth === undefined || integer(unit.maxHealth, 1)) && integer(unit.health, 1, unitMaxHealth(unit))
     && (unit.bossAttack === undefined || unit.unitID === 10 && [7, 8, 9].includes(unit.bossAttack))
+    && (unit.shieldCharges === undefined || unit.unitID === 3 && integer(unit.shieldCharges, 0, MAX_SHIELD_CHARGES))
+    && (unit.shieldMoved === undefined || unit.unitID === 3 && unit.shieldMoved === true)
+    && (unit.shieldActive === undefined || unit.unitID === 3 && unit.shieldActive === true)
+    && (unit.lastShieldRound === undefined || unit.unitID === 3 && unit.teamID === 1 && integer(unit.lastShieldRound, 1, playerTurn))
     && typeof unit.moved === 'boolean' && typeof unit.attacked === 'boolean')
 }
 
@@ -36,14 +41,14 @@ function positionOnMap(map: Game['map'], value: Position): boolean {
   return Boolean(value && integer(value.row, 0, map.length - 1) && integer(value.column, 0, map[0].length - 1))
 }
 
-function validCampaignSnapshot(game: Pick<Game, 'map' | 'mission' | 'protectBuildings' | 'secondaryObjective'>): boolean {
+function validCampaignSnapshot(game: Pick<Game, 'map' | 'mission' | 'protectBuildings' | 'secondaryObjective' | 'playerTurn'>): boolean {
   if (typeof game.protectBuildings !== 'boolean' || !Array.isArray(game.map)
     || !integer(game.map.length, 10, MAX_DIMENSION) || !Array.isArray(game.map[0])
     || !integer(game.map[0].length, 12, MAX_DIMENSION)) return false
   const position = (value: Position) => positionOnMap(game.map, value)
   if (!game.map.every(row => Array.isArray(row) && row.length === game.map[0].length && row.every(cell => cell
     && (cell.destroyed === undefined || typeof cell.destroyed === 'boolean') && integer(cell.groundTypeID, 0, 4) && integer(cell.buildingID, 0, 3)
-    && (cell.buildingHealth === null || integer(cell.buildingHealth, 0)) && (cell.unit === null || validUnit(cell.unit))))) return false
+    && (cell.buildingHealth === null || integer(cell.buildingHealth, 0)) && (cell.unit === null || validUnit(cell.unit, game.playerTurn))))) return false
   const mission = game.mission
   if (!mission || !OBJECTIVES.some(objective => objective.id === mission.objective) || !integer(mission.difficulty, 1, 3)
     || !['survival', 'elimination'].includes(mission.kind)
@@ -89,7 +94,7 @@ function validInitialGame(game: Game, units: RosterUnit[]): boolean {
   }
   return Array.isArray(game.pendingDeployment) && integer(game.pendingDeployment.length, 1, 4)
     && new Set(game.pendingDeployment.map(unit => unit?.rosterId)).size === game.pendingDeployment.length
-    && game.pendingDeployment.every(unit => validUnit(unit) && unit.teamID === 0 && unit.maxHealth === undefined && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && JSON.stringify(owned.upgrades ?? [null, null]) === JSON.stringify(unit.upgrades ?? [null, null]) && !owned.inClinic))
+    && game.pendingDeployment.every(unit => validUnit(unit, game.playerTurn) && unit.teamID === 0 && unit.maxHealth === undefined && units.some(owned => owned.id === unit.rosterId && owned.unitID === unit.unitID && owned.health === unit.health && JSON.stringify(owned.upgrades ?? [null, null]) === JSON.stringify(unit.upgrades ?? [null, null]) && !owned.inClinic))
 }
 
 function validTurnCheckpoint(checkpoint: TurnCheckpoint, initial: Game): boolean {
@@ -121,6 +126,7 @@ function validTurnCheckpoint(checkpoint: TurnCheckpoint, initial: Game): boolean
     const unit = cell.unit
     if (!optionalRound(cell.fireUntilRound)) return false
     if (!unit) continue
+    if (unit.shieldActive && unit.teamID !== 1) return false
     if ((unit.darts !== undefined && !integer(unit.darts, 0, 3))
       || (unit.poisonDamage !== undefined && !integer(unit.poisonDamage, 1))
       || (unit.poisonTurns !== undefined && (!integer(unit.poisonTurns, 1, 3) || !unit.poisonDamage))
@@ -216,8 +222,6 @@ export class PlayerProgress {
           && (unit.inClinic === undefined || unit.inClinic === true && unit.health < unitMaxHealth(unit))
           && (unit.clinicAdmissionId === undefined || unit.inClinic === true && identifier(unit.clinicAdmissionId)))
         || new Set(save.units.map(unit => unit.id)).size !== save.units.length
-        || save.units.filter(unit => unit.inClinic).length > 3
-        || save.status === 'active' && !save.units.some(unit => !unit.inClinic)
         || save.status === 'active' && save.units.length === 0
         || (save.status === 'none' || save.status === 'lost') && save.units.length !== 0
         || save.status === 'none' && (save.coins !== 0 || save.completedCombats !== 0)
@@ -240,8 +244,15 @@ export class PlayerProgress {
       }
       if (attempt?.checkpoint !== undefined && !validTurnCheckpoint(attempt.checkpoint, attempt.game)) delete attempt.checkpoint
       this.state = { version: PLAYER_SAVE_VERSION, status: save.status, coins: save.coins, units: save.units, activeMission: save.activeMission, completedCombats: save.completedCombats, servicesRevealed: save.servicesRevealed, barracksStock: save.barracksStock, upgradeInventory: { ...inventory } }
+      const paidCare = this.state.units.some(unit => unit.inClinic)
+      for (const unit of this.state.units) {
+        if (!unit.inClinic) continue
+        unit.health = unitMaxHealth(unit)
+        delete unit.inClinic
+        delete unit.clinicAdmissionId
+      }
       this.corrupt = false
-      if (legacy) this.write()
+      if (legacy || paidCare) this.write()
     } catch { this.state = emptySave(); this.corrupt = true }
   }
 
@@ -353,47 +364,29 @@ export class PlayerProgress {
     return null
   }
 
-  clinicOffer(id: string): { cost: number, error: string | null } {
+  clinicOffer(id: string): ClinicOffer {
     const unit = this.state.units.find(unit => unit.id === id)
-    const cost = unit ? (unitMaxHealth(unit) - unit.health) * 5 : 0
+    const maximum = unit ? unitMaxHealth(unit) : undefined
+    const cost = unit ? Math.ceil((maximum! - unit.health) * 5 / 2) : 0
     const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
       : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
       : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
       : !unit ? 'Unité indisponible.'
-      : unit.inClinic ? 'Unité déjà en soins.'
       : cost === 0 ? 'Cette unité est déjà à pleine santé.'
-      : this.state.units.filter(unit => unit.inClinic).length >= 3 ? 'Clinique pleine.'
-      : this.availableUnits.length <= 1 ? 'Gardez au moins une unité disponible pour partir en mission.'
       : this.coins < cost ? 'Pièces insuffisantes.' : null
-    return { cost, error }
+    return { cost, error, health: unit?.health, maximum }
   }
 
-  admitToClinic(id: string): string | null {
+  admitToClinic(id: string, quotedOffer?: ClinicOffer): string | null {
     this.refresh()
     const offer = this.clinicOffer(id)
     if (offer.error) return offer.error
-    this.state.coins -= offer.cost
+    if (quotedOffer && (offer.cost !== quotedOffer.cost || offer.health !== quotedOffer.health || offer.maximum !== quotedOffer.maximum)) {
+      return 'Les soins ont changé. Vérifiez le nouveau prix avant de confirmer.'
+    }
     const unit = this.state.units.find(unit => unit.id === id)!
-    unit.inClinic = true
-    unit.clinicAdmissionId = crypto.randomUUID()
-    this.write()
-    return null
-  }
-
-  withdrawFromClinic(id: string, admissionId?: string): string | null {
-    this.refresh()
-    const unit = this.state.units.find(unit => unit.id === id)
-    const refund = unit ? (unitMaxHealth(unit) - unit.health) * 5 : 0
-    const error = !this.hasGame ? 'Commencez une partie pour utiliser la clinique.'
-      : !this.servicesUnlocked ? 'La clinique sera disponible après votre premier combat.'
-      : this.state.activeMission ? 'Terminez votre mission en cours pour accéder aux soins.'
-      : !unit?.inClinic ? 'Cette unité n’est pas en soins.'
-      : unit.clinicAdmissionId !== admissionId ? 'Ces soins ont changé. Actualisez la clinique.'
-      : this.coins > Number.MAX_SAFE_INTEGER - refund ? 'Solde maximal atteint. Dépensez des pièces avant de retirer cette unité.' : null
-    if (error) return error
-    this.state.coins += refund
-    delete unit!.inClinic
-    delete unit!.clinicAdmissionId
+    this.state.coins -= offer.cost
+    unit.health = unitMaxHealth(unit)
     this.write()
     return null
   }
@@ -475,13 +468,6 @@ export class PlayerProgress {
   }
 
   private advanceCombatServices() {
-    this.state.units = this.state.units.map(owned => {
-      if (!owned.inClinic) return owned
-      const healed = { ...owned, health: unitMaxHealth(owned) }
-      delete healed.inClinic
-      delete healed.clinicAdmissionId
-      return healed
-    })
     this.state.completedCombats = Math.min(Number.MAX_SAFE_INTEGER, this.state.completedCombats + 1)
     this.state.barracksStock = createBarracksStock(this.random)
   }
